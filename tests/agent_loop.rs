@@ -438,3 +438,33 @@ fn no_shell_directory_when_show_cwd_is_off() {
     let (tools, _) = shell_directory_results(false);
     assert!(tools.iter().all(|m| !m["content"].as_str().unwrap().contains("\"cwd\"") && m["extra"].get("cwd").is_none()), "{tools:?}");
 }
+
+#[test]
+fn a_command_result_lists_the_files_the_command_changed() {
+    let scratch = Scratch::new("change-summary");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let rows: String = (1..=50).map(|i| format!("row {i}\n")).chain((1..=10).map(|i| format!("keep {i}\n"))).collect();
+    std::fs::write(work.join("rows.txt"), rows).unwrap();
+    std::fs::write(work.join("Makefile"), "all:\n\techo hi\n").unwrap();
+    std::fs::write(work.join("bom.txt"), b"\xEF\xBB\xBFkey=1\n").unwrap();
+    std::fs::write(work.join("old.txt"), "x\n").unwrap();
+    let model = script(&scratch, json!([
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "{ for i in $(seq 1 50); do echo \"ROW $i\"; done; for i in $(seq 1 10); do echo \"keep $i\"; done; } > rows.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf 'all:\\r\\n\\techo hi\\r\\n' > Makefile" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf 'key=1\\n' > bom.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo new > new.txt && rm old.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "cat rows.txt > /dev/null" } }] },
+        "Done."
+    ]));
+    scratch.write("home/.umbra/config.toml", "[environment]\nchange_summary = true\n");
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let tools: Vec<serde_json::Value> = read_trajectory(&traj)["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
+    assert_eq!(tools[0]["changed"], json!(["M rows.txt: 50 lines changed"]));
+    assert_eq!(tools[1]["changed"], json!(["M Makefile: line endings LF -> CRLF on 2 lines"]), "{tools:?}");
+    assert_eq!(tools[2]["changed"], json!(["M bom.txt: byte order mark removed"]));
+    assert_eq!(tools[3]["changed"], json!(["A new.txt", "D old.txt"]));
+    assert!(tools[4].get("changed").is_none(), "a command that changes nothing: {:?}", tools[4]);
+}

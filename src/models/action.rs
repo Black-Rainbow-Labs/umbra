@@ -64,6 +64,10 @@ pub struct Observation {
     /// slashes, when it is below the working directory and `environment.show_cwd` is on (E34).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// The files the command changed, such as `M Makefile: 1 line added`, when
+    /// `environment.change_summary` is on (E35). Empty when nothing changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<String>,
 }
 
 impl Observation {

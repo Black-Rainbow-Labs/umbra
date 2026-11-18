@@ -1378,6 +1378,9 @@ impl Agent {
             if let Some(cwd) = &observation.cwd {
                 extra["cwd"] = json!(cwd);
             }
+            if !observation.changed.is_empty() {
+                extra["changed"] = json!(observation.changed);
+            }
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
         Ok(())

@@ -154,9 +154,10 @@ fn restore_tool_part(message: &mut Value, code: &str, carry: &Carry) -> Option<(
 }
 
 /// The observation template's short form for an output under 10,000 characters with no
-/// exception and no saved output file, with the shell's directory when the result named it
-/// (task-2766, E34).
-/// @param extra - the tool result's `extra`, with `returncode`, `raw_output` and maybe `cwd`
+/// exception and no saved output file, with the shell's directory and the changed files when the
+/// result named them (task-2766, E34 and E35).
+/// @param extra - the tool result's `extra`, with `returncode`, `raw_output` and maybe `cwd` and
+/// `changed`
 /// @param line_end - the template's line end
 fn short_observation(extra: &Value, line_end: &str) -> Option<String> {
     let returncode = &extra["returncode"];
@@ -168,7 +169,11 @@ fn short_observation(extra: &Value, line_end: &str) -> Option<String> {
         Some(dir) => format!(",{line_end}  \"cwd\": {}", template_json(dir)?),
         None => String::new(),
     };
-    Some(format!("{{{line_end}  \"returncode\": {returncode},{line_end}  \"output\": {shown}{cwd}{line_end}}}"))
+    let changed = match extra.get("changed").and_then(Value::as_array) {
+        Some(list) if !list.is_empty() => format!(",{line_end}  \"changed\": [{}]", list.iter().map(|v| template_json(v.as_str()?)).collect::<Option<Vec<_>>>()?.join(",")),
+        _ => String::new(),
+    };
+    Some(format!("{{{line_end}  \"returncode\": {returncode},{line_end}  \"output\": {shown}{cwd}{changed}{line_end}}}"))
 }
 
 /// A string as minijinja's `tojson` writes it, which escapes the HTML characters.

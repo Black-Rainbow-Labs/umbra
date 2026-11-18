@@ -6,6 +6,8 @@
   "output": {{ output.output | tojson }}
   {%- if output.cwd is defined and output.cwd %},
   "cwd": {{ output.cwd | tojson }}{% endif %}
+  {%- if output.changed is defined and output.changed %},
+  "changed": {{ output.changed | tojson }}{% endif %}
   {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
   {%- if output.output_file is defined and output.output_file %}, "full_output_file": {{ output.output_file | tojson }}, "note": "Lines over 2000 characters were cut above. The whole output is in full_output_file: search it with grep -n or read a part with sed -n instead of running the command again."{% endif %}
 }
@@ -18,6 +20,8 @@
   "warning": "Output too long."
   {%- if output.cwd is defined and output.cwd %},
   "cwd": {{ output.cwd | tojson }}{% endif %}
+  {%- if output.changed is defined and output.changed %},
+  "changed": {{ output.changed | tojson }}{% endif %}
   {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
   {%- if output.output_file is defined and output.output_file %}, "full_output_file": {{ output.output_file | tojson }}, "note": "The whole output is in full_output_file: search it with grep -n or read a part with sed -n instead of running the command again."{% endif %}
 }

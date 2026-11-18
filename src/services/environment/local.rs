@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use wait_timeout::ChildExt;
 
 use super::Environment;
+use crate::services::change_summary_service::{changes_since, take_snapshot, Snapshot};
 use crate::models::action::Observation;
 use crate::models::config::EnvironmentConfig;
 use crate::utils::interrupt;
@@ -24,6 +25,18 @@ pub struct LocalEnvironment {
     /// With `persistent_shell`: the file each command saves its working directory and exported
     /// variables to, and the next command reads them from (task-2617, E10).
     state_file: Option<PathBuf>,
+    /// With `change_summary`: the working directory as the last command left it (E35).
+    changes: ChangeState,
+}
+
+/// Where the change summary is in a session.
+enum ChangeState {
+    /// Not taken yet: the first command takes it.
+    NotTaken,
+    /// The working directory after the last command.
+    Taken(Snapshot),
+    /// The setting is off, or the working directory has too many files.
+    Off,
 }
 
 impl LocalEnvironment {
@@ -34,7 +47,8 @@ impl LocalEnvironment {
         let cwd = if config.cwd.is_empty() { default_cwd.to_path_buf() } else { PathBuf::from(&config.cwd) };
         let shell = if config.shell.is_empty() { find_default_shell() } else { config.shell.clone() };
         let state_file = (config.persistent_shell && is_posix_shell(&shell)).then(new_state_file);
-        LocalEnvironment { config, cwd, shell, state_file }
+        let changes = if config.change_summary { ChangeState::NotTaken } else { ChangeState::Off };
+        LocalEnvironment { config, cwd, shell, state_file, changes }
     }
 
     /// Runs the first shell entry as a program with the given arguments, with the timeout and
@@ -60,6 +74,32 @@ impl LocalEnvironment {
     }
 }
 
+impl LocalEnvironment {
+    /// Takes the working directory's snapshot before the first command when the change summary
+    /// is on. A directory with too many files turns it off for the session.
+    fn snapshot_before(&mut self) {
+        if matches!(self.changes, ChangeState::NotTaken) {
+            self.changes = take_snapshot(&self.cwd).map_or(ChangeState::Off, ChangeState::Taken);
+        }
+    }
+
+    /// Compares the working directory with the snapshot, keeps the new snapshot, and returns the
+    /// entries for the files the command changed.
+    fn changes_after(&mut self) -> Vec<String> {
+        let ChangeState::Taken(old) = &self.changes else { return Vec::new() };
+        match changes_since(&self.cwd, old) {
+            Some((new, entries)) => {
+                self.changes = ChangeState::Taken(new);
+                entries
+            }
+            None => {
+                self.changes = ChangeState::Off;
+                Vec::new()
+            }
+        }
+    }
+}
+
 impl Environment for LocalEnvironment {
     /// Runs one command with stdout and stderr merged, killing it after the timeout.
     /// @param command - the shell command text
@@ -79,7 +119,10 @@ impl Environment for LocalEnvironment {
         };
         args.push(wrap_command(&self.shell, &command_text));
         let seconds = timeout.map_or(self.config.timeout, |asked| asked.clamp(1, self.config.max_timeout.max(self.config.timeout)));
-        self.execute_args_for(&args, command, seconds)
+        self.snapshot_before();
+        let mut observation = self.execute_args_for(&args, command, seconds);
+        observation.changed = self.changes_after();
+        observation
     }
 
     /// Values the prompt templates can use: the platform, the working folder, the timeout, and the

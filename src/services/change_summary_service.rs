@@ -1,0 +1,332 @@
+//! The files a command changed (task-2766, E35). Before the first command of a session the
+//! working directory is walked and each file's size and modified time are kept, with the bytes of
+//! each file up to 256 KB (at most 32 MB in all). After each command the walk is repeated and the
+//! files that differ are listed in the command's result: `A` for a new file, `D` for a deleted one,
+//! and `M` for a changed one with how many lines changed and whether the line endings, the byte
+//! order mark or the final newline changed. A working directory with more than 5,000 files turns
+//! the list off for the session.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::time::SystemTime;
+
+/// Folders that are never walked.
+const SKIPPED: [&str; 5] = [".git", "node_modules", "target", ".venv", "__pycache__"];
+/// More files than this turns the list off.
+pub const MAX_FILES: usize = 5000;
+/// Files up to this size keep their bytes, so their changes can be counted.
+const MAX_KEPT_FILE: u64 = 256 * 1024;
+/// The most bytes kept for the whole working directory.
+const MAX_KEPT_TOTAL: usize = 32 * 1024 * 1024;
+/// The most entries in one result; the rest are counted.
+const MAX_ENTRIES: usize = 8;
+
+/// One file as the last walk saw it.
+#[derive(Debug, Clone, Default)]
+pub struct FileEntry {
+    size: u64,
+    modified: Option<SystemTime>,
+    /// The file's bytes, when it is small enough to keep.
+    bytes: Option<Vec<u8>>,
+}
+
+/// Every file of the working directory as the last walk saw it, by path from the working
+/// directory with forward slashes.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    files: BTreeMap<String, FileEntry>,
+    kept: usize,
+}
+
+/// Counts of one changed text file.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct TextFacts {
+    crlf: usize,
+    lf: usize,
+    bom: bool,
+    final_newline: bool,
+}
+
+/// Walks the working directory and returns its snapshot, or None when it holds more than
+/// `MAX_FILES` files.
+/// @param root - the working directory
+pub fn take_snapshot(root: &Path) -> Option<Snapshot> {
+    walk(root, &Snapshot::default())
+}
+
+/// Walks the working directory again and returns the new snapshot with the entries to show for
+/// what changed since `old`. None when the directory now holds more than `MAX_FILES` files.
+/// @param root - the working directory
+/// @param old - the snapshot before the command
+pub fn changes_since(root: &Path, old: &Snapshot) -> Option<(Snapshot, Vec<String>)> {
+    let new = walk(root, old)?;
+    let mut entries = Vec::new();
+    for (path, entry) in &new.files {
+        match old.files.get(path) {
+            None => entries.push(format!("A {path}")),
+            Some(before) if !same_stamp(before, entry) => entries.extend(describe_modified(path, before, entry)),
+            Some(_) => {}
+        }
+    }
+    entries.extend(old.files.keys().filter(|p| !new.files.contains_key(*p)).map(|p| format!("D {p}")));
+    entries.sort_by(|a, b| a[2..].cmp(&b[2..]));
+    Some((new, limit_entries(entries)))
+}
+
+/// Keeps the first `MAX_ENTRIES` entries and adds "and N more" for the rest.
+/// @param entries - the entries, in order
+fn limit_entries(mut entries: Vec<String>) -> Vec<String> {
+    if entries.len() > MAX_ENTRIES {
+        let more = entries.len() - MAX_ENTRIES;
+        entries.truncate(MAX_ENTRIES);
+        entries.push(format!("and {more} more"));
+    }
+    entries
+}
+
+/// Returns true when a file's size and modified time are what they were.
+/// @param before - the entry from the earlier walk
+/// @param after - the entry from this walk
+fn same_stamp(before: &FileEntry, after: &FileEntry) -> bool {
+    before.size == after.size && before.modified == after.modified
+}
+
+/// Walks the directory into a snapshot. A file whose size and modified time match `old` reuses
+/// its kept bytes; any other small file is read.
+/// @param root - the working directory
+/// @param old - the earlier snapshot
+fn walk(root: &Path, old: &Snapshot) -> Option<Snapshot> {
+    let mut found: Vec<(String, u64, Option<SystemTime>)> = Vec::new();
+    collect(root, "", &mut found)?;
+    let mut snapshot = Snapshot::default();
+    for (path, size, modified) in found {
+        let entry = match old.files.get(&path) {
+            Some(before) if before.size == size && before.modified == modified => before.clone(),
+            _ => FileEntry { size, modified, bytes: None },
+        };
+        let bytes = entry.bytes.or_else(|| read_small(root, &path, size, snapshot.kept));
+        snapshot.kept += bytes.as_ref().map_or(0, Vec::len);
+        snapshot.files.insert(path, FileEntry { size, modified, bytes });
+    }
+    Some(snapshot)
+}
+
+/// Reads a file's bytes when it is small enough and the total budget allows it.
+/// @param root - the working directory
+/// @param path - the file's path from the working directory
+/// @param size - the file's size
+/// @param kept - the bytes kept so far
+fn read_small(root: &Path, path: &str, size: u64, kept: usize) -> Option<Vec<u8>> {
+    if size > MAX_KEPT_FILE || kept + size as usize > MAX_KEPT_TOTAL {
+        return None;
+    }
+    std::fs::read(root.join(path)).ok()
+}
+
+/// Lists every file under a folder with its size and modified time. None when there are more
+/// than `MAX_FILES`.
+/// @param dir - the folder
+/// @param prefix - its path from the working directory
+/// @param found - the list being filled
+fn collect(dir: &Path, prefix: &str, found: &mut Vec<(String, u64, Option<SystemTime>)>) -> Option<()> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Some(()) };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            if !SKIPPED.contains(&name.as_str()) {
+                collect(&entry.path(), &path, found)?;
+            }
+        } else if kind.is_file() {
+            let meta = entry.metadata().ok();
+            found.push((path, meta.as_ref().map_or(0, |m| m.len()), meta.and_then(|m| m.modified().ok())));
+            if found.len() > MAX_FILES {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
+/// The entry for a file whose size or modified time changed, or None when its bytes did not
+/// change. A file without kept bytes, or a binary file, is listed with no counts.
+/// @param path - the file's path
+/// @param before - the earlier entry
+/// @param after - the new entry
+fn describe_modified(path: &str, before: &FileEntry, after: &FileEntry) -> Option<String> {
+    let (Some(old), Some(new)) = (&before.bytes, &after.bytes) else { return Some(format!("M {path}")) };
+    if old == new {
+        return None;
+    }
+    if is_binary(old) || is_binary(new) {
+        return Some(format!("M {path}"));
+    }
+    let parts = text_change_parts(old, new);
+    Some(if parts.is_empty() { format!("M {path}") } else { format!("M {path}: {}", parts.join("; ")) })
+}
+
+/// Returns true when the bytes look like a binary file: a zero byte in the first 8,000.
+/// @param bytes - the file's bytes
+fn is_binary(bytes: &[u8]) -> bool {
+    bytes.iter().take(8000).any(|b| *b == 0)
+}
+
+/// Describes how a text file changed: lines changed, added and removed (compared without their
+/// line ends), a change of line endings, and a byte order mark or final newline added or removed.
+/// @param old - the bytes before
+/// @param new - the bytes after
+fn text_change_parts(old: &[u8], new: &[u8]) -> Vec<String> {
+    let (before, after) = (text_facts(old), text_facts(new));
+    let (added, removed) = line_difference(&lines_of(old), &lines_of(new));
+    let changed = added.min(removed);
+    let mut parts = Vec::new();
+    for (count, word) in [(changed, "changed"), (added - changed, "added"), (removed - changed, "removed")] {
+        if count > 0 {
+            parts.push(format!("{count} {} {word}", if count == 1 { "line" } else { "lines" }));
+        }
+    }
+    parts.extend(ending_change(&before, &after));
+    if before.bom != after.bom {
+        parts.push(format!("byte order mark {}", if after.bom { "added" } else { "removed" }));
+    }
+    if before.final_newline != after.final_newline {
+        parts.push(format!("final newline {}", if after.final_newline { "added" } else { "removed" }));
+    }
+    parts
+}
+
+/// Describes a change of line endings, such as "line endings LF -> CRLF on 1743 lines".
+/// @param before - the facts before
+/// @param after - the facts after
+fn ending_change(before: &TextFacts, after: &TextFacts) -> Option<String> {
+    if after.crlf > before.crlf && after.lf < before.lf {
+        return Some(format!("line endings LF -> CRLF on {} lines", (after.crlf - before.crlf).min(before.lf - after.lf)));
+    }
+    if after.lf > before.lf && after.crlf < before.crlf {
+        return Some(format!("line endings CRLF -> LF on {} lines", (after.lf - before.lf).min(before.crlf - after.crlf)));
+    }
+    None
+}
+
+/// Counts a text's CRLF and LF line ends and notes its byte order mark and final newline.
+/// @param bytes - the file's bytes
+fn text_facts(bytes: &[u8]) -> TextFacts {
+    let crlf = bytes.windows(2).filter(|w| w == b"\r\n").count();
+    let newlines = bytes.iter().filter(|b| **b == b'\n').count();
+    TextFacts { crlf, lf: newlines - crlf, bom: bytes.starts_with(&[0xEF, 0xBB, 0xBF]), final_newline: bytes.ends_with(b"\n") }
+}
+
+/// Splits a text into lines without their line ends or a leading byte order mark.
+/// @param bytes - the file's bytes
+fn lines_of(bytes: &[u8]) -> Vec<&[u8]> {
+    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let mut lines: Vec<&[u8]> = body.split(|b| *b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).collect();
+    if body.ends_with(b"\n") {
+        lines.pop();
+    }
+    lines
+}
+
+/// Counts the lines added and removed between two texts: the lines after the common start and
+/// end, matched as a multiset, so a moved line counts as unchanged.
+/// @param old - the lines before
+/// @param new - the lines after
+fn line_difference(old: &[&[u8]], new: &[&[u8]]) -> (usize, usize) {
+    let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let mut counts: HashMap<&[u8], i64> = HashMap::new();
+    for line in &old[start..old.len() - end] {
+        *counts.entry(line).or_default() += 1;
+    }
+    let mut added = 0;
+    for line in &new[start..new.len() - end] {
+        let count = counts.entry(line).or_default();
+        if *count > 0 {
+            *count -= 1;
+        } else {
+            added += 1;
+        }
+    }
+    let removed = counts.values().filter(|c| **c > 0).sum::<i64>() as usize;
+    (added, removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scratch working directory for one test.
+    /// @param name - the test name
+    fn workspace(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("umbra-changes-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Writes a file and moves its modified time on, so the walk always sees the write.
+    /// @param path - the file
+    /// @param bytes - the content
+    fn write(path: &Path, bytes: &[u8]) {
+        std::fs::write(path, bytes).unwrap();
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(later).unwrap();
+    }
+
+    #[test]
+    fn lists_the_lines_line_endings_marks_and_files_a_command_changed() {
+        let dir = workspace("kinds");
+        let rows: String = (1..=60).map(|i| format!("row {i}\n")).collect();
+        write(&dir.join("rows.mjs"), rows.as_bytes());
+        let make: String = (1..=20).map(|i| format!("line {i}\n")).collect();
+        write(&dir.join("Makefile"), make.as_bytes());
+        write(&dir.join("bom.txt"), b"\xEF\xBB\xBFkey=1\n");
+        write(&dir.join("gone.js"), b"x\n");
+        write(&dir.join("same.txt"), b"same\n");
+        let before = take_snapshot(&dir).unwrap();
+        let edited: String = (1..=60).map(|i| if i <= 50 { format!("ROW {i}\n") } else { format!("row {i}\n") }).collect();
+        write(&dir.join("rows.mjs"), edited.as_bytes());
+        write(&dir.join("Makefile"), format!("{}extra\r\n", make.replace('\n', "\r\n")).as_bytes());
+        write(&dir.join("bom.txt"), b"key=1\n");
+        std::fs::remove_file(dir.join("gone.js")).unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        write(&dir.join("out/report.json"), b"{}");
+        write(&dir.join("same.txt"), b"same\n");
+        let (after, entries) = changes_since(&dir, &before).unwrap();
+        assert_eq!(entries, ["M Makefile: 1 line added; line endings LF -> CRLF on 20 lines", "M bom.txt: byte order mark removed", "D gone.js", "A out/report.json", "M rows.mjs: 50 lines changed"]);
+        let (_, nothing) = changes_since(&dir, &after).unwrap();
+        assert!(nothing.is_empty(), "a command that changes nothing lists nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_final_newline_and_a_binary_file() {
+        let dir = workspace("binary");
+        write(&dir.join("a.txt"), b"one\ntwo");
+        write(&dir.join("b.bin"), b"\x00\x01\x02");
+        let before = take_snapshot(&dir).unwrap();
+        write(&dir.join("a.txt"), b"one\ntwo\n");
+        write(&dir.join("b.bin"), b"\x00\x01\x03");
+        let (_, entries) = changes_since(&dir, &before).unwrap();
+        assert_eq!(entries, ["M a.txt: final newline added", "M b.bin"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn more_than_eight_entries_are_counted_and_a_big_folder_turns_the_list_off() {
+        let dir = workspace("many");
+        let before = take_snapshot(&dir).unwrap();
+        for i in 0..12 {
+            write(&dir.join(format!("f{i:02}.txt")), b"x");
+        }
+        let (_, entries) = changes_since(&dir, &before).unwrap();
+        assert_eq!(entries.len(), 9);
+        assert_eq!(entries[8], "and 4 more");
+        for i in 0..=MAX_FILES {
+            std::fs::write(dir.join(format!("g{i}.txt")), b"").unwrap();
+        }
+        assert!(take_snapshot(&dir).is_none(), "more than 5,000 files");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

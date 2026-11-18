@@ -202,6 +202,10 @@ pub struct EnvironmentConfig {
     /// directory, whenever the shell is in a folder below it (task-2766, E34). At the working
     /// directory itself the field is left out.
     pub show_cwd: bool,
+    /// Local only: a command result lists the files the command changed in the working directory,
+    /// with the lines changed and any change of line endings, byte order mark or final newline
+    /// (task-2766, E35). Off for a session whose working directory has more than 5,000 files.
+    pub change_summary: bool,
     pub image: String,
     pub docker_executable: String,
     pub run_args: Vec<String>,
@@ -227,6 +231,7 @@ impl Default for EnvironmentConfig {
             allowed_paths: Vec::new(),
             output_limit_chars: 10_000,
             show_cwd: false,
+            change_summary: false,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
