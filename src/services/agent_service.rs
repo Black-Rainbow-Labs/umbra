@@ -524,6 +524,8 @@ impl Agent {
         let prompt = self.messages.iter().find_map(|m| m.extra["user_text"].as_str().map(String::from)).unwrap_or_default();
         let reply = if end.submission.is_empty() { self.messages.iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.content.clone()).unwrap_or_default() } else { end.submission.clone() };
         let Ok(mut provider) = super::providers::create_provider(&self.parts.config, &self.parts.config.model) else { return };
+        // The title is a short reply with no reasoning budget or reply limit (E33).
+        provider.set_reply_kind(ReplyKind::Summary);
         self.title_job = Some(std::thread::spawn(move || request_title(provider.as_mut(), &prompt, &reply)));
     }
 

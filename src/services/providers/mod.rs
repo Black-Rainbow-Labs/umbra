@@ -140,7 +140,10 @@ pub fn create_provider(config: &UmbraConfig, model_spec: &str) -> Result<Box<dyn
     let provider_config = config.providers.get(provider_name).ok_or_else(|| anyhow!("unknown provider '{provider_name}'. Known providers: {}", config.providers.keys().cloned().collect::<Vec<_>>().join(", ")))?;
     match provider_config.kind.as_str() {
         "anthropic" => Ok(Box::new(anthropic::AnthropicProvider::new(provider_config.clone(), model)?)),
-        "openai" => Ok(Box::new(openai::OpenAiProvider::new(provider_config.clone(), model))),
+        "openai" => {
+            openai::check_reasoning_budget(provider_name, provider_config)?;
+            Ok(Box::new(openai::OpenAiProvider::new(provider_config.clone(), model)))
+        }
         "replay" => Ok(Box::new(replay::ReplayProvider::new(provider_config, model)?)),
         other => bail!("provider '{provider_name}' has unknown kind '{other}'. Use anthropic, openai or replay"),
     }

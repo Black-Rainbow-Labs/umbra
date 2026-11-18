@@ -283,6 +283,14 @@ pub struct ProviderConfig {
     /// How the reply after a cut is asked for: `thinking_off` (the default) sends
     /// `chat_template_kwargs.enable_thinking: false`, `thinking_on` leaves thinking on.
     pub reply_limit_resend: Option<String>,
+    /// OpenAI compatible servers: the most reasoning tokens one agent reply may spend (task-2766,
+    /// E33). The server ends the thinking at this many tokens inside the same reply, and the model
+    /// answers from what it has thought. Sent as `reasoning_budget_field`. Not sent on compaction
+    /// summaries, session titles, or a request with thinking off. Unset or 0 sends nothing.
+    pub reasoning_budget: Option<u32>,
+    /// The request field that carries `reasoning_budget`: `thinking_budget` (NInfer, the default)
+    /// or `thinking_token_budget` (vLLM).
+    pub reasoning_budget_field: Option<String>,
 }
 
 /// Which other harnesses' files Umbra reads. All are on by default.

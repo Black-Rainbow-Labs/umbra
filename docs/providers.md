@@ -131,6 +131,31 @@ extra_body = { chat_template_kwargs = { enable_thinking = false } }
 
 `extra_body` fields are added to every request, which is how to pass server specific options.
 
+### A reasoning budget for one reply
+
+A thinking model can spend a whole reply on reasoning and reach `max_tokens` before it writes a
+command. `reasoning_budget` asks the server to stop the thinking earlier. At the budget the server
+adds a closing sentence and the end of the thinking to the same reply, and the model writes its
+answer from what it has thought. There is no second request and the prompt does not change, so the
+prompt cache still matches.
+
+```toml
+[providers.local]
+kind = "openai"
+base_url = "http://127.0.0.1:8080/v1"
+reasoning_budget = 8000
+```
+
+- Umbra sends the budget on the requests of the agent loop only. A compaction summary and a session
+  title never carry it, and neither does a request with thinking off.
+- The budget must be below `max_tokens` (16,000 for a server on this machine when `max_tokens` is
+  not set). A larger budget stops Umbra at startup with a message that names both values.
+- When `reply_limit` is set below the budget, the budget is not sent on those requests.
+- The field name differs by server. NInfer reads `thinking_budget` on `/v1/chat/completions` and
+  needs at least 1,024. vLLM reads `thinking_token_budget`. A llama.cpp server sets its budget with
+  its own `--reasoning-budget` flag instead. A server that does not know the field may reject the
+  request, so the setting is unset by default.
+
 ### Reasoning and the prompt cache
 
 A local model such as Qwen streams its reasoning before its answer, in a field named
@@ -171,6 +196,8 @@ rate can be read from the file.
 | `preserve_thinking` | OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true` (default true for a server on this machine) |
 | `reply_limit` | OpenAI compatible servers only: the `max_tokens` of an ordinary reply, below `max_tokens`. A reply cut at this limit while the model was still thinking is kept in the history with its reasoning and without its text or tool calls, the model is told "Your thinking reached the limit for one reply. Act now: send the next command, or the final answer if you are finished.", and the next request has the normal `max_tokens`. Compaction summaries always have the normal `max_tokens`. Unset or `0` means no reply limit, and `thinking = "off"` turns it off. On the local Qwen model the eval suite uses, a limit of 4,000 lowered reasoning tokens by about 15% and the hard tier pass rate by about 7 points, so it is not on by default. After a cut reply with no reasoning in it, the limit is not sent again for the rest of the session, because a model that does not think gains nothing from it. |
 | `reply_limit_resend` | `thinking_off` (the default) asks the reply after a cut with `chat_template_kwargs.enable_thinking: false`, so it acts on the thinking it already did. `thinking_on` leaves thinking on. |
+| `reasoning_budget` | OpenAI compatible servers only: the most reasoning tokens one reply may spend. Umbra sends it in the field named by `reasoning_budget_field`, and a server that supports it ends the thinking at that many tokens inside the same reply. See [a reasoning budget for one reply](#a-reasoning-budget-for-one-reply). Unset or `0` sends nothing. |
+| `reasoning_budget_field` | The request field that carries `reasoning_budget`: `thinking_budget` (the default, NInfer) or `thinking_token_budget` (vLLM) |
 | `replay_file` | Replay only: the script file |
 
 ## Testing a provider

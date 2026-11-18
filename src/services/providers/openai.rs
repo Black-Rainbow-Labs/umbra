@@ -64,8 +64,25 @@ impl OpenAiProvider {
             }
             body["chat_template_kwargs"]["enable_thinking"] = json!(enable);
         }
+        if let Some((field, budget)) = self.reasoning_budget(&body) {
+            body[field] = json!(budget);
+        }
         apply_extra_body(&mut body, &self.config);
         body
+    }
+
+    /// The reasoning budget field and value for this request (E33): sent on agent replies when
+    /// `reasoning_budget` is set, never on a compaction summary or a session title, never when the
+    /// request turns thinking off, and only when it is below the `max_tokens` being sent.
+    /// @param body - the request body built so far, with `max_tokens` and `chat_template_kwargs`
+    fn reasoning_budget(&self, body: &Value) -> Option<(String, u32)> {
+        let budget = self.config.reasoning_budget.filter(|b| *b > 0)?;
+        let thinking_off = self.config.thinking.as_deref() == Some("off") || body["chat_template_kwargs"]["enable_thinking"] == json!(false);
+        let below_limit = body["max_tokens"].as_u64().is_none_or(|limit| u64::from(budget) < limit);
+        if self.kind == ReplyKind::Summary || thinking_off || !below_limit {
+            return None;
+        }
+        Some((budget_field(&self.config).to_string(), budget))
     }
 
     /// The `max_tokens` to send: the reply limit for an ordinary step when one is set, otherwise
@@ -253,6 +270,27 @@ fn thinking_for(setting: Option<&str>, messages: &[Message]) -> Option<bool> {
         "off" => Some(false),
         "first" => Some(messages.iter().rev().find(|m| m.role != Role::Exit).is_some_and(|m| m.role == Role::User && m.tool_call_id.is_none())),
         _ => None,
+    }
+}
+
+/// The request field that carries the reasoning budget: `reasoning_budget_field`, or NInfer's
+/// `thinking_budget` when it is empty.
+/// @param config - the provider settings
+fn budget_field(config: &ProviderConfig) -> &str {
+    config.reasoning_budget_field.as_deref().filter(|f| !f.is_empty()).unwrap_or("thinking_budget")
+}
+
+/// Refuses a `reasoning_budget` at or above the reply's `max_tokens` (or 16,000 for a server on
+/// this machine), because the server rejects such a request. Called when the provider is built,
+/// so the error names both values at startup.
+/// @param name - the provider's name in the config
+/// @param config - the provider settings
+pub fn check_reasoning_budget(name: &str, config: &ProviderConfig) -> anyhow::Result<()> {
+    let Some(budget) = config.reasoning_budget.filter(|b| *b > 0) else { return Ok(()) };
+    let limit = config.max_tokens.or_else(|| is_local_url(&config.base_url).then_some(LOCAL_MAX_TOKENS));
+    match limit {
+        Some(limit) if budget >= limit => anyhow::bail!("providers.{name}.reasoning_budget is {budget}, which is not below max_tokens {limit}. Set reasoning_budget below max_tokens, or leave it unset"),
+        _ => Ok(()),
     }
 }
 
@@ -696,6 +734,36 @@ mod tests {
         let body = plain.request_body(&[], &[]);
         assert_eq!(body["max_tokens"], 16000);
         assert!(body["chat_template_kwargs"].get("enable_thinking").is_none(), "no reply limit, no change");
+    }
+
+    #[test]
+    fn the_reasoning_budget_is_sent_on_agent_replies_only() {
+        let config = |budget: Option<u32>, field: Option<&str>, thinking: Option<&str>| ProviderConfig { kind: "openai".into(), base_url: "http://127.0.0.1:8080/v1".into(), reasoning_budget: budget, reasoning_budget_field: field.map(String::from), thinking: thinking.map(String::from), ..Default::default() };
+        let mut provider = OpenAiProvider::new(config(Some(8000), None, None), "m");
+        assert_eq!(provider.request_body(&[], &[])["thinking_budget"], 8000);
+        provider.set_reply_kind(ReplyKind::ResendAfterCut);
+        assert_eq!(provider.request_body(&[], &[])["thinking_budget"], 8000, "a resend is an agent reply");
+        provider.set_reply_kind(ReplyKind::Summary);
+        assert!(provider.request_body(&[], &[]).get("thinking_budget").is_none(), "not on a compaction summary or a title");
+        assert!(OpenAiProvider::new(config(None, None, None), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "unset sends nothing");
+        assert!(OpenAiProvider::new(config(Some(0), None, None), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "0 sends nothing");
+        let vllm = OpenAiProvider::new(config(Some(6000), Some("thinking_token_budget"), None), "m").request_body(&[], &[]);
+        assert_eq!(vllm["thinking_token_budget"], 6000);
+        assert!(vllm.get("thinking_budget").is_none());
+        assert!(OpenAiProvider::new(config(Some(8000), None, Some("off")), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "not with thinking off");
+        let limited = ProviderConfig { reply_limit: Some(4000), ..config(Some(8000), None, None) };
+        assert!(OpenAiProvider::new(limited, "m").request_body(&[], &[]).get("thinking_budget").is_none(), "not when the reply limit is below the budget");
+    }
+
+    #[test]
+    fn a_reasoning_budget_at_or_above_max_tokens_is_refused_at_startup() {
+        let config = |budget: u32, max: Option<u32>| ProviderConfig { kind: "openai".into(), base_url: "http://127.0.0.1:8080/v1".into(), reasoning_budget: Some(budget), max_tokens: max, ..Default::default() };
+        let error = check_reasoning_budget("local", &config(20000, None)).unwrap_err().to_string();
+        assert!(error.contains("20000") && error.contains("16000") && error.contains("providers.local.reasoning_budget"), "{error}");
+        assert!(check_reasoning_budget("local", &config(8000, Some(8000))).is_err());
+        assert!(check_reasoning_budget("local", &config(8000, None)).is_ok());
+        let hosted = ProviderConfig { base_url: "https://api.example.com/v1".into(), ..config(20000, None) };
+        assert!(check_reasoning_budget("hosted", &hosted).is_ok(), "no limit is known for a hosted server that was given none");
     }
 
     #[test]
