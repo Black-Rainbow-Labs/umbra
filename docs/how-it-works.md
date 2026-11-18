@@ -54,7 +54,10 @@ flowchart TD
 - **Every command runs in a new shell process, and the shell state carries over.** A command starts
   in the folder and with the exported variables the previous command ended with, as if one shell
   were kept for the session (`environment.persistent_shell`, on by default since task-2643; off,
-  every command starts fresh and the model writes `cd src && make` in one command).
+  every command starts fresh and the model writes `cd src && make` in one command). With
+  `environment.show_cwd`, a command's result names the folder the shell is in whenever that is a
+  folder below the working directory, such as `"cwd": "notes"`, so the model can see that an
+  earlier `cd` is still in effect.
 - **Commands stay in the working directory.** A command whose text names a path outside it, such
   as `find ~ -name x` or `cat ../../other/file`, is not run, and the model is told to work inside
   the working directory (`environment.workspace_guard`, `block` by default). A path you typed in a

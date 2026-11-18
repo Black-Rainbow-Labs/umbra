@@ -337,3 +337,20 @@ fn a_run_without_output_writes_only_the_journal_and_export_writes_the_json() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     assert!(with_o.is_file(), "-o still writes the trajectory JSON");
 }
+
+#[test]
+fn a_resumed_session_sends_the_shell_directory_it_showed() {
+    let setup = Setup::new("resume-cwd");
+    std::fs::create_dir_all(setup.work.join("sub")).unwrap();
+    setup.scratch.write("home/.umbra/config.toml", "[environment]\nshow_cwd = true\n");
+    let first = setup.first_run("one.json", json!([call("cd sub"), call("echo x > f.txt"), submit("first")]), "write in sub");
+    let before = setup.requests().last().unwrap().clone();
+    let id = session_id(&first);
+    let model = replay_model(&setup.scratch, "two.json", &json!([submit("second")]));
+    let output = setup.umbra(&["-m", &model, "--resume", &id, "again"], "", false);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let after = setup.requests().last().unwrap().clone();
+    let shown = before["messages"].as_array().unwrap();
+    assert!(shown[3]["content"].as_str().unwrap().contains("\"cwd\": \"sub\""), "{}", shown[3]);
+    assert_eq!(&after["messages"].as_array().unwrap()[..shown.len()], &shown[..], "the resumed request repeats the old history byte for byte");
+}

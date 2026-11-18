@@ -27,7 +27,7 @@ use super::output_spill_service::{outputs_dir, spill_long_output};
 use super::image_service::images_in_text;
 use super::interaction_service::{show_assistant, show_event, show_observation, show_reply_text, show_turn_end, show_user_text, Comment, Decision, HumanInput, Interaction, Tone, TurnSummary};
 use super::session_service::ResumedSession;
-use super::workspace_guard_service::{GuardMode, GuardState};
+use super::workspace_guard_service::{GuardMode, GuardState, WorkspaceGuard};
 use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool};
 use super::mcp::McpManager;
 use super::prompt_service::{render, render_format_error, render_observation, Templates};
@@ -182,6 +182,9 @@ pub struct Agent {
     trajectory_written: Cell<Option<u64>>,
     /// The workspace guard, unless it is off or commands do not run on this machine (task-2712).
     guard: Option<GuardState>,
+    /// Maps the shell's directory to a path from the working directory, when
+    /// `environment.show_cwd` is on and commands run on this machine (E34).
+    dir_paths: Option<WorkspaceGuard>,
     /// Set when a reply was cut at the provider's reply limit: the next request is the resend
     /// (task-2712, E29).
     cut_resend: bool,
@@ -223,7 +226,8 @@ impl Agent {
         let finish_check = FinishCheck::new((parts.config.finish_check || requirements) && parts.config.finish == Finish::Reply && parts.config.environment.kind == "local", requirements);
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, cut_resend: false };
+        let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false };
         agent.rebuild_tools();
         agent
     }
@@ -1294,7 +1298,11 @@ impl Agent {
     /// @param action - the action
     fn execute_untimed(&mut self, action: &Action) -> Observation {
         match action {
-            Action::Bash { command, timeout, .. } => self.run_guarded(command, *timeout),
+            Action::Bash { command, timeout, .. } => {
+                let mut observation = self.run_guarded(command, *timeout);
+                observation.cwd = self.shell_cwd();
+                observation
+            }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
@@ -1305,6 +1313,13 @@ impl Agent {
                 observation
             }
         }
+    }
+
+    /// The shell's directory as a path from the working directory, when `environment.show_cwd` is
+    /// on and the shell is in a folder below the working directory (E34).
+    fn shell_cwd(&self) -> Option<String> {
+        let paths = self.dir_paths.as_ref()?;
+        paths.relative_dir(&self.parts.environment.shell_dir()?)
     }
 
     /// Runs a bash command unless it names a path outside the working directory and the workspace
@@ -1359,6 +1374,9 @@ impl Agent {
             }
             if let Some(path) = &observation.blocked_path {
                 extra["blocked_path"] = json!(path);
+            }
+            if let Some(cwd) = &observation.cwd {
+                extra["cwd"] = json!(cwd);
             }
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }

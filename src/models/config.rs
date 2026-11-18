@@ -198,6 +198,10 @@ pub struct EnvironmentConfig {
     /// The most characters of a command's output the model is shown, half from the start and half
     /// from the end (task-2712, E30). At 20,000 or more the system prompt asks for whole file reads.
     pub output_limit_chars: usize,
+    /// Local only: a command result names the shell's directory, as a path from the working
+    /// directory, whenever the shell is in a folder below it (task-2766, E34). At the working
+    /// directory itself the field is left out.
+    pub show_cwd: bool,
     pub image: String,
     pub docker_executable: String,
     pub run_args: Vec<String>,
@@ -222,6 +226,7 @@ impl Default for EnvironmentConfig {
             workspace_guard: "block".into(),
             allowed_paths: Vec::new(),
             output_limit_chars: 10_000,
+            show_cwd: false,
             env,
             image: String::new(),
             docker_executable: "docker".into(),

@@ -60,6 +60,10 @@ pub struct Observation {
     /// The outside path that made the workspace guard refuse the command, which then did not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_path: Option<String>,
+    /// The shell's directory after the command, as a path from the working directory with forward
+    /// slashes, when it is below the working directory and `environment.show_cwd` is on (E34).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 impl Observation {

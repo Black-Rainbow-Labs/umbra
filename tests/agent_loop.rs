@@ -399,3 +399,42 @@ fn a_reply_cut_at_the_reply_limit_is_kept_and_asked_again_once() {
     assert!(messages.iter().all(|m| m["extra"]["interrupt_type"] != "FormatError"), "not a format error");
     assert_eq!(read_trajectory(&traj)["info"]["exit_status"], "Replied");
 }
+
+/// Runs `cd sub`, a write in it, and `cd ..` with `environment.show_cwd` set, and returns the
+/// three tool results as the model saw them and the resumed session's first request.
+/// @param show - the value of `environment.show_cwd`
+fn shell_directory_results(show: bool) -> (Vec<serde_json::Value>, serde_json::Value) {
+    let scratch = Scratch::new(if show { "show-cwd" } else { "hide-cwd" });
+    let work = scratch.path("work");
+    std::fs::create_dir_all(work.join("sub")).unwrap();
+    let model = script(&scratch, json!([
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "cd sub" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo x > f.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "cd .." } }] },
+        "Done."
+    ]));
+    scratch.write("home/.umbra/config.toml", &format!("[environment]\nshow_cwd = {show}\n"));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(work.join("sub/f.txt").exists(), "the shell kept its directory");
+    let trajectory = read_trajectory(&traj);
+    let tools: Vec<_> = trajectory["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").cloned().collect();
+    (tools, trajectory)
+}
+
+#[test]
+fn a_command_result_names_the_shell_directory_below_the_working_directory() {
+    let (tools, _) = shell_directory_results(true);
+    let shown: Vec<serde_json::Value> = tools.iter().map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
+    assert_eq!(shown[0]["cwd"], "sub");
+    assert_eq!(shown[1]["cwd"], "sub");
+    assert!(shown[2].get("cwd").is_none(), "back at the working directory: {:?}", shown[2]);
+    assert_eq!(tools[0]["extra"]["cwd"], "sub", "the directory is kept for the journal");
+}
+
+#[test]
+fn no_shell_directory_when_show_cwd_is_off() {
+    let (tools, _) = shell_directory_results(false);
+    assert!(tools.iter().all(|m| !m["content"].as_str().unwrap().contains("\"cwd\"") && m["extra"].get("cwd").is_none()), "{tools:?}");
+}

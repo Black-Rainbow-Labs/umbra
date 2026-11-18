@@ -212,6 +212,20 @@ impl WorkspaceGuard {
         !self.allowed.iter().any(|root| is_inside(&path, root))
     }
 
+    /// The shell's directory as a path from the working directory with forward slashes, when it is
+    /// inside the working directory and is not the working directory itself (task-2766, E34).
+    /// @param shell_dir - the directory the shell reported
+    pub fn relative_dir(&self, shell_dir: &str) -> Option<String> {
+        let dir = self.shell_dir_path(shell_dir);
+        let path = normalize(&dir, self.windows);
+        if path == self.root || !is_inside(&path, &self.root) {
+            return None;
+        }
+        let depth = self.root.trim_end_matches('/').split('/').count();
+        let parts: Vec<String> = normalize(&dir, false).trim_end_matches('/').split('/').skip(depth).map(String::from).collect();
+        (!parts.is_empty()).then(|| parts.join("/"))
+    }
+
     /// Maps a shell working directory, such as `/c/x` from Git Bash, to an absolute path.
     /// @param shell_dir - the directory the shell reported
     pub fn shell_dir_path(&self, shell_dir: &str) -> String {
