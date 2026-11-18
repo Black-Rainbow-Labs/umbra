@@ -3,6 +3,7 @@
 
 import http from "node:http";
 import fs from "node:fs";
+import path from "node:path";
 import { applySampling, describeRequest, normalizeUsage, createSseTracker, describeJsonResponse, rewriteContextFields } from "../utils/chatShape.mjs";
 
 /**
@@ -58,6 +59,7 @@ async function handleRequest(ctx) {
     const raw = body;
     body = prepareChatBody(body, ctx.options.sampling, record);
     state.chatCount += 1;
+    ctx.chatIndex = state.chatCount;
     dumpBody(ctx.options, state, raw);
     state.phaseChatCount += 1;
     if (state.phaseChatCount === 1) state.phaseFirstChatAt = started;
@@ -168,6 +170,7 @@ function relayResponse(ctx, up) {
   up.on("end", () => {
     const out = finishJsonBody(ctx, Buffer.concat(parts), up.headers);
     const headers = { ...up.headers, "content-length": String(out.length) };
+    delete headers["transfer-encoding"];
     res.writeHead(up.statusCode, headers);
     res.end(out);
     finishRecord(ctx);
@@ -193,10 +196,25 @@ function relayStream(ctx, up) {
   up.on("end", () => {
     tracker.push("\n");
     Object.assign(record, { usage: tracker.state.usage, timings: tracker.state.timings, finishReason: tracker.state.finishReason, hasToolCall: tracker.state.hasToolCall });
+    saveCutReply(ctx, tracker.state.text);
     res.end();
     finishRecord(ctx);
   });
   up.on("error", (error) => failRequest(ctx, error));
+}
+
+/**
+ * Writes the full text of a reply that ended at the output limit (finish_reason "length") next to
+ * requests.jsonl as cut-reply-<k>.json, where k is the chat request's number in the cell, for both
+ * agents (task-2766). Umbra does not keep such a reply, so this is the only copy of its text.
+ * @param ctx - request context with record, chatIndex and options
+ * @param text - { content, reasoning, toolCalls }
+ */
+function saveCutReply(ctx, text) {
+  if (ctx.record.finishReason !== "length" || !ctx.chatIndex) return;
+  const file = ctx.options.requestsPath.replace(/requests\.jsonl$/, `cut-reply-${ctx.chatIndex}.json`);
+  try { fs.writeFileSync(file, JSON.stringify({ chatIndex: ctx.chatIndex, phase: ctx.record.phase, usage: normalizeUsage(ctx.record.usage), ...text }, null, 1)); } catch { return; }
+  ctx.record.cutReplyFile = path.basename(file);
 }
 
 /**
@@ -211,7 +229,9 @@ function finishJsonBody(ctx, raw, headers) {
   let json;
   try { json = JSON.parse(raw.toString("utf8")); } catch { return raw; }
   if (isChat) {
-    Object.assign(record, describeJsonResponse(json));
+    const { text, ...facts } = describeJsonResponse(json);
+    Object.assign(record, facts);
+    saveCutReply(ctx, text);
     if (record.firstContentMs === null) record.firstContentMs = record.firstByteMs;
     return raw;
   }

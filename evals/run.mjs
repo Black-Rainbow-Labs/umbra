@@ -8,6 +8,7 @@ import { writeReport } from "./src/services/scorecardService.mjs";
 import { runProxyCheck } from "./src/services/proxyCheckService.mjs";
 import { writeProfile } from "./src/services/profileService.mjs";
 import { runDir } from "./src/repositories/runRepository.mjs";
+import { writeExpected } from "./src/services/expectedService.mjs";
 
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
@@ -15,6 +16,8 @@ const USAGE = `usage:
   node evals/run.mjs report <run id> [--compare <other run id>] [--ref <pi reference run id>]
   node evals/run.mjs report --pool <run id>,<run id> [--ref <pi reference run id>]
   node evals/run.mjs profile <run id> [--ref <pi reference run id>]
+  node evals/run.mjs profile --pool <run id>,<run id> [--ref <pi reference run id>]
+  node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
   node evals/run.mjs proxycheck [--run <run id>]`;
 
 /**
@@ -36,8 +39,13 @@ async function main(argv) {
     return 0;
   }
   if (command === "selftest") return (await runSelftest({ taskIds: listFlag(flags.tasks), category: flags.category || null })) ? 0 : 1;
-  if (command === "profile" && positional[0]) {
-    console.log(writeProfile(positional[0], flags.ref || null, runDir(positional[0])));
+  if (command === "profile" && (positional[0] || listFlag(flags.pool))) {
+    const pool = listFlag(flags.pool);
+    console.log(pool ? writeProfile(pool, flags.ref || null, runDir(`pool-${pool.join("+")}`)) : writeProfile(positional[0], flags.ref || null, runDir(positional[0])));
+    return 0;
+  }
+  if (command === "expected" && positional[0]) {
+    console.log(writeExpected(listFlag(positional[0]), flags.arm || null));
     return 0;
   }
   if (command === "proxycheck") return (await runProxyCheck(flags.run || null)) ? 0 : 1;

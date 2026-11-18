@@ -1,5 +1,6 @@
 {
   "id": "long-150-steps",
+  "outputs": ["summary.json"],
   "contextWindow": 32768,
   "stepLimit": 200,
   "timeoutSeconds": 3600,

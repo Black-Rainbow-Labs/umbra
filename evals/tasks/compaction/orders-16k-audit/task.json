@@ -1,5 +1,6 @@
 {
   "id": "orders-16k-audit",
+  "outputs": ["summary.json"],
   "contextWindow": 16384,
   "stepLimit": 80,
   "timeoutSeconds": 2700,

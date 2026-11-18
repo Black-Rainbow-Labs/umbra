@@ -1,5 +1,6 @@
 {
   "id": "cut-resume",
+  "outputs": ["data/a.txt", "data/b.txt", "data/c.txt", "release.txt"],
   "scenario": "cut-resume",
   "timeoutSeconds": 600,
   "phases": [

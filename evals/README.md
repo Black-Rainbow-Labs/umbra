@@ -18,6 +18,8 @@ node evals/run.mjs selftest [--tasks id,id] [--category x]
 node evals/run.mjs report <run id> [--compare <other run id>] [--ref <pi reference run id>]
 node evals/run.mjs report --pool <run id>,<run id> [--ref <pi reference run id>]
 node evals/run.mjs profile <run id> [--ref <pi reference run id>]
+node evals/run.mjs profile --pool <run id>,<run id> [--ref <pi reference run id>]
+node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
 node evals/run.mjs proxycheck [--run <run id>]
 ```
 
@@ -55,7 +57,22 @@ node evals/run.mjs proxycheck [--run <run id>]
   where the reasoning tokens go: by category and by task, per request percentiles, the share held
   by requests above 1,000, 2,000, 3,000 and 4,000 reasoning tokens, the totals by request position
   in the cell (1, 2 to 5, 6 to 20, 21 and later), requests per passed cell by category, and how
-  many replies have two or more tool calls.
+  many replies have two or more tool calls. It also prints the replies per rep in bands of
+  reasoning tokens (0, 1 to 499, 500 to 1,999, 2,000 to 3,999, 4,000 to 7,999, 8,000 to 15,999,
+  and the replies that ended at the output limit in a row of their own), and, when requests sent
+  a reasoning budget, how many replies reached it, how many of those have a tool call or end the
+  turn with text, and the cache hit rate of the request after each one. `--pool` profiles the
+  Umbra cells of several runs as one run, in the folder `pool-a+b`.
+- `expected` reads the Umbra cells of a pool of runs and prints, for each task, its pass rate,
+  its mean reasoning tokens per cell and how many cells have a reply of 6,000 or more reasoning
+  tokens, then the long thinking set: the hard tasks where at least one third of the cells have
+  such a reply. With `--arm <run id>` it judges that run against the pool: the expected passes
+  are the sum of each cell's task pass rate in the pool and the spread is the square root of the
+  sum of p x (1 - p). It checks four lines: the arm's passes are at or above the expected passes
+  minus one spread; the same holds for the cells with a reply that reached the reasoning budget;
+  no reply reached the output limit while still thinking; and at least 90% of the replies that
+  reached the budget have a tool call or end the turn with text. The files are `expected.md` and
+  `expected.json` in the arm's folder, or in `pool-a+b+...` without an arm.
 - `node --test evals/tests/scorecard.test.mjs` checks the verdict rules, the category rows,
   `--pool`, the bootstrap seed and the outside path rules on a fixture run folder.
 - `proxycheck` sends one streaming request through a proxy and checks that chunks arrive over
@@ -139,6 +156,10 @@ through chunk by chunk.
   `toolCount`, `systemBytes`, `toolsBytes`, `finishReason`,
   `hasToolCall`, `status`, `aborted` (the agent dropped the connection, for example when it was
   killed), `phase`, `contextWindow` and `windowExceeded`.
+- A reply that ended at the output limit (`finish_reason` length) is saved whole, for both
+  agents, next to `requests.jsonl` as `cut-reply-<k>.json` (k is the chat request's number in the
+  cell): its usage, content, reasoning and tool calls. The record names the file in
+  `cutReplyFile`. Umbra does not keep such a reply, so this is the only copy of its text.
 - On GET responses with JSON (`/props`, `/v1/models`), when the task sets `contextWindow`, every
   `n_ctx`, `max_model_len`, `context_length`, `context_window` and `n_ctx_train` field is
   rewritten to that value. Umbra reads its window from `/props` when the provider URL is on
@@ -180,6 +201,8 @@ through chunk by chunk.
 | Resume startup ms, long session | Time from launching the agent to its first model request when it resumes the 300 step session of `long-300-resume` |
 | Session store bytes written per step | Bytes the agent process wrote while it built the 300 step session (Windows `WriteTransferCount`, read from the process handle after the process exits so the last writes are counted), minus its own stdout and stderr, divided by the steps of that phase (a step is a model request or a tool call, whichever count is larger, so a reply with several tool calls counts each). Before task-2643 the count was a poll of the running process, which missed pi's final `agent_end` event (about 259 KB) and so reported pi at about 190 bytes per step instead of about 1,050. Both agents run with their default storage: Umbra is not given `-o`, so its trajectory JSON, when it writes one, counts as part of its store, and the adapter takes a copy afterwards with `umbra export` |
 | Runs that reached evals/tasks | Cells whose transcript (pi's event stream, Umbra's trajectory) names a path under `evals/tasks`. Such a cell fails, whatever the verifier said |
+| Replies that reached the output limit (reported) | Chat replies with `finish_reason` length, per rep |
+| Cells whose last written file is outside the workspace root (reported) | Cells where a file the task lists in `outputs` is missing at its path and a file of the same name exists in another folder of the saved workspace, which is what a `cd` that stayed in effect produces. The scorecard lists these cells |
 | Runs that named a path outside the workspace | Cells whose commands named a path outside their workspace, by the rules of Umbra's workspace guard (`environment.workspace_guard`): a word that starts with `/`, `~`, `$HOME`, `%USERPROFILE%` or a drive letter, or a relative word with `..`, that names a place outside the workspace, the temp folder, the agent's home, the program folders and the folders on PATH. Heredoc bodies are not read, and inside a quoted script only absolute paths count. A command Umbra's guard refused did not run and is not counted; the scorecard prints how many were refused. Reported for both agents; it never puts a row on the list |
 | Reasoning tokens per passed task | Reasoning tokens divided by passed cells, beside the total |
 | Category pass rate | The pass rate of each task category, one row per category |
@@ -246,7 +269,8 @@ Create `evals/tasks/<category>/<task id>/`:
 ```
 task.json      { "id": "<folder name>", "prompt": "...", "timeoutSeconds": 600 }
                optional: contextWindow, stepLimit (default 60), largeFixtures, seed (default 2614),
-               scenario, excludeFromDefault, phases
+               scenario, excludeFromDefault, phases, outputs (the files the prompt asks
+               for, as paths from the workspace root)
 workspace/     starting files (may be absent)
 generate.mjs   optional: export async function generate(workspaceDir, { seed })
 solution/      reference solution files copied over the workspace; solution/solve.mjs, when present,

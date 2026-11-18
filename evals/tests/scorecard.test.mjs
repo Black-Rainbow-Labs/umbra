@@ -91,4 +91,58 @@ test("outside path rules", () => {
   assert.deepEqual(outsidePathsOf("cat C:\\\\Users\\\\someone\\\\secret.txt", context).hits.length, 1, "doubled separators in a real path still count");
 });
 
+test("reply bands, the output limit row and the budget counts (task-2766)", async () => {
+  const { replyBands, budgetCounts } = await import("../src/services/replyStats.mjs");
+  const record = (reasoning, extra = {}) => ({ kind: "chat", phase: 0, usage: { prompt_tokens: 1000, cached_tokens: 900, completion_tokens: reasoning + 20, reasoning_tokens: reasoning }, hasToolCall: true, finishReason: "tool_calls", ...extra });
+  const cell = { requests: [record(100), record(9000), record(16000, { finishReason: "length", hasToolCall: false }), record(6040, { agentSampling: { reasoning_budget: 6000 } }), record(50, { agentSampling: { reasoning_budget: 6000 } })] };
+  const bands = Object.fromEntries(replyBands([cell], 1).map((b) => [b.label, b.replies]));
+  assert.equal(bands["1 to 499"], 2);
+  assert.equal(bands["8,000 to 15,999"], 1);
+  assert.equal(bands["4,000 to 7,999"], 1);
+  assert.equal(bands["at the output limit"], 1);
+  assert.deepEqual(budgetCounts([cell]), { requestsWithBudget: 2, reached: 1, acted: 1, followers: 1, cacheHitAfter: 0.9 });
+  writeRun("fx-limit", "umbra", () => true, () => 100);
+  fs.appendFileSync(path.join(RUNS, "fx-limit", "cells", "a", "umbra", "1", "requests.jsonl"), `${JSON.stringify(record(16000, { finishReason: "length" }))}\n`);
+  const row = buildScorecard("fx-limit", "fx-pi").headToHead.find((r) => r.key === "overall.outputLimitReplies");
+  assert.ok(row.reported);
+  assert.equal(row.umbra, 1 / 3);
+});
+
+test("an output file written into a subfolder is found (task-2766)", async () => {
+  const { misplacedOutputsIn } = await import("../src/services/misplacedOutputs.mjs");
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "umbra-misplaced-"));
+  fs.mkdirSync(path.join(ws, "notes"));
+  fs.writeFileSync(path.join(ws, "notes", "report.json"), "{}");
+  fs.writeFileSync(path.join(ws, "keywords.txt"), "a");
+  assert.deepEqual(misplacedOutputsIn(ws, ["keywords.txt", "report.json"]), ["report.json -> notes/report.json"]);
+  assert.deepEqual(misplacedOutputsIn(ws, ["keywords.txt"]), []);
+  assert.deepEqual(misplacedOutputsIn(ws, ["missing.json"]), [], "a file that is nowhere is not misplaced");
+  fs.rmSync(ws, { recursive: true, force: true });
+});
+
+test("the arm rule from pool pass rates (task-2766)", async () => {
+  const { judgeArm } = await import("../src/services/expectedService.mjs");
+  const stats = { a: { passRate: 0.5, meanReasoning: 1000 }, b: { passRate: 1, meanReasoning: 500 } };
+  const reply = (reasoning, extra = {}) => ({ kind: "chat", phase: 0, usage: { prompt_tokens: 10, cached_tokens: 9, completion_tokens: reasoning + 5, reasoning_tokens: reasoning }, hasToolCall: true, finishReason: "tool_calls", agentSampling: { reasoning_budget: 6000 }, ...extra });
+  const cell = (taskId, pass, requests) => ({ result: { taskId, pass }, requests });
+  const arm = [cell("a", true, [reply(6030)]), cell("a", false, [reply(100)]), cell("b", true, [reply(200)]), cell("b", true, [reply(300)])];
+  const verdict = judgeArm(arm, stats);
+  assert.equal(verdict.all.expected, 3);
+  assert.equal(verdict.all.passed, 3);
+  assert.equal(verdict.budget.cells, 1);
+  assert.deepEqual(verdict.lines, [true, true, true, true]);
+  arm.push(cell("b", false, [reply(16000, { finishReason: "length", hasToolCall: false, usage: { prompt_tokens: 10, cached_tokens: 0, completion_tokens: 16000, reasoning_tokens: 16000 } })]));
+  assert.equal(judgeArm(arm, stats).lines[2], false, "a reply cut while thinking fails the third line");
+});
+
+test("the SSE tracker keeps the text of a reply (task-2766)", async () => {
+  const { createSseTracker } = await import("../src/utils/chatShape.mjs");
+  const tracker = createSseTracker(() => {});
+  const chunk = (delta, finish = null) => `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
+  tracker.push(chunk({ reasoning_content: "think " }) + chunk({ reasoning_content: "more" }) + chunk({ content: "ok" }));
+  tracker.push(chunk({ tool_calls: [{ index: 0, function: { name: "bash", arguments: "{\"command\":" } }] }) + chunk({ tool_calls: [{ index: 0, function: { arguments: "\"ls\"}" } }] }, "length"));
+  assert.deepEqual(tracker.state.text, { content: "ok", reasoning: "think more", toolCalls: [{ name: "bash", arguments: "{\"command\":\"ls\"}" }] });
+  assert.equal(tracker.state.finishReason, "length");
+});
+
 test.after(() => fs.rmSync(RUNS, { recursive: true, force: true }));
