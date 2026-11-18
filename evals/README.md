@@ -15,8 +15,8 @@ server on `http://127.0.0.1:8080`.
 ```
 node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
 node evals/run.mjs selftest [--tasks id,id] [--category x]
-node evals/run.mjs report <run id> [--compare <other run id>] [--ref <pi reference run id>]
-node evals/run.mjs report --pool <run id>,<run id> [--ref <pi reference run id>]
+node evals/run.mjs report <run id> [--compare <other run id>] [--ref <pi reference run id>] [--zero-band-ref <pi run id>]
+node evals/run.mjs report --pool <run id>,<run id> [--ref <pi reference run id>] [--zero-band-ref <pi run id>]
 node evals/run.mjs profile <run id> [--ref <pi reference run id>]
 node evals/run.mjs profile --pool <run id>,<run id> [--ref <pi reference run id>]
 node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
@@ -50,6 +50,11 @@ node evals/run.mjs proxycheck [--run <run id>]
   whether its Rust sources had uncommitted changes. The scorecard header prints it. Build the
   binary under test with `cargo build --release --manifest-path <worktree>/Cargo.toml` and pass
   it as `UMBRA_BIN`.
+- `--zero-band-ref <pi run id>` judges a category row again when pi passed every cell of that
+  category in the reference (a band of 0, so one failed Umbra cell would list the row): the row is
+  judged against the reference reps plus the pi reps of the named run, numbered after them, when
+  that run holds every task of the category. The row's label ends with "(judged against 6 pi
+  reps)". `pi-extra-zero-band` holds three more pi reps of bugfix, create and edit-precision.
 - `report --pool a,b` scores the Umbra cells of two runs as one run: the reps of `b` are numbered
   after those of `a`, so two 3 rep runs are 6 Umbra reps against the pi reference. The files go
   into the folder `pool-a+b`.

@@ -145,4 +145,20 @@ test("the SSE tracker keeps the text of a reply (task-2766)", async () => {
   assert.equal(tracker.state.finishReason, "length");
 });
 
+test("a category where pi's band is 0 is judged against the extra pi reps (task-2766)", () => {
+  fs.mkdirSync(path.join(RUNS, "fx-pi-extra"), { recursive: true });
+  for (let rep = 1; rep <= 3; rep += 1) writeCell("fx-pi-extra", { taskId: "b", category: "edit-precision", agent: "pi", rep, pass: rep !== 2, reasoning: 100 });
+  const plain = buildScorecard("fx-u2", "fx-pi").headToHead.find((r) => r.key === "perCategory.edit-precision.passRate");
+  assert.equal(plain.piReps, undefined);
+  const card = buildScorecard("fx-u1", "fx-pi", "fx-pi-extra");
+  const row = card.headToHead.find((r) => r.key === "perCategory.edit-precision.passRate");
+  assert.equal(row.piReps, 6);
+  assert.ok(row.label.endsWith("(judged against 6 pi reps)"));
+  assert.equal(row.pi, 5 / 6);
+  assert.equal(row.noise, 1);
+  assert.equal(row.better, "tie, pi ahead");
+  const hard = card.headToHead.find((r) => r.key === "perCategory.hard.passRate");
+  assert.equal(hard.piReps, undefined, "a category the extra run does not hold is unchanged");
+});
+
 test.after(() => fs.rmSync(RUNS, { recursive: true, force: true }));

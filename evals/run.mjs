@@ -13,8 +13,8 @@ import { writeExpected } from "./src/services/expectedService.mjs";
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
   node evals/run.mjs selftest [--tasks id,id] [--category x]
-  node evals/run.mjs report <run id> [--compare <other run id>] [--ref <pi reference run id>]
-  node evals/run.mjs report --pool <run id>,<run id> [--ref <pi reference run id>]
+  node evals/run.mjs report <run id> [--compare <other run id>] [--ref <pi reference run id>] [--zero-band-ref <pi run id>]
+  node evals/run.mjs report --pool <run id>,<run id> [--ref <pi reference run id>] [--zero-band-ref <pi run id>]
   node evals/run.mjs profile <run id> [--ref <pi reference run id>]
   node evals/run.mjs profile --pool <run id>,<run id> [--ref <pi reference run id>]
   node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
@@ -50,7 +50,7 @@ async function main(argv) {
   }
   if (command === "proxycheck") return (await runProxyCheck(flags.run || null)) ? 0 : 1;
   if (command === "report" && (positional[0] || listFlag(flags.pool))) {
-    console.log(writeReport(listFlag(flags.pool) || positional[0], flags.compare || null, flags.ref || null));
+    console.log(writeReport(listFlag(flags.pool) || positional[0], flags.compare || null, flags.ref || null, flags["zero-band-ref"] || null));
     return 0;
   }
   console.error(USAGE);
