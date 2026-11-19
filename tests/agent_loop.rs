@@ -462,7 +462,7 @@ fn a_command_result_lists_the_files_the_command_changed() {
     let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "task"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let tools: Vec<serde_json::Value> = read_trajectory(&traj)["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
-    assert_eq!(tools[0]["changed"], json!(["M rows.txt: 50 lines changed"]));
+    assert_eq!(tools[0]["changed"], json!(["M rows.txt: 50 lines changed at lines 1-50"]));
     assert_eq!(tools[1]["changed"], json!(["M Makefile: line endings LF -> CRLF on 2 lines"]), "{tools:?}");
     assert_eq!(tools[2]["changed"], json!(["M bom.txt: byte order mark removed"]));
     assert_eq!(tools[3]["changed"], json!(["A new.txt", "D old.txt"]));

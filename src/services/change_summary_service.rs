@@ -178,13 +178,18 @@ fn is_binary(bytes: &[u8]) -> bool {
 /// @param new - the bytes after
 fn text_change_parts(old: &[u8], new: &[u8]) -> Vec<String> {
     let (before, after) = (text_facts(old), text_facts(new));
-    let (added, removed) = line_difference(&lines_of(old), &lines_of(new));
+    let difference = line_difference(&lines_of(old), &lines_of(new));
+    let (added, removed) = (difference.added, difference.removed);
     let changed = added.min(removed);
-    let mut parts = Vec::new();
+    let mut counts = Vec::new();
     for (count, word) in [(changed, "changed"), (added - changed, "added"), (removed - changed, "removed")] {
         if count > 0 {
-            parts.push(format!("{count} {} {word}", if count == 1 { "line" } else { "lines" }));
+            counts.push(format!("{count} {} {word}", if count == 1 { "line" } else { "lines" }));
         }
+    }
+    let mut parts = Vec::new();
+    if !counts.is_empty() {
+        parts.push(format!("{} {}", counts.join(", "), line_places(&difference.places)));
     }
     parts.extend(ending_change(&before, &after));
     if before.bom != after.bom {
@@ -228,28 +233,60 @@ fn lines_of(bytes: &[u8]) -> Vec<&[u8]> {
     lines
 }
 
+/// The lines added and removed between two texts, and where the file changed.
+#[derive(Debug, Default)]
+struct LineDifference {
+    added: usize,
+    removed: usize,
+    /// The line numbers in the new text where it changed: each added line, or the line after a
+    /// removal when nothing was added (E35b).
+    places: Vec<usize>,
+}
+
+/// Says where a file changed, such as "at lines 9, 42-44, 75 and 47 more": runs of line numbers
+/// are joined into ranges and the first five ranges are named (task-2766, E35b).
+/// @param places - the line numbers, in order
+fn line_places(places: &[usize]) -> String {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for &line in places {
+        match ranges.last_mut() {
+            Some((_, end)) if *end + 1 == line => *end = line,
+            _ => ranges.push((line, line)),
+        }
+    }
+    let named: Vec<String> = ranges.iter().take(5).map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect();
+    let rest: usize = ranges.iter().skip(5).map(|(a, b)| b - a + 1).sum();
+    let word = if places.len() == 1 { "line" } else { "lines" };
+    let more = if rest > 0 { format!(" and {rest} more") } else { String::new() };
+    format!("at {word} {}{more}", named.join(", "))
+}
+
 /// Counts the lines added and removed between two texts: the lines after the common start and
-/// end, matched as a multiset, so a moved line counts as unchanged.
+/// end, matched as a multiset, so a moved line counts as unchanged. Also notes where they are.
 /// @param old - the lines before
 /// @param new - the lines after
-fn line_difference(old: &[&[u8]], new: &[&[u8]]) -> (usize, usize) {
+fn line_difference(old: &[&[u8]], new: &[&[u8]]) -> LineDifference {
     let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(|(a, b)| a == b).count();
     let mut counts: HashMap<&[u8], i64> = HashMap::new();
     for line in &old[start..old.len() - end] {
         *counts.entry(line).or_default() += 1;
     }
-    let mut added = 0;
-    for line in &new[start..new.len() - end] {
+    let mut places = Vec::new();
+    for (offset, line) in new[start..new.len() - end].iter().enumerate() {
         let count = counts.entry(line).or_default();
         if *count > 0 {
             *count -= 1;
         } else {
-            added += 1;
+            places.push(start + offset + 1);
         }
     }
     let removed = counts.values().filter(|c| **c > 0).sum::<i64>() as usize;
-    (added, removed)
+    let added = places.len();
+    if added == 0 && removed > 0 {
+        places.push(start + 1);
+    }
+    LineDifference { added, removed, places }
 }
 
 #[cfg(test)]
@@ -294,10 +331,23 @@ mod tests {
         write(&dir.join("out/report.json"), b"{}");
         write(&dir.join("same.txt"), b"same\n");
         let (after, entries) = changes_since(&dir, &before).unwrap();
-        assert_eq!(entries, ["M Makefile: 1 line added; line endings LF -> CRLF on 20 lines", "M bom.txt: byte order mark removed", "D gone.js", "A out/report.json", "M rows.mjs: 50 lines changed"]);
+        assert_eq!(entries, ["M Makefile: 1 line added at line 21; line endings LF -> CRLF on 20 lines", "M bom.txt: byte order mark removed", "D gone.js", "A out/report.json", "M rows.mjs: 50 lines changed at lines 1-50"]);
         let (_, nothing) = changes_since(&dir, &after).unwrap();
         assert!(nothing.is_empty(), "a command that changes nothing lists nothing");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scattered_changes_name_their_lines() {
+        let old: Vec<String> = (1..=300).map(|i| format!("line {i}")).collect();
+        let mut new = old.clone();
+        for i in (8..300).step_by(33) {
+            new[i] = format!("edited {i}");
+        }
+        let (o, n) = (old.join("\n") + "\n", new.join("\n") + "\n");
+        assert_eq!(text_change_parts(o.as_bytes(), n.as_bytes()), ["9 lines changed at lines 9, 42, 75, 108, 141 and 4 more"]);
+        let removed = old[..299].join("\n") + "\n";
+        assert_eq!(text_change_parts(o.as_bytes(), removed.as_bytes()), ["1 line removed at line 300"]);
     }
 
     #[test]
