@@ -124,7 +124,7 @@ fn added_runs(old: &[u8], new: &[u8]) -> Vec<String> {
 
 /// Splits a line into its runs of consecutive non ASCII characters.
 /// @param line - the text of one line
-fn non_ascii_runs(line: &str) -> Vec<String> {
+pub fn non_ascii_runs(line: &str) -> Vec<String> {
     let mut runs = Vec::new();
     let mut current = String::new();
     for c in line.chars() {

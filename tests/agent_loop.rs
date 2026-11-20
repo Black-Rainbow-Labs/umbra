@@ -486,5 +486,5 @@ fn a_changed_file_entry_names_non_ascii_text_the_session_never_showed() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let tools: Vec<serde_json::Value> = read_trajectory(&traj)["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
     assert_eq!(tools[0]["changed"], json!(["M locales.json: 1 line changed at line 2"]), "text from the task is not flagged: {tools:?}");
-    assert_eq!(tools[1]["changed"], json!(["M locales.json: 1 line changed at line 2; new text \"語誀と地域\" (U+8A9E U+8A80 U+3068 U+5730 U+57DF) appears nowhere in the task, the file before or any output so far"]), "{tools:?}");
+    assert_eq!(tools[1]["changed"], json!(["M locales.json: 1 line changed at line 2; the file's bytes have new text \"語誀と地域\" (U+8A9E U+8A80 U+3068 U+5730 U+57DF), which appears nowhere in the task, the file before or any output so far; the closest text in the task is \"言語と地域\" (U+8A00 U+8A9E U+3068 U+5730 U+57DF)"]), "{tools:?}");
 }

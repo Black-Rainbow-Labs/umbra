@@ -20,6 +20,7 @@ use super::context_service::RunContext;
 use super::session_title_service::{initial_title, request_title, summary_from_compaction};
 use super::{usage_service, work_clock};
 use super::compaction_service::{apply_mask, budget_for, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
+use super::change_summary_service::non_ascii_runs;
 use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
 use super::environment::{submission_from, Environment};
 use super::finish_check_service::FinishCheck;
@@ -1643,7 +1644,8 @@ fn is_edit_action(action: &Action) -> bool {
 
 /// Adds to a changed file's entry each new non ASCII run the command wrote that the session has
 /// never shown: not in any message from the person and not in any tool result so far (E38). The
-/// entry names the run's code points, so a miscopied character can be checked against the task.
+/// entry names the run's code points as read from the file, and the closest run in the person's
+/// messages with its code points (E38b), so a miscopied character can be checked against the task.
 /// @param observation - the command's result, with the runs the environment found
 /// @param messages - the conversation before this result
 fn note_unseen_text(observation: &mut Observation, messages: &[Message]) {
@@ -1651,13 +1653,35 @@ fn note_unseen_text(observation: &mut Observation, messages: &[Message]) {
         return;
     }
     let shown: Vec<&str> = messages.iter().filter(|m| matches!(m.role, Role::User | Role::Tool)).flat_map(|m| [m.content.as_str(), m.extra.get("raw_output").and_then(Value::as_str).unwrap_or("")]).collect();
+    let asked: Vec<String> = messages.iter().filter(|m| m.role == Role::User).flat_map(|m| non_ascii_runs(&m.content)).collect();
     for (index, run) in std::mem::take(&mut observation.new_text) {
         if shown.iter().any(|text| text.contains(&run)) {
             continue;
         }
         if let Some(entry) = observation.changed.get_mut(index) {
-            let points: Vec<String> = run.chars().map(|c| format!("U+{:04X}", c as u32)).collect();
-            entry.push_str(&format!("; new text \"{run}\" ({}) appears nowhere in the task, the file before or any output so far", points.join(" ")));
+            entry.push_str(&format!("; the file's bytes have new text \"{run}\" ({}), which appears nowhere in the task, the file before or any output so far", code_points(&run)));
+            if let Some(near) = closest_run(&run, &asked) {
+                entry.push_str(&format!("; the closest text in the task is \"{near}\" ({})", code_points(near)));
+            }
         }
     }
+}
+
+/// Writes a text's characters as code points, such as "U+8A00 U+8A9E".
+/// @param text - the text
+fn code_points(text: &str) -> String {
+    text.chars().map(|c| format!("U+{:04X}", c as u32)).collect::<Vec<_>>().join(" ")
+}
+
+/// Returns the run from the task that shares the most characters with a written run, when it
+/// shares at least half of them and is no more than one character longer or shorter.
+/// @param run - the run the command wrote
+/// @param asked - the non ASCII runs of the person's messages
+fn closest_run<'a>(run: &str, asked: &'a [String]) -> Option<&'a str> {
+    let length = run.chars().count();
+    let shared = |other: &str| {
+        let mut left: Vec<char> = other.chars().collect();
+        run.chars().filter(|c| left.iter().position(|o| o == c).map(|i| left.swap_remove(i)).is_some()).count()
+    };
+    asked.iter().filter(|other| other.chars().count().abs_diff(length) <= 1).map(|other| (shared(other), other)).filter(|(count, _)| 2 * count >= length).max_by_key(|(count, _)| *count).map(|(_, other)| other.as_str())
 }
