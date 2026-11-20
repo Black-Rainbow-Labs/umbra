@@ -188,6 +188,9 @@ pub struct Agent {
     /// Set when a reply was cut at the provider's reply limit: the next request is the resend
     /// (task-2712, E29).
     cut_resend: bool,
+    /// True once the current turn has changed a file: a successful `edit`, or a command whose
+    /// result lists changed files. Sent to the provider for `reasoning_budget_after_change`.
+    changed_in_turn: bool,
 }
 
 /// What the agent tracks for compaction.
@@ -227,7 +230,7 @@ impl Agent {
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false };
         agent.rebuild_tools();
         agent
     }
@@ -608,6 +611,7 @@ impl Agent {
         }
         self.messages.push(new_task_message(task, typed, self.parts.config.finish).with_images(images));
         self.finish_check.start_turn(task);
+        self.changed_in_turn = false;
     }
 
     /// Makes the step, cost and time limits count from now, for a front end that runs one turn
@@ -958,6 +962,7 @@ impl Agent {
         let sent = self.messages.len();
         let kind = if std::mem::take(&mut self.cut_resend) { ReplyKind::ResendAfterCut } else { ReplyKind::Normal };
         self.parts.provider.set_reply_kind(kind);
+        self.parts.provider.set_files_changed(self.changed_in_turn);
         let response = self.parts.provider.complete(&self.messages, &self.tools)?;
         let usage = &response.usage;
         let tokens = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
@@ -1381,6 +1386,9 @@ impl Agent {
             if !observation.changed.is_empty() {
                 extra["changed"] = json!(observation.changed);
             }
+            if !observation.changed.is_empty() || (is_edit_action(action) && observation.returncode == 0) {
+                self.changed_in_turn = true;
+            }
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
         Ok(())
@@ -1624,4 +1632,10 @@ fn trajectory_hash(trajectory: &Trajectory) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(trajectory).unwrap_or_default().hash(&mut hasher);
     hasher.finish()
+}
+
+/// True for a call to the built in `edit` tool.
+/// @param action - the action
+fn is_edit_action(action: &Action) -> bool {
+    matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
 }

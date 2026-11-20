@@ -116,3 +116,20 @@ fn a_budget_above_max_tokens_fails_at_startup() {
     assert!(all.contains("reasoning_budget is 20000") && all.contains("max_tokens 16000"), "{all}");
     assert!(bodies.is_empty(), "no request is sent");
 }
+
+#[test]
+fn the_budget_after_a_change_starts_once_a_file_changed() {
+    let scratch = Scratch::new("budget-after-change");
+    std::fs::create_dir_all(scratch.path("work")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let recorded = bodies.clone();
+    std::thread::spawn(move || serve(listener, vec![tool_reply("echo one"), tool_reply("echo two > note.txt"), tool_reply("echo three")], recorded));
+    let config = scratch.write("fake.toml", &format!("[providers.fake]\nkind = \"openai\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmax_retries = 0\ncontext_window = 100000\nreasoning_budget = 8000\nreasoning_budget_after_change = 4000\n"));
+    let work = slash(&scratch.path("work"));
+    let output = run_umbra(&scratch.path("home"), &["-m", "fake/m", "-c", &slash(&config), "-y", "--no-mcp", "--exit-immediately", "--cwd", &work, "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let budgets: Vec<Value> = bodies.lock().unwrap().iter().map(|b| b["thinking_budget"].clone()).collect();
+    assert_eq!(budgets, vec![json!(8000), json!(8000), json!(4000), json!(4000)], "the request after the command that wrote note.txt and every one after it");
+}

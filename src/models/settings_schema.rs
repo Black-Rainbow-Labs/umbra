@@ -105,6 +105,7 @@ const MODELS_AND_PROVIDERS: &[SettingSpec] = &[
     s!("providers.*.reply_limit", Providers, "Reply limit", "OpenAI compatible servers: max_tokens for an ordinary reply. A reply cut at it is asked again once with the normal limit. Empty or 0 means no reply limit. Off when thinking is off.", Integer { min: 0, max: 1_000_000 }, Call),
     s!("providers.*.reply_limit_resend", Providers, "Reply limit resend", "thinking_off (the default) or thinking_on: how the reply after a cut is asked for.", Text, Call),
     s!("providers.*.reasoning_budget", Providers, "Reasoning budget", "OpenAI compatible servers: the most reasoning tokens one reply may spend. The server ends the thinking at it inside the same reply. Must be below max_tokens. Empty or 0 sends nothing.", Integer { min: 0, max: 1_000_000 }, Call),
+    s!("providers.*.reasoning_budget_after_change", Providers, "Reasoning budget after a change", "The reasoning budget once the current turn has changed a file, in place of the reasoning budget. Must be below max_tokens. Empty or 0 keeps the reasoning budget.", Integer { min: 0, max: 1_000_000 }, Call),
     s!("providers.*.reasoning_budget_field", Providers, "Reasoning budget field", "The request field that carries the reasoning budget: thinking_budget (NInfer, the default) or thinking_token_budget (vLLM).", Text, Call),
     s!("providers.*.preserve_thinking", Providers, "Preserve thinking", "OpenAI compatible servers: ask the chat template to keep earlier turns' reasoning. On by default for a server on this machine.", Toggle, Call),
 ];

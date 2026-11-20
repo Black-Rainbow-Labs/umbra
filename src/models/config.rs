@@ -300,6 +300,10 @@ pub struct ProviderConfig {
     /// answers from what it has thought. Sent as `reasoning_budget_field`. Not sent on compaction
     /// summaries, session titles, or a request with thinking off. Unset or 0 sends nothing.
     pub reasoning_budget: Option<u32>,
+    /// The budget used in place of `reasoning_budget` once the current turn has changed a file: a
+    /// successful `edit`, or a command whose result lists changed files (task-2766, Fable advice
+    /// task-2788). Unset or 0 keeps `reasoning_budget` for the whole turn.
+    pub reasoning_budget_after_change: Option<u32>,
     /// The request field that carries `reasoning_budget`: `thinking_budget` (NInfer, the default)
     /// or `thinking_token_budget` (vLLM).
     pub reasoning_budget_field: Option<String>,

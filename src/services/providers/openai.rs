@@ -27,6 +27,8 @@ pub struct OpenAiProvider {
     /// True after a cut reply that had no reasoning: the model does not think, so the limit only
     /// costs requests, and it is not sent again this session.
     limit_dropped: bool,
+    /// True once the current turn has changed a file, for `reasoning_budget_after_change`.
+    changed: bool,
 }
 
 impl OpenAiProvider {
@@ -34,7 +36,7 @@ impl OpenAiProvider {
     /// @param config - the provider settings, including `base_url`
     /// @param model - the model id the server expects
     pub fn new(config: ProviderConfig, model: &str) -> Self {
-        OpenAiProvider { config, model: model.to_string(), agent: http_agent(1800), kind: ReplyKind::Normal, limited: false, limit_dropped: false }
+        OpenAiProvider { config, model: model.to_string(), agent: http_agent(1800), kind: ReplyKind::Normal, limited: false, limit_dropped: false, changed: false }
     }
 
     /// Builds the request body.
@@ -73,10 +75,13 @@ impl OpenAiProvider {
 
     /// The reasoning budget field and value for this request (E33): sent on agent replies when
     /// `reasoning_budget` is set, never on a compaction summary or a session title, never when the
-    /// request turns thinking off, and only when it is below the `max_tokens` being sent.
+    /// request turns thinking off, and only when it is below the `max_tokens` being sent. Once the
+    /// turn has changed a file, `reasoning_budget_after_change` is used when it is set.
     /// @param body - the request body built so far, with `max_tokens` and `chat_template_kwargs`
     fn reasoning_budget(&self, body: &Value) -> Option<(String, u32)> {
-        let budget = self.config.reasoning_budget.filter(|b| *b > 0)?;
+        let base = self.config.reasoning_budget.filter(|b| *b > 0)?;
+        let after = self.config.reasoning_budget_after_change.filter(|b| *b > 0 && self.changed);
+        let budget = after.unwrap_or(base);
         let thinking_off = self.config.thinking.as_deref() == Some("off") || body["chat_template_kwargs"]["enable_thinking"] == json!(false);
         let below_limit = body["max_tokens"].as_u64().is_none_or(|limit| u64::from(budget) < limit);
         if self.kind == ReplyKind::Summary || thinking_off || !below_limit {
@@ -226,6 +231,12 @@ impl Provider for OpenAiProvider {
         self.kind = kind;
     }
 
+    /// Remembers whether the current turn has changed a file, for the budget after a change.
+    /// @param changed - true once a file has changed in this turn
+    fn set_files_changed(&mut self, changed: bool) {
+        self.changed = changed;
+    }
+
     /// True when the last request was sent with the reply limit.
     fn reply_limited(&self) -> bool {
         self.limited
@@ -286,12 +297,14 @@ fn budget_field(config: &ProviderConfig) -> &str {
 /// @param name - the provider's name in the config
 /// @param config - the provider settings
 pub fn check_reasoning_budget(name: &str, config: &ProviderConfig) -> anyhow::Result<()> {
-    let Some(budget) = config.reasoning_budget.filter(|b| *b > 0) else { return Ok(()) };
     let limit = config.max_tokens.or_else(|| is_local_url(&config.base_url).then_some(LOCAL_MAX_TOKENS));
-    match limit {
-        Some(limit) if budget >= limit => anyhow::bail!("providers.{name}.reasoning_budget is {budget}, which is not below max_tokens {limit}. Set reasoning_budget below max_tokens, or leave it unset"),
-        _ => Ok(()),
+    for (key, value) in [("reasoning_budget", config.reasoning_budget), ("reasoning_budget_after_change", config.reasoning_budget_after_change)] {
+        let Some(budget) = value.filter(|b| *b > 0) else { continue };
+        if let Some(limit) = limit.filter(|limit| budget >= *limit) {
+            anyhow::bail!("providers.{name}.{key} is {budget}, which is not below max_tokens {limit}. Set {key} below max_tokens, or leave it unset");
+        }
     }
+    Ok(())
 }
 
 /// The reply length limit sent to a server on this machine when `max_tokens` is not set. Without
@@ -751,6 +764,15 @@ mod tests {
         assert_eq!(vllm["thinking_token_budget"], 6000);
         assert!(vllm.get("thinking_budget").is_none());
         assert!(OpenAiProvider::new(config(Some(8000), None, Some("off")), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "not with thinking off");
+        let mut phased = OpenAiProvider::new(ProviderConfig { reasoning_budget_after_change: Some(4000), ..config(Some(8000), None, None) }, "m");
+        assert_eq!(phased.request_body(&[], &[])["thinking_budget"], 8000, "before a file change");
+        phased.set_files_changed(true);
+        assert_eq!(phased.request_body(&[], &[])["thinking_budget"], 4000, "after a file change");
+        phased.set_files_changed(false);
+        assert_eq!(phased.request_body(&[], &[])["thinking_budget"], 8000, "a new turn starts again");
+        let mut only_after = OpenAiProvider::new(ProviderConfig { reasoning_budget_after_change: Some(4000), ..config(None, None, None) }, "m");
+        only_after.set_files_changed(true);
+        assert!(only_after.request_body(&[], &[]).get("thinking_budget").is_none(), "the budget after a change needs reasoning_budget");
         let limited = ProviderConfig { reply_limit: Some(4000), ..config(Some(8000), None, None) };
         assert!(OpenAiProvider::new(limited, "m").request_body(&[], &[]).get("thinking_budget").is_none(), "not when the reply limit is below the budget");
     }

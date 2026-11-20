@@ -124,6 +124,13 @@ pub trait Provider: Send {
         let _ = kind;
     }
 
+    /// Says whether the current turn has changed a file, until it is called again. Only a
+    /// provider with `reasoning_budget_after_change` acts on it.
+    /// @param changed - true once a file has changed in this turn
+    fn set_files_changed(&mut self, changed: bool) {
+        let _ = changed;
+    }
+
     /// True when the last request was sent with the reply limit, so a reply that ended at
     /// `finish_reason: length` was cut by that limit.
     fn reply_limited(&self) -> bool {
