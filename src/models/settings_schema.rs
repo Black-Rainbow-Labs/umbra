@@ -143,6 +143,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),
     s!("requirement_check", Behavior, "Requirement check", "off, prompt (one line in the system prompt), message (one short message before the final reply to a request with a list of five or more requirements) or short (one short message before the final reply of a short turn that changed files).", Choice(REQUIREMENT_CHECKS), Next),
     s!("requirement_check_max_requests", Behavior, "Short turn size", "With requirement_check = short: the most model calls a turn may use for the message to be sent.", Integer { min: 1, max: 1000 }, Next),
+    s!("requirement_check_thinking", Behavior, "Think after the short turn check", "With requirement_check = short: off sends the reply right after the message with thinking off.", Toggle, Next),
     s!("confirm_exit", Behavior, "Confirm exit", "Ask for a follow up task when the agent submits.", Toggle, Now),
     s!("keep_open", Behavior, "Keep open", "An empty line at a prompt asks again instead of ending the run.", Toggle, Now),
     s!("whitelist_actions", Behavior, "Whitelist", "Regexes. A command that starts with a match runs without asking.", List, Now),

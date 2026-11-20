@@ -97,6 +97,9 @@ pub enum ReplyKind {
     ResendAfterCut,
     /// A compaction summary, which needs room for a long reply: the normal limit.
     Summary,
+    /// The reply right after the requirement check message with `requirement_check_thinking =
+    /// false` (task-2766, E42b): sent with thinking off, so the check costs no reasoning tokens.
+    AfterCheck,
 }
 
 /// One model behind one API.

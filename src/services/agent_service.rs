@@ -192,6 +192,9 @@ pub struct Agent {
     /// True once the current turn has changed a file: a successful `edit`, or a command whose
     /// result lists changed files. Sent to the provider for `reasoning_budget_after_change`.
     changed_in_turn: bool,
+    /// True when the next request is the reply right after the short turn check message and is
+    /// sent with thinking off (E42b).
+    after_check: bool,
 }
 
 /// What the agent tracks for compaction.
@@ -233,7 +236,7 @@ impl Agent {
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: false };
         agent.rebuild_tools();
         agent
     }
@@ -963,7 +966,13 @@ impl Agent {
     /// Calls the model once and keeps the request size it reports, for the next estimate.
     fn call_model_once(&mut self) -> Result<ModelResponse, ProviderError> {
         let sent = self.messages.len();
-        let kind = if std::mem::take(&mut self.cut_resend) { ReplyKind::ResendAfterCut } else { ReplyKind::Normal };
+        let kind = if std::mem::take(&mut self.cut_resend) {
+            ReplyKind::ResendAfterCut
+        } else if std::mem::take(&mut self.after_check) {
+            ReplyKind::AfterCheck
+        } else {
+            ReplyKind::Normal
+        };
         self.parts.provider.set_reply_kind(kind);
         self.parts.provider.set_files_changed(self.changed_in_turn);
         self.finish_check.count_request();
@@ -1204,6 +1213,7 @@ impl Agent {
         self.parts.events.reply(&response.content, &[]);
         if self.finish_check.should_ask() {
             self.messages.push(Message::user(self.finish_check.message()).with_extra(json!({ "interrupt_type": "FinishCheck" })));
+            self.after_check = self.parts.config.requirement_check == "short" && !self.parts.config.requirement_check_thinking;
             return Step::Continue;
         }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())

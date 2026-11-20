@@ -60,7 +60,7 @@ impl OpenAiProvider {
         if self.config.preserve_thinking.unwrap_or_else(|| is_local_url(&self.config.base_url)) {
             body["chat_template_kwargs"] = json!({ "preserve_thinking": true });
         }
-        if let Some(enable) = thinking_for(self.config.thinking.as_deref(), messages).or_else(|| self.resend_without_thinking().then_some(false)) {
+        if let Some(enable) = thinking_for(self.config.thinking.as_deref(), messages).or_else(|| (self.resend_without_thinking() || self.kind == ReplyKind::AfterCheck).then_some(false)) {
             if !body["chat_template_kwargs"].is_object() {
                 body["chat_template_kwargs"] = json!({});
             }
@@ -756,6 +756,10 @@ mod tests {
         assert_eq!(provider.request_body(&[], &[])["thinking_budget"], 8000);
         provider.set_reply_kind(ReplyKind::ResendAfterCut);
         assert_eq!(provider.request_body(&[], &[])["thinking_budget"], 8000, "a resend is an agent reply");
+        provider.set_reply_kind(ReplyKind::AfterCheck);
+        let after_check = provider.request_body(&[], &[]);
+        assert_eq!(after_check["chat_template_kwargs"]["enable_thinking"], false, "the reply after the short turn check thinks not at all");
+        assert!(after_check.get("thinking_budget").is_none(), "and gets no budget");
         provider.set_reply_kind(ReplyKind::Summary);
         assert!(provider.request_body(&[], &[]).get("thinking_budget").is_none(), "not on a compaction summary or a title");
         assert!(OpenAiProvider::new(config(None, None, None), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "unset sends nothing");
