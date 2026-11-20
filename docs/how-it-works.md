@@ -57,9 +57,9 @@ flowchart TD
   every command starts fresh and the model writes `cd src && make` in one command). With
   `environment.show_cwd`, a command's result names the folder the shell is in whenever that is a
   folder below the working directory, such as `"cwd": "notes"`, so the model can see that an
-  earlier `cd` is still in effect. With `environment.change_summary`, a command's result also
-  lists the files it changed, such as `"M Makefile: 1 line added at line 1744; line endings LF -> CRLF
-  on 1743 lines"`, so an edit that touched more than it meant to is visible.
+  earlier `cd` is still in effect. A command's result also lists the files it changed, such as
+  `"M Makefile: 1 line added at line 1744; line endings LF -> CRLF on 1743 lines"`, so an edit
+  that touched more than it meant to is visible (`environment.change_summary`, on by default).
 - **Commands stay in the working directory.** A command whose text names a path outside it, such
   as `find ~ -name x` or `cat ../../other/file`, is not run, and the model is told to work inside
   the working directory (`environment.workspace_guard`, `block` by default). A path you typed in a
