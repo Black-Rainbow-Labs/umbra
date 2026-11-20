@@ -65,8 +65,12 @@ pub struct UmbraConfig {
     /// How the model is asked to check each stated requirement before its final reply. `off`
     /// (default); `prompt`, one line in the system prompt; `message`, one short message, once per
     /// turn, when the model ends a turn in which it changed files and the request has a list of
-    /// five or more items.
+    /// five or more items; `short`, one short message, once per turn, when the model ends a turn
+    /// that changed files within `requirement_check_max_requests` model calls (task-2766, E42).
     pub requirement_check: String,
+    /// With `requirement_check = "short"`: the most model calls a turn may have used for the
+    /// message to be sent. 10 by default.
+    pub requirement_check_max_requests: usize,
     /// Offer the `edit` tool beside `bash` in tool mode: an exact text replacement that keeps the
     /// file's line endings and encoding. On by default (task-2766, E5b): with it, edit-precision
     /// failed 2 cells in 300 against 10 with `bash` alone.
@@ -136,6 +140,7 @@ impl Default for UmbraConfig {
             max_consecutive_format_errors: 3,
             finish_check: false,
             requirement_check: "off".into(),
+            requirement_check_max_requests: 10,
             edit_tool: true,
             batch_commands: false,
             output_spill: false,

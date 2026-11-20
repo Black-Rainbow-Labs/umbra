@@ -227,7 +227,9 @@ impl Agent {
         let deferred = !mcp_tools.is_empty() && should_defer(mcp.defer_tools, mcp_tokens, window, mcp.defer_ratio);
         let compaction = CompactionState { window: Some(window), ..Default::default() };
         let requirements = parts.config.requirement_check == "message";
-        let finish_check = FinishCheck::new((parts.config.finish_check || requirements) && parts.config.finish == Finish::Reply && parts.config.environment.kind == "local", requirements);
+        let short_turn = parts.config.requirement_check == "short";
+        let local_reply = parts.config.finish == Finish::Reply && parts.config.environment.kind == "local";
+        let finish_check = if short_turn { FinishCheck::short_turn(local_reply, parts.config.requirement_check_max_requests) } else { FinishCheck::new((parts.config.finish_check || requirements) && local_reply, requirements) };
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
@@ -964,6 +966,7 @@ impl Agent {
         let kind = if std::mem::take(&mut self.cut_resend) { ReplyKind::ResendAfterCut } else { ReplyKind::Normal };
         self.parts.provider.set_reply_kind(kind);
         self.parts.provider.set_files_changed(self.changed_in_turn);
+        self.finish_check.count_request();
         let response = self.parts.provider.complete(&self.messages, &self.tools)?;
         let usage = &response.usage;
         let tokens = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;

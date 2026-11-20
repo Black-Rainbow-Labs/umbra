@@ -25,6 +25,9 @@ pub const FINISH_CHECK_TEXT: &str = "You changed files and have not run anything
 /// The message of the `requirement_check = "message"` setting (task-2712, E32): under 40 tokens.
 pub const REQUIREMENT_CHECK_TEXT: &str = "Before you finish, read the request again and run a check for each requirement it states. Fix what fails, then reply.";
 
+/// The message of the `requirement_check = "short"` setting (task-2766, E42): under 40 tokens.
+pub const SHORT_TURN_CHECK_TEXT: &str = "Before you finish, try inputs that the request's rules decide but its examples and tests do not show. Run them against your code and fix any result the rules do not allow.";
+
 /// The fewest list items a request needs before the requirement check message is sent.
 const MIN_LISTED_REQUIREMENTS: usize = 5;
 
@@ -43,6 +46,11 @@ pub struct FinishCheck {
     requirements: bool,
     /// True when the turn's request has a list of five or more items.
     listed: bool,
+    /// The short turn form: the most model calls a turn may have used for the message to be sent,
+    /// with any change in the turn counting and no list needed (E42).
+    max_requests: Option<usize>,
+    /// The model calls of the current turn.
+    requests: usize,
 }
 
 impl FinishCheck {
@@ -53,17 +61,35 @@ impl FinishCheck {
         FinishCheck { enabled, requirements, ..Default::default() }
     }
 
+    /// Builds the short turn form of the requirement check (E42): one message, once per turn, when
+    /// the model ends a turn that changed files within at most `max_requests` model calls.
+    /// @param enabled - false for environments other than local or a finish other than reply
+    /// @param max_requests - the most model calls the turn may have used
+    pub fn short_turn(enabled: bool, max_requests: usize) -> Self {
+        FinishCheck { enabled, requirements: true, max_requests: Some(max_requests), ..Default::default() }
+    }
+
+    /// Counts one model call of the current turn.
+    pub fn count_request(&mut self) {
+        self.requests += 1;
+    }
+
     /// Starts a new turn: forgets the last turn's state and counts the request's list items.
     /// @param task - the request text of the turn
     pub fn start_turn(&mut self, task: &str) {
         self.asked = false;
         self.changed = false;
+        self.requests = 0;
         self.listed = listed_items(task) >= MIN_LISTED_REQUIREMENTS;
     }
 
     /// The message the model gets instead of ending its turn.
     pub fn message(&self) -> &'static str {
-        if self.requirements { REQUIREMENT_CHECK_TEXT } else { FINISH_CHECK_TEXT }
+        match (self.max_requests, self.requirements) {
+            (Some(_), _) => SHORT_TURN_CHECK_TEXT,
+            (None, true) => REQUIREMENT_CHECK_TEXT,
+            (None, false) => FINISH_CHECK_TEXT,
+        }
     }
 
     /// Takes the folder's fingerprint just before a command runs.
@@ -88,7 +114,11 @@ impl FinishCheck {
     /// Returns true when the model's reply should get the check message instead of ending the
     /// turn, and marks the check as asked.
     pub fn should_ask(&mut self) -> bool {
-        if !self.enabled || self.asked || !self.changed || (self.requirements && !self.listed) {
+        let allowed = match self.max_requests {
+            Some(max) => self.requests <= max,
+            None => !self.requirements || self.listed,
+        };
+        if !self.enabled || self.asked || !self.changed || !allowed {
             return false;
         }
         self.asked = true;
@@ -218,6 +248,30 @@ mod tests {
         std::fs::write(dir.join("c.txt"), "yy").unwrap();
         check.after_command(&dir);
         assert!(!check.should_ask(), "a request without a list of five items is not checked");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_short_turn_check_asks_only_after_a_change_within_its_model_calls() {
+        let dir = scratch("short-turn");
+        let mut check = FinishCheck::short_turn(true, 3);
+        check.start_turn("Fix the bug in a.js");
+        check.count_request();
+        check.before_command(&dir);
+        std::fs::write(dir.join("d.txt"), "x").unwrap();
+        check.after_command(&dir);
+        check.count_request();
+        assert!(check.should_ask(), "a change within three model calls is checked, with no list");
+        assert_eq!(check.message(), SHORT_TURN_CHECK_TEXT);
+        assert!(!check.should_ask(), "once per turn");
+        check.start_turn("Fix the bug in a.js");
+        for _ in 0..4 {
+            check.count_request();
+        }
+        check.before_command(&dir);
+        std::fs::write(dir.join("d.txt"), "yy").unwrap();
+        check.after_command(&dir);
+        assert!(!check.should_ask(), "a turn longer than three model calls is not checked");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
