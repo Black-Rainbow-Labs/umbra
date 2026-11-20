@@ -51,7 +51,7 @@ Umbra is one program with no runtime to install. The Windows x86_64 download for
   project set up for Claude Code or Codex works in Umbra on the first run.
 - **People who run local models.** Umbra talks to llama.cpp, Ollama and vLLM with no key. Text mode
   (`--text`) works with a model that has no tool calling.
-- **People who want to see each step.** The model has one tool, `bash`. Every command is shown
+- **People who want to see each step.** The model has two tools, `bash` and `edit`. Every command and edit is shown
   before it runs, and the record of every run is one JSON file that holds exactly what the model saw.
 - **People who build on agents.** `umbra export` writes a session as a trajectory file in mini-swe-agent's format, a
   mini-swe-agent YAML config runs unchanged, and `umbra session` lets a script or the agent itself

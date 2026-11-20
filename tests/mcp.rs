@@ -194,11 +194,11 @@ fn deferred_tools_are_sent_by_name_and_loaded_with_tool_search() {
     let output = run_umbra_with(&s.path("home"), &["-m", &model, "-y", "-c", &config, "-c", &defer, "--cwd", &slash(&s.root), "-o", &slash(&traj), "task"], &[("UMBRA_REPLAY_RECORD", &slash(&record))], "");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let requests = recorded_requests(&record);
-    assert_eq!(requests[0]["tools"], json!(["bash", "tool_search"]), "no MCP definitions before a search");
+    assert_eq!(requests[0]["tools"], json!(["bash", "edit", "tool_search"]), "no MCP definitions before a search");
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("<deferred_tools>") && system.contains("mcp__fake__shot"), "the names are listed");
     assert!(!system.contains("Echo the text back"), "but not the descriptions");
-    assert_eq!(requests[1]["tools"], json!(["bash", "tool_search", "mcp__fake__echo"]), "the search loaded echo");
+    assert_eq!(requests[1]["tools"], json!(["bash", "edit", "tool_search", "mcp__fake__echo"]), "the search loaded echo");
     let trajectory = read_trajectory(&traj);
     let messages = trajectory["messages"].as_array().unwrap();
     assert!(messages[3]["extra"]["raw_output"].as_str().unwrap().contains("mcp__fake__echo: Echo the text back"), "{}", messages[3]);
@@ -210,7 +210,7 @@ fn deferred_tools_are_sent_by_name_and_loaded_with_tool_search() {
     let record2 = s.path("record2.jsonl");
     let output = run_umbra_with(&s.path("home"), &["-m", &model, "-y", "-c", &config, "-c", &defer, "--cwd", &slash(&s.root), "--resume", &slash(&traj), "and now?"], &[("UMBRA_REPLAY_RECORD", &slash(&record2))], "");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
-    assert_eq!(recorded_requests(&record2)[0]["tools"], json!(["bash", "tool_search", "mcp__fake__echo"]));
+    assert_eq!(recorded_requests(&record2)[0]["tools"], json!(["bash", "edit", "tool_search", "mcp__fake__echo"]));
 }
 
 #[test]
@@ -221,5 +221,5 @@ fn small_tool_sets_are_not_deferred() {
     let record = s.path("record.jsonl");
     let output = run_umbra_with(&s.path("home"), &["-m", &model, "-y", "-c", &config, "--cwd", &slash(&s.root), "task"], &[("UMBRA_REPLAY_RECORD", &slash(&record))], "");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
-    assert_eq!(recorded_requests(&record)[0]["tools"], json!(["bash", "mcp__fake__echo"]));
+    assert_eq!(recorded_requests(&record)[0]["tools"], json!(["bash", "edit", "mcp__fake__echo"]));
 }

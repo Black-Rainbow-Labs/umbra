@@ -49,8 +49,10 @@ flowchart TD
 
 ## A few rules shape everything else
 
-- **The model has one tool: `bash`.** It reads files with `cat`, edits them with `sed` or a
-  heredoc, and runs tests the way you would. MCP tools are added next to it.
+- **The model has two tools: `bash` and `edit`.** It reads files with `cat`, writes new files
+  with a heredoc, changes an existing file with `edit`, an exact replacement that must match once,
+  and runs tests the way you would (`edit_tool`, on by default; off, it edits with `sed`). MCP
+  tools are added next to them.
 - **Every command runs in a new shell process, and the shell state carries over.** A command starts
   in the folder and with the exported variables the previous command ended with, as if one shell
   were kept for the session (`environment.persistent_shell`, on by default since task-2643; off,

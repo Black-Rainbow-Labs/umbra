@@ -68,7 +68,8 @@ pub struct UmbraConfig {
     /// five or more items.
     pub requirement_check: String,
     /// Offer the `edit` tool beside `bash` in tool mode: an exact text replacement that keeps the
-    /// file's line endings and encoding.
+    /// file's line endings and encoding. On by default (task-2766, E5b): with it, edit-precision
+    /// failed 2 cells in 300 against 10 with `bash` alone.
     pub edit_tool: bool,
     /// Add a line to the system prompt in tool mode asking the model to send commands that do not
     /// depend on each other, such as reading three files, as several tool calls in one reply.
@@ -135,7 +136,7 @@ impl Default for UmbraConfig {
             max_consecutive_format_errors: 3,
             finish_check: false,
             requirement_check: "off".into(),
-            edit_tool: false,
+            edit_tool: true,
             batch_commands: false,
             output_spill: false,
             confirm_exit: true,
