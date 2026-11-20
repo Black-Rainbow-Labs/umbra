@@ -255,7 +255,7 @@ impl Agent {
             tool_specs(&self.mcp_tools)
         };
         if self.edit_tool_on() {
-            self.tools.insert(1, edit_spec());
+            self.tools.insert(1, edit_spec(self.parts.config.edit_tool_append_hint));
         }
         self.compaction.tools_tokens = estimate_tools_tokens(&self.tools);
     }

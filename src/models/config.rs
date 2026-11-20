@@ -82,6 +82,9 @@ pub struct UmbraConfig {
     /// file's line endings and encoding. On by default (task-2766, E5b): with it, edit-precision
     /// failed 2 cells in 300 against 10 with `bash` alone.
     pub edit_tool: bool,
+    /// The `edit` tool's description also says to add lines at the end of a file with bash
+    /// (task-2766, E43). Off by default.
+    pub edit_tool_append_hint: bool,
     /// Add a line to the system prompt in tool mode asking the model to send commands that do not
     /// depend on each other, such as reading three files, as several tool calls in one reply.
     pub batch_commands: bool,
@@ -151,6 +154,7 @@ impl Default for UmbraConfig {
             requirement_check_thinking: "on".into(),
             requirement_check_code_only: true,
             edit_tool: true,
+            edit_tool_append_hint: false,
             batch_commands: false,
             output_spill: false,
             confirm_exit: true,

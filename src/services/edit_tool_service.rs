@@ -39,11 +39,19 @@ pub fn is_edit(server: &str, tool: &str) -> bool {
     server == BUILTIN_SERVER && tool == EDIT_TOOL_NAME
 }
 
+/// The `edit` tool's description.
+const EDIT_DESCRIPTION: &str = "Replace text in an existing file. old_text must match the file exactly, including indentation, and match only once unless replace_all is true. The file keeps its line endings and encoding, and nothing outside the match changes. Use this for changes to existing files; create new files with bash.";
+
+/// The description with `edit_tool_append_hint` (task-2766, E43): adding lines at the end of a file
+/// is done with bash, so a request to append is not done by replacing a line in the middle.
+const EDIT_DESCRIPTION_APPEND: &str = "Replace text in an existing file. old_text must match the file exactly, including indentation, and match only once unless replace_all is true. The file keeps its line endings and encoding, and nothing outside the match changes. Use this for changes to existing files; create new files, or add lines at the end of a file, with bash.";
+
 /// The `edit` tool definition sent to the model.
-pub fn edit_spec() -> ToolSpec {
+/// @param append_hint - the `edit_tool_append_hint` setting
+pub fn edit_spec(append_hint: bool) -> ToolSpec {
     ToolSpec {
         name: EDIT_TOOL_NAME.into(),
-        description: "Replace text in an existing file. old_text must match the file exactly, including indentation, and match only once unless replace_all is true. The file keeps its line endings and encoding, and nothing outside the match changes. Use this for changes to existing files; create new files with bash.".into(),
+        description: if append_hint { EDIT_DESCRIPTION_APPEND } else { EDIT_DESCRIPTION }.into(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -210,6 +218,12 @@ mod tests {
         let path = dir.join("f.txt");
         std::fs::write(&path, bytes).unwrap();
         (dir, path)
+    }
+
+    #[test]
+    fn the_append_hint_adds_one_clause_to_the_description() {
+        assert!(!edit_spec(false).description.contains("end of a file"));
+        assert!(edit_spec(true).description.contains("create new files, or add lines at the end of a file, with bash"));
     }
 
     #[test]
