@@ -62,6 +62,9 @@ flowchart TD
   (`environment.show_cwd`, on by default). A command's result also lists the files it changed, such as
   `"M Makefile: 1 line added at line 1744; line endings LF -> CRLF on 1743 lines"`, so an edit
   that touched more than it meant to is visible (`environment.change_summary`, on by default).
+  When a command adds non ASCII text that appears nowhere in the file before, the request or
+  any output, the entry names it with its code points and the closest text in the request, so a
+  miscopied character can be checked (`environment.unseen_text_check`, on by default).
 - **Commands stay in the working directory.** A command whose text names a path outside it, such
   as `find ~ -name x` or `cat ../../other/file`, is not run, and the model is told to work inside
   the working directory (`environment.workspace_guard`, `block` by default). A path you typed in a

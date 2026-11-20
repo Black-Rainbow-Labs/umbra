@@ -215,7 +215,9 @@ pub struct EnvironmentConfig {
     pub change_summary: bool,
     /// Local only, with `change_summary`: when a command adds a run of non ASCII characters to a
     /// changed file, and that run appears nowhere in the file before, the task, or any output so
-    /// far, the file's entry says so and names the code points (task-2766, E38). Off by default.
+    /// far, the file's entry says so and names the code points, with the closest text in the
+    /// person's messages (task-2766, E38 and E38b). On by default: with it, unicode-locale-entry
+    /// passed 96 of 96 against 11 failures in 240 cells before.
     pub unseen_text_check: bool,
     pub image: String,
     pub docker_executable: String,
@@ -243,7 +245,7 @@ impl Default for EnvironmentConfig {
             output_limit_chars: 10_000,
             show_cwd: true,
             change_summary: true,
-            unseen_text_check: false,
+            unseen_text_check: true,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
