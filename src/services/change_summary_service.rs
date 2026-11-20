@@ -73,6 +73,75 @@ pub fn changes_since(root: &Path, old: &Snapshot) -> Option<(Snapshot, Vec<Strin
     Some((new, limit_entries(entries)))
 }
 
+/// The runs of non ASCII characters on the lines a command added to each modified file that the
+/// file did not hold before (E38), as the index of the file's entry and the run. At most
+/// `MAX_RUNS` runs a file.
+/// @param old - the snapshot before the command
+/// @param new - the snapshot after it
+/// @param entries - the entries `changes_since` returned for the two snapshots
+pub fn new_text_runs(old: &Snapshot, new: &Snapshot, entries: &[String]) -> Vec<(usize, String)> {
+    let mut runs = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(rest) = entry.strip_prefix("M ") else { continue };
+        let path = rest.split(": ").next().unwrap_or(rest);
+        let before = old.files.get(path).and_then(|e| e.bytes.as_ref());
+        let after = new.files.get(path).and_then(|e| e.bytes.as_ref());
+        if let (Some(before), Some(after)) = (before, after) {
+            runs.extend(added_runs(before, after).into_iter().take(MAX_RUNS).map(|run| (index, run)));
+        }
+    }
+    runs
+}
+
+/// The most new non ASCII runs named for one file.
+const MAX_RUNS: usize = 5;
+
+/// The distinct runs of non ASCII characters on the added lines of a text file that do not appear
+/// anywhere in its old bytes.
+/// @param old - the bytes before
+/// @param new - the bytes after
+fn added_runs(old: &[u8], new: &[u8]) -> Vec<String> {
+    if is_binary(old) || is_binary(new) {
+        return Vec::new();
+    }
+    let old_text = String::from_utf8_lossy(old);
+    let new_lines = lines_of(new);
+    let difference = line_difference(&lines_of(old), &new_lines);
+    let mut runs: Vec<String> = Vec::new();
+    if difference.added == 0 {
+        return runs;
+    }
+    for place in &difference.places {
+        let Some(line) = new_lines.get(place - 1) else { continue };
+        for run in non_ascii_runs(&String::from_utf8_lossy(line)) {
+            if !old_text.contains(&run) && !runs.contains(&run) {
+                runs.push(run);
+            }
+        }
+    }
+    runs
+}
+
+/// Splits a line into its runs of consecutive non ASCII characters.
+/// @param line - the text of one line
+fn non_ascii_runs(line: &str) -> Vec<String> {
+    let mut runs = Vec::new();
+    let mut current = String::new();
+    for c in line.chars() {
+        if c.is_ascii() {
+            if !current.is_empty() {
+                runs.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(c);
+        }
+    }
+    if !current.is_empty() {
+        runs.push(current);
+    }
+    runs
+}
+
 /// Keeps the first `MAX_ENTRIES` entries and adds "and N more" for the rest.
 /// @param entries - the entries, in order
 fn limit_entries(mut entries: Vec<String>) -> Vec<String> {
@@ -334,6 +403,20 @@ mod tests {
         assert_eq!(entries, ["M Makefile: 1 line added at line 21; line endings LF -> CRLF on 20 lines", "M bom.txt: byte order mark removed", "D gone.js", "A out/report.json", "M rows.mjs: 50 lines changed at lines 1-50"]);
         let (_, nothing) = changes_since(&dir, &after).unwrap();
         assert!(nothing.is_empty(), "a command that changes nothing lists nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn names_the_non_ascii_runs_a_change_added_that_the_file_did_not_hold() {
+        let dir = workspace("runs");
+        write(&dir.join("locales.json"), "{\n  \"en\": \"Language\",\n  \"ja\": \"言語\",\n  \"zh\": \"语言\"\n}\n".as_bytes());
+        let before = take_snapshot(&dir).unwrap();
+        write(&dir.join("locales.json"), "{\n  \"en\": \"Language\",\n  \"ja\": \"語誀と地域 🌍\",\n  \"zh\": \"语言\"\n}\n".as_bytes());
+        let (after, entries) = changes_since(&dir, &before).unwrap();
+        assert_eq!(new_text_runs(&before, &after, &entries), [(0, "語誀と地域".to_string()), (0, "🌍".to_string())]);
+        write(&dir.join("locales.json"), "{\n  \"en\": \"Language\",\n  \"ja\": \"语言\",\n  \"zh\": \"语言\"\n}\n".as_bytes());
+        let (last, entries) = changes_since(&dir, &after).unwrap();
+        assert!(new_text_runs(&after, &last, &entries).is_empty(), "a run the file already held is not new");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

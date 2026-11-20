@@ -208,6 +208,10 @@ pub struct EnvironmentConfig {
     /// (task-2766, E35 and E35b). On by default. Off for a session whose working directory has more
     /// than 5,000 files.
     pub change_summary: bool,
+    /// Local only, with `change_summary`: when a command adds a run of non ASCII characters to a
+    /// changed file, and that run appears nowhere in the file before, the task, or any output so
+    /// far, the file's entry says so and names the code points (task-2766, E38). Off by default.
+    pub unseen_text_check: bool,
     pub image: String,
     pub docker_executable: String,
     pub run_args: Vec<String>,
@@ -234,6 +238,7 @@ impl Default for EnvironmentConfig {
             output_limit_chars: 10_000,
             show_cwd: true,
             change_summary: true,
+            unseen_text_check: false,
             env,
             image: String::new(),
             docker_executable: "docker".into(),

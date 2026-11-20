@@ -68,6 +68,12 @@ pub struct Observation {
     /// `environment.change_summary` is on (E35). Empty when nothing changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
+    /// With `environment.unseen_text_check`: the runs of non ASCII characters the command added to
+    /// a changed file that the file did not hold before, as the index of the file's entry in
+    /// `changed` and the run (E38). The agent adds the ones the session has never shown to that
+    /// entry. Never shown to the model as they are.
+    #[serde(skip)]
+    pub new_text: Vec<(usize, String)>,
 }
 
 impl Observation {

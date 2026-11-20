@@ -1359,7 +1359,7 @@ impl Agent {
     fn push_observations(&mut self, actions: &[Action], outputs: &[Observation], reason: Option<&str>) -> Result<()> {
         let vars = self.template_vars("");
         for (index, action) in actions.iter().enumerate() {
-            let observation = match outputs.get(index) {
+            let mut observation = match outputs.get(index) {
                 Some(observation) if self.parts.config.output_spill => spill_long_output(observation.clone(), &outputs_dir(&self.parts.trajectory_path), self.messages.len() as u32),
                 Some(observation) => observation.clone(),
                 None => {
@@ -1368,6 +1368,7 @@ impl Agent {
                     Observation::failed("", reason)
                 }
             };
+            note_unseen_text(&mut observation, &self.messages);
             let content = render_observation(&self.templates.observation, &vars, &observation)?;
             let message = match action.tool_call_id() {
                 Some(id) => Message::tool(id, content),
@@ -1638,4 +1639,25 @@ fn trajectory_hash(trajectory: &Trajectory) -> u64 {
 /// @param action - the action
 fn is_edit_action(action: &Action) -> bool {
     matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
+}
+
+/// Adds to a changed file's entry each new non ASCII run the command wrote that the session has
+/// never shown: not in any message from the person and not in any tool result so far (E38). The
+/// entry names the run's code points, so a miscopied character can be checked against the task.
+/// @param observation - the command's result, with the runs the environment found
+/// @param messages - the conversation before this result
+fn note_unseen_text(observation: &mut Observation, messages: &[Message]) {
+    if observation.new_text.is_empty() {
+        return;
+    }
+    let shown: Vec<&str> = messages.iter().filter(|m| matches!(m.role, Role::User | Role::Tool)).flat_map(|m| [m.content.as_str(), m.extra.get("raw_output").and_then(Value::as_str).unwrap_or("")]).collect();
+    for (index, run) in std::mem::take(&mut observation.new_text) {
+        if shown.iter().any(|text| text.contains(&run)) {
+            continue;
+        }
+        if let Some(entry) = observation.changed.get_mut(index) {
+            let points: Vec<String> = run.chars().map(|c| format!("U+{:04X}", c as u32)).collect();
+            entry.push_str(&format!("; new text \"{run}\" ({}) appears nowhere in the task, the file before or any output so far", points.join(" ")));
+        }
+    }
 }

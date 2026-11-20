@@ -468,3 +468,23 @@ fn a_command_result_lists_the_files_the_command_changed() {
     assert_eq!(tools[3]["changed"], json!(["A new.txt", "D old.txt"]));
     assert!(tools[4].get("changed").is_none(), "a command that changes nothing: {:?}", tools[4]);
 }
+
+#[test]
+fn a_changed_file_entry_names_non_ascii_text_the_session_never_showed() {
+    let scratch = Scratch::new("unseen-text");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("locales.json"), "{\n  \"ja\": \"言語\"\n}\n").unwrap();
+    let model = script(&scratch, json!([
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf '{\\n  \"ja\": \"言語と地域\"\\n}\\n' > locales.json" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf '{\\n  \"ja\": \"語誀と地域\"\\n}\\n' > locales.json" } }] },
+        "Done."
+    ]));
+    scratch.write("home/.umbra/config.toml", "[environment]\nunseen_text_check = true\n");
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "Change ja to 言語と地域"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let tools: Vec<serde_json::Value> = read_trajectory(&traj)["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
+    assert_eq!(tools[0]["changed"], json!(["M locales.json: 1 line changed at line 2"]), "text from the task is not flagged: {tools:?}");
+    assert_eq!(tools[1]["changed"], json!(["M locales.json: 1 line changed at line 2; new text \"語誀と地域\" (U+8A9E U+8A80 U+3068 U+5730 U+57DF) appears nowhere in the task, the file before or any output so far"]), "{tools:?}");
+}

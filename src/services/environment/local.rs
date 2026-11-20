@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use wait_timeout::ChildExt;
 
 use super::Environment;
-use crate::services::change_summary_service::{changes_since, take_snapshot, Snapshot};
+use crate::services::change_summary_service::{changes_since, new_text_runs, take_snapshot, Snapshot};
 use crate::models::action::Observation;
 use crate::models::config::EnvironmentConfig;
 use crate::utils::interrupt;
@@ -84,17 +84,19 @@ impl LocalEnvironment {
     }
 
     /// Compares the working directory with the snapshot, keeps the new snapshot, and returns the
-    /// entries for the files the command changed.
-    fn changes_after(&mut self) -> Vec<String> {
-        let ChangeState::Taken(old) = &self.changes else { return Vec::new() };
+    /// entries for the files the command changed, with the new non ASCII runs on their added lines
+    /// when `unseen_text_check` is on (E38).
+    fn changes_after(&mut self) -> (Vec<String>, Vec<(usize, String)>) {
+        let ChangeState::Taken(old) = &self.changes else { return (Vec::new(), Vec::new()) };
         match changes_since(&self.cwd, old) {
             Some((new, entries)) => {
+                let runs = if self.config.unseen_text_check { new_text_runs(old, &new, &entries) } else { Vec::new() };
                 self.changes = ChangeState::Taken(new);
-                entries
+                (entries, runs)
             }
             None => {
                 self.changes = ChangeState::Off;
-                Vec::new()
+                (Vec::new(), Vec::new())
             }
         }
     }
@@ -121,7 +123,7 @@ impl Environment for LocalEnvironment {
         let seconds = timeout.map_or(self.config.timeout, |asked| asked.clamp(1, self.config.max_timeout.max(self.config.timeout)));
         self.snapshot_before();
         let mut observation = self.execute_args_for(&args, command, seconds);
-        observation.changed = self.changes_after();
+        (observation.changed, observation.new_text) = self.changes_after();
         observation
     }
 
