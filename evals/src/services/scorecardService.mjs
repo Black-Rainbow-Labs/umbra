@@ -140,7 +140,7 @@ function withExtraPiReps(row, cells, repCards, extraPi) {
  * @param runId - the extra run id, or null
  * @param cells - the scorecard's cells, for the reference's highest rep
  */
-function extraPiCells(runId, cells) {
+export function extraPiCells(runId, cells) {
   if (!runId) return [];
   const offset = Math.max(0, ...cells.filter((c) => c.result.agent === "pi").map((c) => c.result.rep));
   return loadRunCells(runId).filter((c) => c.result.agent === "pi").map((c) => ({ ...c, result: { ...c.result, rep: c.result.rep + offset } }));
@@ -191,6 +191,22 @@ function failedCells(cells) {
 }
 
 /**
+ * Builds each agent's scorecard and the head to head rows for a set of cells: the metric rows,
+ * one pass rate row per category (judged against the extra pi reps where pi's band is 0), and the
+ * session rows. The prediction command calls it on drawn cells (task-2766).
+ * @param cells - the Umbra and pi cells of one run or pool
+ * @param extraPi - the pi cells of the extra run, renumbered, or an empty list
+ */
+export function headToHeadRowsFor(cells, extraPi = []) {
+  const agents = [...new Set(cells.map((c) => c.result.agent))].sort();
+  const cards = Object.fromEntries(agents.map((agent) => [agent, agentScorecard(cells.filter((c) => c.result.agent === agent))]));
+  const repCards = scorecardsPerRep(cells, agents);
+  if (!(cards.umbra && cards.pi)) return { cards, rows: [] };
+  const rows = [...HEAD_TO_HEAD.map((metric) => headToHeadRow(repCards, metric)), ...categoryRows(cards, repCards).map((row) => withExtraPiReps(row, cells, repCards, extraPi)), ...sessionRows(cards, repCards)];
+  return { cards, rows };
+}
+
+/**
  * Computes the scorecard object of a run. A run that measured Umbra only is compared with pi's
  * cells from the reference run. A list of run ids pools their Umbra cells as one run.
  * @param runId - the run id, or a list of run ids to pool
@@ -203,11 +219,9 @@ export function buildScorecard(runId, referenceRunId = null, zeroBandRunId = nul
   const meta = readJson(path.join(runDir(pooled ? runId[0] : runId), "run.json"), {});
   const referenceMeta = reference ? readJson(path.join(runDir(reference), "run.json"), {}) : null;
   const agents = [...new Set(cells.map((c) => c.result.agent))].sort();
-  const cards = Object.fromEntries(agents.map((agent) => [agent, agentScorecard(cells.filter((c) => c.result.agent === agent))]));
-  const repCards = scorecardsPerRep(cells, agents);
+  const extraPi = agents.includes("umbra") && agents.includes("pi") ? extraPiCells(zeroBandRunId, cells) : [];
+  const { cards, rows } = headToHeadRowsFor(cells, extraPi);
   const both = cards.umbra && cards.pi;
-  const extraPi = both ? extraPiCells(zeroBandRunId, cells) : [];
-  const rows = both ? [...HEAD_TO_HEAD.map((metric) => headToHeadRow(repCards, metric)), ...categoryRows(cards, repCards).map((row) => withExtraPiReps(row, cells, repCards, extraPi)), ...sessionRows(cards, repCards)] : [];
   const reps = Object.fromEntries(agents.map((agent) => [agent, new Set(cells.filter((c) => c.result.agent === agent).map((c) => c.result.rep)).size]));
   const multiRep = Math.max(0, ...Object.values(reps)) > 1;
   const hardCells = cells.filter((c) => c.result.category === "hard");

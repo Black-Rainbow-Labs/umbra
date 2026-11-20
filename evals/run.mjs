@@ -9,6 +9,7 @@ import { runProxyCheck } from "./src/services/proxyCheckService.mjs";
 import { writeProfile } from "./src/services/profileService.mjs";
 import { runDir } from "./src/repositories/runRepository.mjs";
 import { writeExpected } from "./src/services/expectedService.mjs";
+import { writePrediction } from "./src/services/predictService.mjs";
 
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
@@ -18,6 +19,7 @@ const USAGE = `usage:
   node evals/run.mjs profile <run id> [--ref <pi reference run id>]
   node evals/run.mjs profile --pool <run id>,<run id> [--ref <pi reference run id>]
   node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
+  node evals/run.mjs predict <run id>,<run id>,... [--ref <pi reference run id>] [--zero-band-ref <pi run id>] [--draws N] [--prior F]
   node evals/run.mjs proxycheck [--run <run id>]`;
 
 /**
@@ -46,6 +48,10 @@ async function main(argv) {
   }
   if (command === "expected" && positional[0]) {
     console.log(writeExpected(listFlag(positional[0]), flags.arm || null));
+    return 0;
+  }
+  if (command === "predict" && positional[0]) {
+    console.log(writePrediction(listFlag(positional[0]), { referenceRunId: flags.ref || null, zeroBandRunId: flags["zero-band-ref"] || null, draws: Number(flags.draws) || 300, prior: flags.prior === undefined ? 0.5 : Number(flags.prior) }));
     return 0;
   }
   if (command === "proxycheck") return (await runProxyCheck(flags.run || null)) ? 0 : 1;
