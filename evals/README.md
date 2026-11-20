@@ -247,6 +247,12 @@ and in the pool of two such runs.
 - pi's thinking level and Umbra's `thinking` provider setting do not matter here, because the proxy
   sets `enable_thinking` on every request. `EVAL_THINKING_OVERRIDE=0` turns that off for the
   thinking policy runs, which are reported apart from the main comparison.
+- Umbra's provider entry for the eval server sets `reasoning_budget = 8000`, so NInfer ends the
+  thinking of one reply at 8,000 tokens inside the same reply (`PROVIDER_DEFAULTS` in
+  `agents/umbra.mjs`). The shipped default leaves the budget unset, because a server that does not
+  know the field may reject the request. pi's requests carry no budget, and the server's flags are
+  the same for both. Setting `UMBRA_EVAL_PROVIDER_CONFIG` replaces these lines; an empty value
+  sends none.
 - An experiment arm changes Umbra's config with `UMBRA_EVAL_CONFIG` (top level TOML lines separated
   by `;`, for example `finish_check = false; compaction.max_context_tokens = 96000`) and
   `UMBRA_EVAL_PROVIDER_CONFIG` (lines inside the eval provider's table, for example
