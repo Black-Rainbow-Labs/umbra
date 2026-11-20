@@ -56,10 +56,10 @@ flowchart TD
 - **Every command runs in a new shell process, and the shell state carries over.** A command starts
   in the folder and with the exported variables the previous command ended with, as if one shell
   were kept for the session (`environment.persistent_shell`, on by default since task-2643; off,
-  every command starts fresh and the model writes `cd src && make` in one command). With
-  `environment.show_cwd`, a command's result names the folder the shell is in whenever that is a
-  folder below the working directory, such as `"cwd": "notes"`, so the model can see that an
-  earlier `cd` is still in effect. A command's result also lists the files it changed, such as
+  every command starts fresh and the model writes `cd src && make` in one command). A command's
+  result names the folder the shell is in whenever that is a folder below the working directory,
+  such as `"cwd": "notes"`, so the model can see that an earlier `cd` is still in effect
+  (`environment.show_cwd`, on by default). A command's result also lists the files it changed, such as
   `"M Makefile: 1 line added at line 1744; line endings LF -> CRLF on 1743 lines"`, so an edit
   that touched more than it meant to is visible (`environment.change_summary`, on by default).
 - **Commands stay in the working directory.** A command whose text names a path outside it, such

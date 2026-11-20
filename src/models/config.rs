@@ -201,7 +201,7 @@ pub struct EnvironmentConfig {
     pub output_limit_chars: usize,
     /// Local only: a command result names the shell's directory, as a path from the working
     /// directory, whenever the shell is in a folder below it (task-2766, E34). At the working
-    /// directory itself the field is left out.
+    /// directory itself the field is left out. On by default.
     pub show_cwd: bool,
     /// Local only: a command result lists the files the command changed in the working directory,
     /// with the lines changed and any change of line endings, byte order mark or final newline
@@ -232,7 +232,7 @@ impl Default for EnvironmentConfig {
             workspace_guard: "block".into(),
             allowed_paths: Vec::new(),
             output_limit_chars: 10_000,
-            show_cwd: false,
+            show_cwd: true,
             change_summary: true,
             env,
             image: String::new(),
