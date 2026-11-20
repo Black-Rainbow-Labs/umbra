@@ -192,9 +192,9 @@ pub struct Agent {
     /// True once the current turn has changed a file: a successful `edit`, or a command whose
     /// result lists changed files. Sent to the provider for `reasoning_budget_after_change`.
     changed_in_turn: bool,
-    /// True when the next request is the reply right after the short turn check message and is
-    /// sent with thinking off (E42b).
-    after_check: bool,
+    /// How many of the next requests after the short turn check message are sent with thinking
+    /// off: none, the first one (E42b), or every one until the turn ends (E42c).
+    after_check: AfterCheck,
 }
 
 /// What the agent tracks for compaction.
@@ -236,7 +236,7 @@ impl Agent {
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: false };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None };
         agent.rebuild_tools();
         agent
     }
@@ -618,6 +618,7 @@ impl Agent {
         self.messages.push(new_task_message(task, typed, self.parts.config.finish).with_images(images));
         self.finish_check.start_turn(task);
         self.changed_in_turn = false;
+        self.after_check = AfterCheck::None;
     }
 
     /// Makes the step, cost and time limits count from now, for a front end that runs one turn
@@ -968,7 +969,10 @@ impl Agent {
         let sent = self.messages.len();
         let kind = if std::mem::take(&mut self.cut_resend) {
             ReplyKind::ResendAfterCut
-        } else if std::mem::take(&mut self.after_check) {
+        } else if self.after_check != AfterCheck::None {
+            if self.after_check == AfterCheck::Once {
+                self.after_check = AfterCheck::None;
+            }
             ReplyKind::AfterCheck
         } else {
             ReplyKind::Normal
@@ -1213,7 +1217,7 @@ impl Agent {
         self.parts.events.reply(&response.content, &[]);
         if self.finish_check.should_ask() {
             self.messages.push(Message::user(self.finish_check.message()).with_extra(json!({ "interrupt_type": "FinishCheck" })));
-            self.after_check = self.parts.config.requirement_check == "short" && !self.parts.config.requirement_check_thinking;
+            self.after_check = after_check_mode(&self.parts.config.requirement_check, &self.parts.config.requirement_check_thinking);
             return Step::Continue;
         }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
@@ -1655,6 +1659,27 @@ fn is_edit_action(action: &Action) -> bool {
     matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
 }
 
+/// Which replies after the short turn check message are sent with thinking off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterCheck {
+    None,
+    /// The reply right after the message (`requirement_check_thinking = "first_off"`).
+    Once,
+    /// Every reply until the turn ends (`requirement_check_thinking = "off"`).
+    Turn,
+}
+
+/// Picks how the replies after the requirement check message think, from the settings.
+/// @param check - the `requirement_check` setting
+/// @param thinking - the `requirement_check_thinking` setting: `on`, `first_off` or `off`
+fn after_check_mode(check: &str, thinking: &str) -> AfterCheck {
+    match (check, thinking) {
+        ("short", "first_off") => AfterCheck::Once,
+        ("short", "off") => AfterCheck::Turn,
+        _ => AfterCheck::None,
+    }
+}
+
 /// Adds to a changed file's entry each new non ASCII run the command wrote that the session has
 /// never shown: not in any message from the person and not in any tool result so far (E38). The
 /// entry names the run's code points as read from the file, and the closest run in the person's
@@ -1697,4 +1722,17 @@ fn closest_run<'a>(run: &str, asked: &'a [String]) -> Option<&'a str> {
         run.chars().filter(|c| left.iter().position(|o| o == c).map(|i| left.swap_remove(i)).is_some()).count()
     };
     asked.iter().filter(|other| other.chars().count().abs_diff(length) <= 1).map(|other| (shared(other), other)).filter(|(count, _)| 2 * count >= length).max_by_key(|(count, _)| *count).map(|(_, other)| other.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_replies_after_the_short_turn_check_think_as_the_setting_says() {
+        assert_eq!(after_check_mode("short", "first_off"), AfterCheck::Once);
+        assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
+        assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
+        assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");
+    }
 }

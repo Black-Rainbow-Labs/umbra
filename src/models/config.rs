@@ -71,9 +71,10 @@ pub struct UmbraConfig {
     /// With `requirement_check = "short"`: the most model calls a turn may have used for the
     /// message to be sent. 10 by default.
     pub requirement_check_max_requests: usize,
-    /// With `requirement_check = "short"`: false sends the reply right after the message with
-    /// thinking off, so the check costs no reasoning tokens (task-2766, E42b). True by default.
-    pub requirement_check_thinking: bool,
+    /// With `requirement_check = "short"`: how the replies after the message think. `on` (default);
+    /// `first_off`, the reply right after it with thinking off (task-2766, E42b); `off`, every reply
+    /// until the turn ends with thinking off (E42c).
+    pub requirement_check_thinking: String,
     /// Offer the `edit` tool beside `bash` in tool mode: an exact text replacement that keeps the
     /// file's line endings and encoding. On by default (task-2766, E5b): with it, edit-precision
     /// failed 2 cells in 300 against 10 with `bash` alone.
@@ -144,7 +145,7 @@ impl Default for UmbraConfig {
             finish_check: false,
             requirement_check: "off".into(),
             requirement_check_max_requests: 10,
-            requirement_check_thinking: true,
+            requirement_check_thinking: "on".into(),
             edit_tool: true,
             batch_commands: false,
             output_spill: false,
