@@ -75,6 +75,9 @@ pub struct UmbraConfig {
     /// `first_off`, the reply right after it with thinking off (task-2766, E42b); `off`, every reply
     /// until the turn ends with thinking off (E42c).
     pub requirement_check_thinking: String,
+    /// With `requirement_check = "short"`: send the message only when the turn changed a source
+    /// code file, such as `.js`, `.py` or `.rs` (task-2766, E42d). True by default.
+    pub requirement_check_code_only: bool,
     /// Offer the `edit` tool beside `bash` in tool mode: an exact text replacement that keeps the
     /// file's line endings and encoding. On by default (task-2766, E5b): with it, edit-precision
     /// failed 2 cells in 300 against 10 with `bash` alone.
@@ -146,6 +149,7 @@ impl Default for UmbraConfig {
             requirement_check: "off".into(),
             requirement_check_max_requests: 10,
             requirement_check_thinking: "on".into(),
+            requirement_check_code_only: true,
             edit_tool: true,
             batch_commands: false,
             output_spill: false,

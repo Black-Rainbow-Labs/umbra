@@ -23,7 +23,7 @@ use super::compaction_service::{apply_mask, budget_for, estimate_history_tokens,
 use super::change_summary_service::non_ascii_runs;
 use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
 use super::environment::{submission_from, Environment};
-use super::finish_check_service::FinishCheck;
+use super::finish_check_service::{is_code_path, FinishCheck};
 use super::output_spill_service::{outputs_dir, spill_long_output};
 use super::image_service::images_in_text;
 use super::interaction_service::{show_assistant, show_event, show_observation, show_reply_text, show_turn_end, show_user_text, Comment, Decision, HumanInput, Interaction, Tone, TurnSummary};
@@ -232,7 +232,7 @@ impl Agent {
         let requirements = parts.config.requirement_check == "message";
         let short_turn = parts.config.requirement_check == "short";
         let local_reply = parts.config.finish == Finish::Reply && parts.config.environment.kind == "local";
-        let finish_check = if short_turn { FinishCheck::short_turn(local_reply, parts.config.requirement_check_max_requests) } else { FinishCheck::new((parts.config.finish_check || requirements) && local_reply, requirements) };
+        let finish_check = if short_turn { FinishCheck::short_turn(local_reply, parts.config.requirement_check_max_requests, parts.config.requirement_check_code_only) } else { FinishCheck::new((parts.config.finish_check || requirements) && local_reply, requirements) };
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
@@ -1408,6 +1408,9 @@ impl Agent {
             if !observation.changed.is_empty() || (is_edit_action(action) && observation.returncode == 0) {
                 self.changed_in_turn = true;
             }
+            if changes_code(action, &observation) {
+                self.finish_check.note_code_change();
+            }
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
         Ok(())
@@ -1657,6 +1660,18 @@ fn trajectory_hash(trajectory: &Trajectory) -> u64 {
 /// @param action - the action
 fn is_edit_action(action: &Action) -> bool {
     matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
+}
+
+/// True when an action changed a source code file: a successful `edit` of one, or a command whose
+/// change list names one (E42d).
+/// @param action - the action
+/// @param observation - its result
+fn changes_code(action: &Action, observation: &Observation) -> bool {
+    let edited = match action {
+        Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) && observation.returncode == 0 => arguments.get("path").and_then(Value::as_str).is_some_and(is_code_path),
+        _ => false,
+    };
+    edited || observation.changed.iter().any(|entry| entry.get(2..).map(|rest| rest.split(": ").next().unwrap_or(rest)).is_some_and(is_code_path))
 }
 
 /// Which replies after the short turn check message are sent with thinking off.

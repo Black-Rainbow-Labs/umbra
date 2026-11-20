@@ -51,6 +51,20 @@ pub struct FinishCheck {
     max_requests: Option<usize>,
     /// The model calls of the current turn.
     requests: usize,
+    /// With the short turn form and `requirement_check_code_only`: the message needs a change to a
+    /// source code file in the turn (E42d).
+    code_only: bool,
+    /// True once the current turn changed a source code file.
+    code_changed: bool,
+}
+
+/// The file extensions counted as source code by `requirement_check_code_only`.
+const CODE_EXTENSIONS: [&str; 24] = ["js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "java", "kt", "c", "h", "cc", "cpp", "hpp", "cs", "php", "swift", "sh", "ps1", "lua", "pl"];
+
+/// Returns true for a path whose extension is a source code extension.
+/// @param path - the file path
+pub fn is_code_path(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, extension)| CODE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
 impl FinishCheck {
@@ -65,8 +79,14 @@ impl FinishCheck {
     /// the model ends a turn that changed files within at most `max_requests` model calls.
     /// @param enabled - false for environments other than local or a finish other than reply
     /// @param max_requests - the most model calls the turn may have used
-    pub fn short_turn(enabled: bool, max_requests: usize) -> Self {
-        FinishCheck { enabled, requirements: true, max_requests: Some(max_requests), ..Default::default() }
+    /// @param code_only - true to send it only when the turn changed a source code file (E42d)
+    pub fn short_turn(enabled: bool, max_requests: usize, code_only: bool) -> Self {
+        FinishCheck { enabled, requirements: true, max_requests: Some(max_requests), code_only, ..Default::default() }
+    }
+
+    /// Notes that the current turn changed a source code file.
+    pub fn note_code_change(&mut self) {
+        self.code_changed = true;
     }
 
     /// Counts one model call of the current turn.
@@ -80,6 +100,7 @@ impl FinishCheck {
         self.asked = false;
         self.changed = false;
         self.requests = 0;
+        self.code_changed = false;
         self.listed = listed_items(task) >= MIN_LISTED_REQUIREMENTS;
     }
 
@@ -115,7 +136,7 @@ impl FinishCheck {
     /// turn, and marks the check as asked.
     pub fn should_ask(&mut self) -> bool {
         let allowed = match self.max_requests {
-            Some(max) => self.requests <= max,
+            Some(max) => self.requests <= max && (!self.code_only || self.code_changed),
             None => !self.requirements || self.listed,
         };
         if !self.enabled || self.asked || !self.changed || !allowed {
@@ -254,7 +275,7 @@ mod tests {
     #[test]
     fn the_short_turn_check_asks_only_after_a_change_within_its_model_calls() {
         let dir = scratch("short-turn");
-        let mut check = FinishCheck::short_turn(true, 3);
+        let mut check = FinishCheck::short_turn(true, 3, false);
         check.start_turn("Fix the bug in a.js");
         check.count_request();
         check.before_command(&dir);
@@ -272,6 +293,15 @@ mod tests {
         std::fs::write(dir.join("d.txt"), "yy").unwrap();
         check.after_command(&dir);
         assert!(!check.should_ask(), "a turn longer than three model calls is not checked");
+        let mut code = FinishCheck::short_turn(true, 3, true);
+        code.start_turn("Write config.json");
+        code.before_command(&dir);
+        std::fs::write(dir.join("config.json"), "{}").unwrap();
+        code.after_command(&dir);
+        assert!(!code.should_ask(), "a turn that changed no source code file is not checked");
+        code.note_code_change();
+        assert!(code.should_ask(), "a turn that changed one is");
+        assert!(is_code_path("src/merge.mjs") && is_code_path("logsum.PY") && !is_code_path("config/region.json") && !is_code_path("Makefile"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
