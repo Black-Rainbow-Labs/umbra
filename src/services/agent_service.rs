@@ -1388,6 +1388,7 @@ impl Agent {
             };
             note_unseen_text(&mut observation, &self.messages);
             let content = render_observation(&self.templates.observation, &vars, &observation)?;
+            let content = if self.parts.config.compact_empty_result { compact_empty(content) } else { content };
             let message = match action.tool_call_id() {
                 Some(id) => Message::tool(id, content),
                 None => Message::user(content),
@@ -1662,6 +1663,14 @@ fn is_edit_action(action: &Action) -> bool {
     matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
 }
 
+/// The shortest form of a result that holds only return code 0 and empty output (E44b): the
+/// rendered result with its line breaks and indentation removed. Any other result is unchanged.
+/// @param content - the rendered result
+fn compact_empty(content: String) -> String {
+    let bare: String = content.chars().filter(|c| !c.is_whitespace()).collect();
+    if bare == r#"{"returncode":0,"output":""}"# { r#"{"returncode": 0, "output": ""}"#.to_string() } else { content }
+}
+
 /// True when an action changed a source code file: a successful `edit` of one, or a command whose
 /// change list names one (E42d).
 /// @param action - the action
@@ -1749,5 +1758,14 @@ mod tests {
         assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
         assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
         assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");
+    }
+
+    #[test]
+    fn only_an_empty_successful_result_is_sent_in_its_short_form() {
+        assert_eq!(compact_empty("{\r\n  \"returncode\": 0,\r\n  \"output\": \"\"\r\n}".into()), r#"{"returncode": 0, "output": ""}"#);
+        let changed = "{\r\n  \"returncode\": 0,\r\n  \"output\": \"\",\r\n  \"changed\": [\"A x\"]\r\n}";
+        assert_eq!(compact_empty(changed.into()), changed);
+        let failed = "{\n  \"returncode\": 1,\n  \"output\": \"\"\n}";
+        assert_eq!(compact_empty(failed.into()), failed);
     }
 }
