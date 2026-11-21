@@ -53,7 +53,7 @@ impl OpenAiProvider {
     /// @param messages - the conversation
     /// @param tools - the tools offered to the model
     fn request_body(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
-        let mut body = json!({ "model": self.model, "messages": convert_messages_keeping(messages, self.config.send_reasoning.unwrap_or(true), self.kept_reasoning(messages)) });
+        let mut body = json!({ "model": self.model, "messages": convert_messages_floor(messages, self.config.send_reasoning.unwrap_or(true), self.kept_reasoning(messages), self.config.reasoning_floor_tokens.and(self.config.reasoning_floor_elide_chars)) });
         if self.streaming() {
             body["stream"] = json!(true);
             body["stream_options"] = json!({ "include_usage": true });
@@ -415,28 +415,78 @@ pub fn convert_messages(messages: &[Message], send_reasoning: bool) -> Value {
 /// @param send_reasoning - send assistant replies' reasoning text back to the server
 /// @param keep - how many of the last assistant replies keep their reasoning, or None for all
 pub fn convert_messages_keeping(messages: &[Message], send_reasoning: bool, keep: Option<usize>) -> Value {
+    convert_messages_floor(messages, send_reasoning, keep, None)
+}
+
+/// Converts the history into Chat Completions messages. Replies before the last `keep` lose their
+/// reasoning text and, when `elide` is set, every tool call argument string longer than `elide`
+/// characters is cut to its first line and a note (E47b).
+/// @param messages - the conversation
+/// @param send_reasoning - send assistant replies' reasoning text back
+/// @param keep - how many of the last assistant replies keep their reasoning, or None for all
+/// @param elide - the longest argument string sent whole in a reply before the last `keep`, or None
+pub fn convert_messages_floor(messages: &[Message], send_reasoning: bool, keep: Option<usize>, elide: Option<usize>) -> Value {
     let replies = messages.iter().filter(|m| m.role == Role::Assistant).count();
     let first_kept = keep.map_or(0, |keep| replies.saturating_sub(keep));
     let mut reply_index = 0;
     let mut converted = Vec::new();
     let mut tool_images: Vec<&ImageData> = Vec::new();
     for message in messages.iter().filter(|m| m.role != Role::Exit) {
-        let send_reasoning = send_reasoning && (message.role != Role::Assistant || reply_index >= first_kept);
+        let before_floor = message.role == Role::Assistant && reply_index < first_kept;
+        let send_reasoning = send_reasoning && !before_floor;
         if message.role == Role::Assistant {
             reply_index += 1;
         }
+        let shortened;
+        let sent = match elide.filter(|_| before_floor) {
+            Some(limit) => {
+                shortened = with_short_calls(message, limit);
+                &shortened
+            }
+            None => message,
+        };
         if message.role != Role::Tool && !tool_images.is_empty() {
             converted.push(user_with_images(TOOL_IMAGES_TEXT, &std::mem::take(&mut tool_images)));
         }
         if message.role == Role::Tool {
             tool_images.extend(message.images.iter());
         }
-        converted.push(convert_message(message, send_reasoning));
+        converted.push(convert_message(sent, send_reasoning));
     }
     if !tool_images.is_empty() {
         converted.push(user_with_images(TOOL_IMAGES_TEXT, &tool_images));
     }
     Value::Array(converted)
+}
+
+/// Copies an assistant reply with every tool call argument string longer than `limit` characters
+/// cut to its first line (at most 200 characters) and a note saying how much was left out.
+/// @param message - an assistant reply
+/// @param limit - the longest argument string kept whole
+fn with_short_calls(message: &Message, limit: usize) -> Message {
+    let mut copy = message.clone();
+    for call in &mut copy.tool_calls {
+        call.arguments = short_argument(&call.arguments, limit);
+    }
+    copy
+}
+
+/// Cuts every string in a tool call argument value that is longer than `limit` characters to its
+/// first line (at most 200 characters) and a note.
+/// @param value - the argument value
+/// @param limit - the longest string kept whole
+pub fn short_argument(value: &Value, limit: usize) -> Value {
+    match value {
+        Value::String(text) if text.chars().count() > limit => {
+            let first: String = text.lines().next().unwrap_or("").chars().take(200).collect();
+            let left = text.chars().count() - first.chars().count();
+            Value::String(format!("{first}
+[{left} more characters of this earlier call are left out of the history]"))
+        }
+        Value::Object(map) => Value::Object(map.iter().map(|(key, item)| (key.clone(), short_argument(item, limit))).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| short_argument(item, limit)).collect()),
+        other => other.clone(),
+    }
 }
 
 /// Builds a user message whose content is the images, then the text.
@@ -763,6 +813,26 @@ mod tests {
         assert!(kept[1].get("reasoning_content").is_none() && kept[3].get("reasoning_content").is_none(), "older replies go without their reasoning");
         assert_eq!(kept[4]["reasoning_content"].as_str().unwrap(), reasoning, "the last reply keeps it");
         assert!(convert_messages_keeping(&history, true, Some(0)).as_array().unwrap().iter().all(|m| m.get("reasoning_content").is_none()));
+    }
+
+    #[test]
+    fn only_long_arguments_before_the_floor_are_cut_to_their_first_line() {
+        let body = format!("cat > notes.txt <<'EOF'
+{}EOF", "line
+".repeat(400));
+        let mut old = Message::new(Role::Assistant, "");
+        old.tool_calls = vec![ToolCall { id: "a".into(), name: "bash".into(), arguments: json!({ "command": body, "timeout": 30 }) }];
+        let mut recent = old.clone();
+        recent.tool_calls[0].id = "b".into();
+        let messages = vec![Message::user("go"), old, Message::tool("a", "ok"), recent, Message::tool("b", "ok")];
+        let sent = convert_messages_floor(&messages, true, Some(1), Some(1500));
+        let first: Value = serde_json::from_str(sent[1]["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(first["command"], format!("cat > notes.txt <<'EOF'
+[{} more characters of this earlier call are left out of the history]", body.chars().count() - 23));
+        assert_eq!(first["timeout"], 30);
+        let last: Value = serde_json::from_str(sent[3]["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(last["command"], body, "the reply after the floor keeps its whole argument");
+        assert_eq!(convert_messages_floor(&messages, true, Some(1), None), convert_messages_keeping(&messages, true, Some(1)), "no limit sends every argument whole");
     }
 
     #[test]

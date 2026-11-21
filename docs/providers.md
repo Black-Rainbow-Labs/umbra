@@ -174,6 +174,7 @@ which asks a Qwen style chat template to keep the reasoning of earlier turns.
 |---|---|---|
 | `send_reasoning` | true | Send each assistant message's reasoning back to the server |
 | `reasoning_floor_tokens` | unset | Replies before a floor are sent without their reasoning. The floor moves to the last `reasoning_floor_keep` replies (default 2) only when that would remove at least this many reasoning tokens and at least `reasoning_floor_share` (default 0.15) of the last prompt, so the requests between two moves share their beginning and the server's prompt cache holds |
+| `reasoning_floor_elide_chars` | unset | With `reasoning_floor_tokens`: in replies before the floor, a tool call argument longer than this many characters is sent as its first line and a note giving how many characters were left out. The session keeps the whole argument |
 | `reasoning_history` | unset | Send the reasoning back with only the last N assistant messages; older messages are sent without it. The session keeps all of it |
 | `preserve_thinking` | true for a server on this machine, false for any other | Send `chat_template_kwargs.preserve_thinking: true` |
 

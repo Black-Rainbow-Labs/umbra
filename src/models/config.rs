@@ -333,6 +333,11 @@ pub struct ProviderConfig {
     pub reasoning_floor_share: Option<f64>,
     /// With `reasoning_floor_tokens`: the last replies that always keep their reasoning (default 2).
     pub reasoning_floor_keep: Option<usize>,
+    /// With `reasoning_floor_tokens`: in replies before the floor, a tool call argument text longer
+    /// than this many characters keeps its first line and a note in place of the rest (task-2766,
+    /// E47b). It changes only requests after a floor move, which already miss the cache. Unset sends
+    /// every argument whole.
+    pub reasoning_floor_elide_chars: Option<usize>,
     /// OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true`, so a
     /// Qwen style chat template keeps the reasoning of earlier turns. Defaults to on for a server
     /// on this machine and off for any other server.
