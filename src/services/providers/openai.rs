@@ -43,7 +43,7 @@ impl OpenAiProvider {
     /// @param messages - the conversation
     /// @param tools - the tools offered to the model
     fn request_body(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
-        let mut body = json!({ "model": self.model, "messages": convert_messages(messages, self.config.send_reasoning.unwrap_or(true)) });
+        let mut body = json!({ "model": self.model, "messages": convert_messages_keeping(messages, self.config.send_reasoning.unwrap_or(true), self.config.reasoning_history) });
         if self.streaming() {
             body["stream"] = json!(true);
             body["stream_options"] = json!({ "include_usage": true });
@@ -363,9 +363,25 @@ pub const TOOL_IMAGES_TEXT: &str = "Images returned by the tools above:";
 /// @param messages - the conversation
 /// @param send_reasoning - send each assistant reply's reasoning text back to the server
 pub fn convert_messages(messages: &[Message], send_reasoning: bool) -> Value {
+    convert_messages_keeping(messages, send_reasoning, None)
+}
+
+/// Converts the history into Chat Completions messages, sending reasoning text only with the
+/// last `keep` assistant replies when `keep` is set (E45).
+/// @param messages - the conversation
+/// @param send_reasoning - send assistant replies' reasoning text back to the server
+/// @param keep - how many of the last assistant replies keep their reasoning, or None for all
+pub fn convert_messages_keeping(messages: &[Message], send_reasoning: bool, keep: Option<usize>) -> Value {
+    let replies = messages.iter().filter(|m| m.role == Role::Assistant).count();
+    let first_kept = keep.map_or(0, |keep| replies.saturating_sub(keep));
+    let mut reply_index = 0;
     let mut converted = Vec::new();
     let mut tool_images: Vec<&ImageData> = Vec::new();
     for message in messages.iter().filter(|m| m.role != Role::Exit) {
+        let send_reasoning = send_reasoning && (message.role != Role::Assistant || reply_index >= first_kept);
+        if message.role == Role::Assistant {
+            reply_index += 1;
+        }
         if message.role != Role::Tool && !tool_images.is_empty() {
             converted.push(user_with_images(TOOL_IMAGES_TEXT, &std::mem::take(&mut tool_images)));
         }
@@ -698,7 +714,12 @@ mod tests {
         assistant.extra = json!({ "response": response.raw });
         let sent = convert_messages(&[Message::user("go"), assistant.clone()], true);
         assert_eq!(sent[1]["reasoning_content"].as_str().unwrap(), reasoning);
-        assert!(convert_messages(&[assistant], false)[0].get("reasoning_content").is_none());
+        assert!(convert_messages(&[assistant.clone()], false)[0].get("reasoning_content").is_none());
+        let history = [Message::user("go"), assistant.clone(), Message::user("more"), assistant.clone(), assistant];
+        let kept = convert_messages_keeping(&history, true, Some(1));
+        assert!(kept[1].get("reasoning_content").is_none() && kept[3].get("reasoning_content").is_none(), "older replies go without their reasoning");
+        assert_eq!(kept[4]["reasoning_content"].as_str().unwrap(), reasoning, "the last reply keeps it");
+        assert!(convert_messages_keeping(&history, true, Some(0)).as_array().unwrap().iter().all(|m| m.get("reasoning_content").is_none()));
     }
 
     #[test]

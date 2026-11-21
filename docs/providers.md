@@ -173,6 +173,7 @@ which asks a Qwen style chat template to keep the reasoning of earlier turns.
 | Setting | Default | What it does |
 |---|---|---|
 | `send_reasoning` | true | Send each assistant message's reasoning back to the server |
+| `reasoning_history` | unset | Send the reasoning back with only the last N assistant messages; older messages are sent without it. The session keeps all of it |
 | `preserve_thinking` | true for a server on this machine, false for any other | Send `chat_template_kwargs.preserve_thinking: true` |
 
 Each assistant message in the trajectory keeps a timing record in `extra.timing`: the total time,
@@ -198,6 +199,7 @@ rate can be read from the file.
 | `max_retries` | Retries after the first attempt (default 9) |
 | `stream` | OpenAI compatible servers only: stream replies (default true). Set it to false for a server that rejects `stream` or `stream_options`. |
 | `send_reasoning` | OpenAI compatible servers only: send the streamed reasoning back with each assistant message (default true) |
+| `reasoning_history` | OpenAI compatible servers only, with `send_reasoning`: send the reasoning back with only the last N assistant messages of the history (default unset, every message). A long turn then carries less text in each request, and the server's prompt cache starts again from the oldest message that changed |
 | `preserve_thinking` | OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true` (default true for a server on this machine) |
 | `reply_limit` | OpenAI compatible servers only: the `max_tokens` of an ordinary reply, below `max_tokens`. A reply cut at this limit while the model was still thinking is kept in the history with its reasoning and without its text or tool calls, the model is told "Your thinking reached the limit for one reply. Act now: send the next command, or the final answer if you are finished.", and the next request has the normal `max_tokens`. Compaction summaries always have the normal `max_tokens`. Unset or `0` means no reply limit, and `thinking = "off"` turns it off. On the local Qwen model the eval suite uses, a limit of 4,000 lowered reasoning tokens by about 15% and the hard tier pass rate by about 7 points, so it is not on by default. After a cut reply with no reasoning in it, the limit is not sent again for the rest of the session, because a model that does not think gains nothing from it. |
 | `reply_limit_resend` | `thinking_off` (the default) asks the reply after a cut with `chat_template_kwargs.enable_thinking: false`, so it acts on the thinking it already did. `thinking_on` leaves thinking on. |

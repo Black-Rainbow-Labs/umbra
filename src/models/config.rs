@@ -312,6 +312,10 @@ pub struct ProviderConfig {
     /// server, exactly as it was streamed. A server that renders thinking into the prompt can then
     /// reuse its prompt cache for the whole history. On unless set to false.
     pub send_reasoning: Option<bool>,
+    /// OpenAI compatible servers only, with `send_reasoning`: only the last N assistant replies of
+    /// the history are sent with their reasoning text; older replies are sent without it
+    /// (task-2766, E45). The session keeps every reply's reasoning. Unset sends it for every reply.
+    pub reasoning_history: Option<usize>,
     /// OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true`, so a
     /// Qwen style chat template keeps the reasoning of earlier turns. Defaults to on for a server
     /// on this machine and off for any other server.
