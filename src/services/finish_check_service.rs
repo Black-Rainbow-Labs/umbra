@@ -36,6 +36,9 @@ pub const SHORT_TURN_NEAREST_TEXT: &str = "Before you finish, write one command 
 /// asks for inputs the model has not run yet, because the failed cells reran their earlier tests.
 pub const SHORT_TURN_UNRUN_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide that you have not run yet. Treat an input the rules do not settle like the nearest input they name, and fix any result the rules do not allow.";
 
+/// A requirement check wording (task-2766, E52, Fable advice task-2855), `mirror`.
+pub const SHORT_TURN_MIRROR_TEXT: &str = "Before you finish, write one command that runs the request's examples, inputs its rules decide that you have not run yet, and each invalid input it names repeated in every other part of the input. Treat an input the rules do not settle like the nearest input they name, and fix any result the rules do not allow.";
+
 /// The fewest list items a request needs before the requirement check message is sent.
 const MIN_LISTED_REQUIREMENTS: usize = 5;
 
@@ -68,6 +71,8 @@ pub struct FinishCheck {
     nearest: bool,
     /// With the short turn form: send `SHORT_TURN_UNRUN_TEXT` (E51).
     unrun: bool,
+    /// With the short turn form: send `SHORT_TURN_MIRROR_TEXT` (E52).
+    mirror: bool,
 }
 
 /// The file extensions counted as source code by `requirement_check_code_only`.
@@ -101,6 +106,7 @@ impl FinishCheck {
     pub fn with_wording(mut self, wording: &str) -> Self {
         self.nearest = wording == "nearest";
         self.unrun = wording == "unrun";
+        self.mirror = wording == "mirror";
         self
     }
 
@@ -127,6 +133,7 @@ impl FinishCheck {
     /// The message the model gets instead of ending its turn.
     pub fn message(&self) -> &'static str {
         match (self.max_requests, self.requirements) {
+            (Some(_), _) if self.mirror => SHORT_TURN_MIRROR_TEXT,
             (Some(_), _) if self.unrun => SHORT_TURN_UNRUN_TEXT,
             (Some(_), _) if self.nearest => SHORT_TURN_NEAREST_TEXT,
             (Some(_), _) => SHORT_TURN_CHECK_TEXT,
@@ -308,6 +315,7 @@ mod tests {
         assert_eq!(check.message(), SHORT_TURN_CHECK_TEXT);
         assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("nearest").message(), SHORT_TURN_NEAREST_TEXT);
         assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("unrun").message(), SHORT_TURN_UNRUN_TEXT);
+        assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("mirror").message(), SHORT_TURN_MIRROR_TEXT);
         assert!(!check.should_ask(), "once per turn");
         check.start_turn("Fix the bug in a.js");
         for _ in 0..4 {

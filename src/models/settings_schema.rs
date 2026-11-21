@@ -68,7 +68,7 @@ const ENV_KINDS: &[&str] = &["local", "docker"];
 const GUARD_MODES: &[&str] = &["block", "ask", "off"];
 const REQUIREMENT_CHECKS: &[&str] = &["off", "prompt", "message", "short"];
 const CHECK_THINKING: &[&str] = &["on", "first_off", "off"];
-const CHECK_WORDING: &[&str] = &["probe", "nearest", "unrun"];
+const CHECK_WORDING: &[&str] = &["probe", "nearest", "unrun", "mirror"];
 const KINDS: &[&str] = &["anthropic", "openai", "replay"];
 const AUTHS: &[&str] = &["auto", "api_key", "claude_code"];
 const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
@@ -153,7 +153,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),
     s!("requirement_check", Behavior, "Requirement check", "off, prompt (one line in the system prompt), message (one short message before the final reply to a request with a list of five or more requirements) or short (one short message before the final reply of a short turn that changed files).", Choice(REQUIREMENT_CHECKS), Next),
     s!("requirement_check_max_requests", Behavior, "Short turn size", "With requirement_check = short: the most model calls a turn may use for the message to be sent.", Integer { min: 1, max: 1000 }, Next),
-    s!("requirement_check_wording", Behavior, "Short turn check wording", "With requirement_check = short: probe asks for inputs the examples do not show; nearest asks for one command that runs them and to treat an unsettled input like the nearest named one; unrun asks the same for inputs not run yet.", Choice(CHECK_WORDING), Next),
+    s!("requirement_check_wording", Behavior, "Short turn check wording", "With requirement_check = short: probe asks for inputs the examples do not show; nearest asks for one command that runs them and to treat an unsettled input like the nearest named one; unrun asks the same for inputs not run yet; mirror also asks for each named invalid input repeated in every other part of the input.", Choice(CHECK_WORDING), Next),
     s!("requirement_check_thinking", Behavior, "Think after the short turn check", "With requirement_check = short: on, first_off (the reply right after the message without thinking) or off (every reply until the turn ends without thinking).", Choice(CHECK_THINKING), Next),
     s!("requirement_check_code_only", Behavior, "Short turn check on code only", "With requirement_check = short: send the message only when the turn changed a source code file.", Toggle, Next),
     s!("confirm_exit", Behavior, "Confirm exit", "Ask for a follow up task when the agent submits.", Toggle, Now),
