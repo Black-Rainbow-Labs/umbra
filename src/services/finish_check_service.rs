@@ -32,6 +32,10 @@ pub const SHORT_TURN_CHECK_TEXT: &str = "Before you finish, try inputs that the 
 /// command for every probe, and a rule for an input the request's rules do not settle.
 pub const SHORT_TURN_NEAREST_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide but its examples do not show. Treat an input the rules do not settle like the nearest input they name, and fix any result the rules do not allow.";
 
+/// The third wording (task-2766, E51, Fable advice task-2835): the same as `nearest` except that it
+/// asks for inputs the model has not run yet, because the failed cells reran their earlier tests.
+pub const SHORT_TURN_UNRUN_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide that you have not run yet. Treat an input the rules do not settle like the nearest input they name, and fix any result the rules do not allow.";
+
 /// The fewest list items a request needs before the requirement check message is sent.
 const MIN_LISTED_REQUIREMENTS: usize = 5;
 
@@ -62,6 +66,8 @@ pub struct FinishCheck {
     code_changed: bool,
     /// With the short turn form: send `SHORT_TURN_NEAREST_TEXT` in place of `SHORT_TURN_CHECK_TEXT` (E46).
     nearest: bool,
+    /// With the short turn form: send `SHORT_TURN_UNRUN_TEXT` (E51).
+    unrun: bool,
 }
 
 /// The file extensions counted as source code by `requirement_check_code_only`.
@@ -91,9 +97,10 @@ impl FinishCheck {
     }
 
     /// Returns the check with the wording of `requirement_check_wording` (E46).
-    /// @param wording - `probe` (the default) or `nearest`
+    /// @param wording - `probe`, `nearest` or `unrun`
     pub fn with_wording(mut self, wording: &str) -> Self {
         self.nearest = wording == "nearest";
+        self.unrun = wording == "unrun";
         self
     }
 
@@ -120,6 +127,7 @@ impl FinishCheck {
     /// The message the model gets instead of ending its turn.
     pub fn message(&self) -> &'static str {
         match (self.max_requests, self.requirements) {
+            (Some(_), _) if self.unrun => SHORT_TURN_UNRUN_TEXT,
             (Some(_), _) if self.nearest => SHORT_TURN_NEAREST_TEXT,
             (Some(_), _) => SHORT_TURN_CHECK_TEXT,
             (None, true) => REQUIREMENT_CHECK_TEXT,
@@ -299,6 +307,7 @@ mod tests {
         assert!(check.should_ask(), "a change within three model calls is checked, with no list");
         assert_eq!(check.message(), SHORT_TURN_CHECK_TEXT);
         assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("nearest").message(), SHORT_TURN_NEAREST_TEXT);
+        assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("unrun").message(), SHORT_TURN_UNRUN_TEXT);
         assert!(!check.should_ask(), "once per turn");
         check.start_turn("Fix the bug in a.js");
         for _ in 0..4 {

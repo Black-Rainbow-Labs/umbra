@@ -73,7 +73,8 @@ pub struct UmbraConfig {
     pub requirement_check_max_requests: usize,
     /// With `requirement_check = "short"`: the wording of the message. `probe` asks
     /// for inputs the examples do not show; `nearest` (the default) asks for one command that runs them and says
-    /// to treat an input the rules do not settle like the nearest one they name (task-2766, E46).
+    /// to treat an input the rules do not settle like the nearest one they name (task-2766, E46);
+    /// `unrun` asks the same for inputs the model has not run yet (E51).
     pub requirement_check_wording: String,
     /// With `requirement_check = "short"`: how the replies after the message think. `on`;
     /// `first_off` (default), the reply right after it with thinking off (task-2766, E42b); `off`, every reply
