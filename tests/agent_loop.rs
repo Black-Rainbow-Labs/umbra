@@ -198,6 +198,7 @@ fn a_reply_right_after_a_file_change_gets_one_finish_check() {
     std::fs::create_dir_all(&work).unwrap();
     std::fs::create_dir_all(scratch.path("home/.umbra")).unwrap();
     std::fs::write(scratch.path("home/.umbra/config.toml"), "finish_check = true
+requirement_check = \"off\"
 ").unwrap();
     let model = script(&scratch, json!([
         { "content": "Writing the file.", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo hello > out.txt" } }] },
