@@ -321,6 +321,18 @@ pub struct ProviderConfig {
     /// the history are sent with their reasoning text; older replies are sent without it
     /// (task-2766, E45). The session keeps every reply's reasoning. Unset sends it for every reply.
     pub reasoning_history: Option<usize>,
+    /// OpenAI compatible servers only, with `send_reasoning`: replies before a floor are sent
+    /// without their reasoning text. The floor moves to the last `reasoning_floor_keep` replies
+    /// only when the reasoning between it and them reaches this many tokens and
+    /// `reasoning_floor_share` of the last prompt, so the requests between two moves extend each
+    /// other and the server's prompt cache holds (task-2766, E47). The floor is worked out again
+    /// from the history on every request, so a resumed session sends the same requests. Unset
+    /// sends every reply's reasoning.
+    pub reasoning_floor_tokens: Option<u64>,
+    /// With `reasoning_floor_tokens`: the share of the last prompt the reasoning must reach (default 0.15).
+    pub reasoning_floor_share: Option<f64>,
+    /// With `reasoning_floor_tokens`: the last replies that always keep their reasoning (default 2).
+    pub reasoning_floor_keep: Option<usize>,
     /// OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true`, so a
     /// Qwen style chat template keeps the reasoning of earlier turns. Defaults to on for a server
     /// on this machine and off for any other server.

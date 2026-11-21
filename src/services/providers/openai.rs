@@ -39,11 +39,21 @@ impl OpenAiProvider {
         OpenAiProvider { config, model: model.to_string(), agent: http_agent(1800), kind: ReplyKind::Normal, limited: false, limit_dropped: false, changed: false }
     }
 
+    /// How many of the last assistant replies keep their reasoning: from the batch floor of
+    /// `reasoning_floor_tokens` (E47) when it is set, else `reasoning_history`, else all (None).
+    /// @param messages - the conversation
+    fn kept_reasoning(&self, messages: &[Message]) -> Option<usize> {
+        let Some(tokens) = self.config.reasoning_floor_tokens else { return self.config.reasoning_history };
+        let replies: Vec<(u64, u64)> = messages.iter().filter(|m| m.role == Role::Assistant).map(reply_usage).collect();
+        let floor = reasoning_floor(&replies, tokens, self.config.reasoning_floor_share.unwrap_or(0.15), self.config.reasoning_floor_keep.unwrap_or(2));
+        Some(replies.len() - floor)
+    }
+
     /// Builds the request body.
     /// @param messages - the conversation
     /// @param tools - the tools offered to the model
     fn request_body(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
-        let mut body = json!({ "model": self.model, "messages": convert_messages_keeping(messages, self.config.send_reasoning.unwrap_or(true), self.config.reasoning_history) });
+        let mut body = json!({ "model": self.model, "messages": convert_messages_keeping(messages, self.config.send_reasoning.unwrap_or(true), self.kept_reasoning(messages)) });
         if self.streaming() {
             body["stream"] = json!(true);
             body["stream_options"] = json!({ "include_usage": true });
@@ -358,6 +368,39 @@ fn window_from_models(models: &Value, model: &str) -> Option<u64> {
 /// The text that introduces images returned by tools. A `tool` message can only hold text, so
 /// the images go in a user message after the step's last tool result.
 pub const TOOL_IMAGES_TEXT: &str = "Images returned by the tools above:";
+
+/// The reasoning tokens and the prompt tokens the server reported for one assistant reply, from
+/// the reply kept in `extra.response`; 0 when they are missing.
+/// @param message - an assistant reply
+fn reply_usage(message: &Message) -> (u64, u64) {
+    let usage = &message.extra["response"]["usage"];
+    (usage["completion_tokens_details"]["reasoning_tokens"].as_u64().unwrap_or(0), usage["prompt_tokens"].as_u64().unwrap_or(0))
+}
+
+/// Replays the batch floor rule over the replies so far (E47) and returns the index of the first
+/// reply that keeps its reasoning. Before request j (the one that makes reply j), the floor moves
+/// to j minus `keep` when the reasoning of the replies from the floor up to there is at least
+/// `tokens` and at least `share` of the prompt of request j minus 1. Only numbers known before each
+/// request are used, so every earlier request is rebuilt exactly as it was sent.
+/// @param replies - each reply's reasoning tokens and prompt tokens, in order
+/// @param tokens - the fewest reasoning tokens that move the floor
+/// @param share - the least share of the last prompt they must be
+/// @param keep - the last replies that always keep their reasoning
+pub fn reasoning_floor(replies: &[(u64, u64)], tokens: u64, share: f64, keep: usize) -> usize {
+    let mut floor = 0;
+    for request in 1..=replies.len() {
+        let upto = request.saturating_sub(keep);
+        if upto <= floor {
+            continue;
+        }
+        let dropped: u64 = replies[floor..upto].iter().map(|(reasoning, _)| reasoning).sum();
+        let last_prompt = replies[request - 1].1 as f64;
+        if dropped >= tokens && dropped as f64 >= share * last_prompt {
+            floor = upto;
+        }
+    }
+    floor
+}
 
 /// Converts the history into Chat Completions messages.
 /// @param messages - the conversation
@@ -720,6 +763,17 @@ mod tests {
         assert!(kept[1].get("reasoning_content").is_none() && kept[3].get("reasoning_content").is_none(), "older replies go without their reasoning");
         assert_eq!(kept[4]["reasoning_content"].as_str().unwrap(), reasoning, "the last reply keeps it");
         assert!(convert_messages_keeping(&history, true, Some(0)).as_array().unwrap().iter().all(|m| m.get("reasoning_content").is_none()));
+    }
+
+    #[test]
+    fn the_reasoning_floor_moves_only_in_batches_and_replays_the_same_way() {
+        let replies: Vec<(u64, u64)> = vec![(500, 1000), (1500, 2000), (300, 4000), (100, 4500), (2500, 5000), (50, 9000)];
+        assert_eq!(reasoning_floor(&replies[..2], 2000, 0.15, 2), 0, "nothing before the last two replies yet");
+        assert_eq!(reasoning_floor(&replies[..3], 2000, 0.15, 2), 0, "500 tokens are below the threshold");
+        assert_eq!(reasoning_floor(&replies[..4], 2000, 0.15, 2), 2, "2,000 tokens at 2,000 and above 15% of 4,000 move the floor");
+        assert_eq!(reasoning_floor(&replies[..5], 2000, 0.15, 2), 2, "the floor stays until the rule fires again");
+        assert_eq!(reasoning_floor(&replies, 2000, 0.15, 2), 2, "400 tokens since the floor do not move it");
+        assert_eq!(reasoning_floor(&replies, 2000, 0.9, 2), 0, "a share the reasoning does not reach keeps every reply");
     }
 
     #[test]
