@@ -100,7 +100,8 @@ pub struct UmbraConfig {
     /// When this many replies in a row in a turn each run the same short command (equal once digits
     /// are replaced, return code 0, at most 200 characters of output), the last result gets one line
     /// saying independent commands can go in one reply as several tool calls; once per turn
-    /// (task-2766, E50). 0 turns it off, the default.
+    /// (task-2766, E50). 3 by default: long-300-resume then ran under 100 requests in 11 of 12 cells,
+    /// against 5 of 15 without it. 0 turns it off.
     pub repeat_notice_after: usize,
     /// Add a line to the system prompt in tool mode asking the model to send commands that do not
     /// depend on each other, such as reading three files, as several tool calls in one reply.
@@ -175,7 +176,7 @@ impl Default for UmbraConfig {
             edit_tool_append_hint: false,
             compact_empty_result: true,
             text_tool_call_check: true,
-            repeat_notice_after: 0,
+            repeat_notice_after: 3,
             batch_commands: false,
             output_spill: false,
             confirm_exit: true,
