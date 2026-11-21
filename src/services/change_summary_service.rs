@@ -93,6 +93,57 @@ pub fn new_text_runs(old: &Snapshot, new: &Snapshot, entries: &[String]) -> Vec<
     runs
 }
 
+/// Leaves out the entry of each file the command only appended to with `>>` and names (E44):
+/// the new bytes start with the old ones, the old ones end with a newline, the added lines use
+/// the file's line ending, and the entry has no new non ASCII run. The runs' entry indexes are
+/// moved to match the shorter list.
+/// @param old - the snapshot before the command
+/// @param new - the snapshot after it
+/// @param entries - the entries `changes_since` returned
+/// @param runs - the runs `new_text_runs` returned for those entries
+/// @param command - the command text the model sent
+pub fn drop_named_appends(old: &Snapshot, new: &Snapshot, entries: Vec<String>, runs: Vec<(usize, String)>, command: &str) -> (Vec<String>, Vec<(usize, String)>) {
+    if !command.contains(">>") {
+        return (entries, runs);
+    }
+    let mut kept = Vec::new();
+    let mut moved = Vec::new();
+    for (index, entry) in entries.into_iter().enumerate() {
+        let has_run = runs.iter().any(|(i, _)| *i == index);
+        if !has_run && is_named_append(old, new, &entry, command) {
+            continue;
+        }
+        moved.extend(runs.iter().filter(|(i, _)| *i == index).map(|(_, run)| (kept.len(), run.clone())));
+        kept.push(entry);
+    }
+    (kept, moved)
+}
+
+/// Returns true when an entry is an `M` entry for a file whose name the command contains and
+/// whose new bytes are its old bytes with whole lines added at the end in the same line ending.
+/// @param old - the snapshot before the command
+/// @param new - the snapshot after it
+/// @param entry - one entry, such as "M log.txt: 1 line added at line 20"
+/// @param command - the command text
+fn is_named_append(old: &Snapshot, new: &Snapshot, entry: &str, command: &str) -> bool {
+    let Some(rest) = entry.strip_prefix("M ") else { return false };
+    let path = rest.split(": ").next().unwrap_or(rest);
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if !command.contains(name) {
+        return false;
+    }
+    let before = old.files.get(path).and_then(|e| e.bytes.as_ref());
+    let after = new.files.get(path).and_then(|e| e.bytes.as_ref());
+    let (Some(before), Some(after)) = (before, after) else { return false };
+    if before.is_empty() || !before.ends_with(b"\n") || !after.starts_with(before) || is_binary(after) {
+        return false;
+    }
+    let added = &after[before.len()..];
+    let crlf_file = before.ends_with(b"\r\n");
+    let lines_end_alike = added.split_inclusive(|b| *b == b'\n').all(|line| line.ends_with(b"\n") && line.ends_with(b"\r\n") == crlf_file);
+    lines_end_alike && !added.starts_with(&[0xEF, 0xBB, 0xBF])
+}
+
 /// The most new non ASCII runs named for one file.
 const MAX_RUNS: usize = 5;
 
@@ -403,6 +454,26 @@ mod tests {
         assert_eq!(entries, ["M Makefile: 1 line added at line 21; line endings LF -> CRLF on 20 lines", "M bom.txt: byte order mark removed", "D gone.js", "A out/report.json", "M rows.mjs: 50 lines changed at lines 1-50"]);
         let (_, nothing) = changes_since(&dir, &after).unwrap();
         assert!(nothing.is_empty(), "a command that changes nothing lists nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_named_append_with_the_file_line_ending_is_left_out_and_other_changes_stay() {
+        let dir = workspace("appends");
+        write(&dir.join("log.txt"), b"step 1\n");
+        write(&dir.join("crlf.txt"), b"a\r\n");
+        write(&dir.join("other.txt"), b"x\n");
+        let before = take_snapshot(&dir).unwrap();
+        write(&dir.join("log.txt"), b"step 1\nstep 2\n");
+        write(&dir.join("crlf.txt"), b"a\r\nb\n");
+        write(&dir.join("other.txt"), b"x\ny\n");
+        let (after, entries) = changes_since(&dir, &before).unwrap();
+        let command = "echo step 2 >> log.txt && echo b >> crlf.txt && echo y > tmp && cat tmp >> \"$F\"";
+        let (kept, runs) = drop_named_appends(&before, &after, entries.clone(), vec![(2, "é".into())], command);
+        assert_eq!(kept, ["M crlf.txt: 1 line added at line 2", "M other.txt: 1 line added at line 2"], "a LF line on a CRLF file and a file the command does not name stay");
+        assert_eq!(runs, [(1, "é".to_string())], "the run moves with its entry");
+        let (unchanged, _) = drop_named_appends(&before, &after, entries.clone(), Vec::new(), "printf 'step 2\\n' > log.txt");
+        assert_eq!(unchanged, entries, "a command without >> keeps every entry");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

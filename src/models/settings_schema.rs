@@ -181,6 +181,7 @@ const ENVIRONMENT_AND_DISCOVERY: &[SettingSpec] = &[
     s!("environment.show_cwd", Environment, "Show the shell directory", "Local: a command result names the shell's folder when it is below the working directory.", Toggle, Next),
     s!("environment.change_summary", Environment, "List changed files", "Local: a command result lists the files the command changed, with lines changed and line ending changes.", Toggle, Next),
     s!("environment.unseen_text_check", Environment, "Flag unseen non ASCII text", "Local: a changed file's entry names new non ASCII text that appears nowhere in the task, the file before or any output.", Toggle, Next),
+    s!("environment.change_summary_skip_appends", Environment, "Skip plain appends", "Local: the changed list leaves out a file the command only appended lines to with >> and names.", Toggle, Next),
     s!("environment.allowed_paths", Environment, "Allowed paths", "Folders the workspace guard allows besides the working directory.", List, Next),
     s!("sources.*", Discovery, "Source", "Read the files of this other harness.", Toggle, Next),
     s!("instructions.enabled", Discovery, "Instructions", "Read CLAUDE.md, AGENTS.md and similar files.", Toggle, Next),
