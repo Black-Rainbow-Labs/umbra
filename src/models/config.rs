@@ -243,8 +243,8 @@ pub struct EnvironmentConfig {
     /// passed 96 of 96 against 11 failures in 240 cells before.
     pub unseen_text_check: bool,
     /// Local only, with `change_summary`: the list leaves out a file the command only appended
-    /// whole lines to with `>>` and names, in the file's own line ending (task-2766, E44). Off by
-    /// default.
+    /// whole lines to with `>>` and names, in the file's own line ending (task-2766, E44). On by
+    /// default: long-300-resume fell from 5.30M to 4.02M prompt tokens a cell with no pass lost.
     pub change_summary_skip_appends: bool,
     pub image: String,
     pub docker_executable: String,
@@ -273,7 +273,7 @@ impl Default for EnvironmentConfig {
             show_cwd: true,
             change_summary: true,
             unseen_text_check: true,
-            change_summary_skip_appends: false,
+            change_summary_skip_appends: true,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
