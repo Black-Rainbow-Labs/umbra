@@ -327,7 +327,7 @@ pub struct ProviderConfig {
     /// `reasoning_floor_share` of the last prompt, so the requests between two moves extend each
     /// other and the server's prompt cache holds (task-2766, E47). The floor is worked out again
     /// from the history on every request, so a resumed session sends the same requests. Unset
-    /// sends every reply's reasoning.
+    /// means 2,000 unless `reasoning_history` is set; 0 sends every reply's reasoning.
     pub reasoning_floor_tokens: Option<u64>,
     /// With `reasoning_floor_tokens`: the share of the last prompt the reasoning must reach (default 0.15).
     pub reasoning_floor_share: Option<f64>,

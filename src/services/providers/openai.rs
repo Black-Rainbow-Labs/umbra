@@ -40,12 +40,20 @@ impl OpenAiProvider {
     }
 
     /// How many of the last assistant replies keep their reasoning: from the batch floor of
-    /// `reasoning_floor_tokens` (E47) when it is set, else `reasoning_history`, else all (None).
+    /// `reasoning_floor_tokens` (E47), else `reasoning_history` when only that is set, else the
+    /// floor at `DEFAULT_REASONING_FLOOR_TOKENS`. A floor of 0 keeps every reply's reasoning (None).
     /// With `reasoning_floor_elide_chars` (E47b), the argument text a floor move would cut counts
     /// toward the floor too, at 4 characters a token.
     /// @param messages - the conversation
     fn kept_reasoning(&self, messages: &[Message]) -> Option<usize> {
-        let Some(tokens) = self.config.reasoning_floor_tokens else { return self.config.reasoning_history };
+        let tokens = match (self.config.reasoning_floor_tokens, self.config.reasoning_history) {
+            (Some(tokens), _) => tokens,
+            (None, Some(keep)) => return Some(keep),
+            (None, None) => DEFAULT_REASONING_FLOOR_TOKENS,
+        };
+        if tokens == 0 {
+            return None;
+        }
         let elide = self.config.reasoning_floor_elide_chars;
         let replies: Vec<(u64, u64)> = messages.iter().filter(|m| m.role == Role::Assistant).map(|m| {
             let (reasoning, prompt) = reply_usage(m);
@@ -370,6 +378,10 @@ fn window_from_models(models: &Value, model: &str) -> Option<u64> {
     let entry = list.iter().find(|m| m["id"] == model).or(if list.len() == 1 { list.first() } else { None })?;
     ["max_model_len", "context_length", "context_window"].iter().find_map(|key| entry[*key].as_u64()).or_else(|| entry["meta"]["n_ctx_train"].as_u64()).filter(|n| *n > 0)
 }
+
+/// The reasoning floor when `reasoning_floor_tokens` and `reasoning_history` are both unset
+/// (task-2766, E47: long set prompt tokens a cell 29% lower with no pass lost).
+pub const DEFAULT_REASONING_FLOOR_TOKENS: u64 = 2000;
 
 /// The text that introduces images returned by tools. A `tool` message can only hold text, so
 /// the images go in a user message after the step's last tool result.
