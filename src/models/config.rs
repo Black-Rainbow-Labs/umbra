@@ -91,7 +91,7 @@ pub struct UmbraConfig {
     pub edit_tool_append_hint: bool,
     /// A command result with return code 0 and no output is sent as one short line,
     /// `{"returncode": 0, "output": ""}`, with no line breaks or indentation (task-2766, E44b).
-    /// Off by default.
+    /// On by default.
     pub compact_empty_result: bool,
     /// Add a line to the system prompt in tool mode asking the model to send commands that do not
     /// depend on each other, such as reading three files, as several tool calls in one reply.
@@ -164,7 +164,7 @@ impl Default for UmbraConfig {
             requirement_check_code_only: true,
             edit_tool: true,
             edit_tool_append_hint: false,
-            compact_empty_result: false,
+            compact_empty_result: true,
             batch_commands: false,
             output_spill: false,
             confirm_exit: true,
