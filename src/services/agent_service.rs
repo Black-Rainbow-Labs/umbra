@@ -1202,7 +1202,10 @@ impl Agent {
         let finish = self.parts.config.finish;
         let tools = self.callable_tools();
         match self.parts.config.action_format {
-            ActionFormat::Tools => parse_tool_reply(response, &tools, finish),
+            ActionFormat::Tools => match parse_tool_reply(response, &tools, finish) {
+                Ok(Parsed::Reply) if self.parts.config.text_tool_call_check && has_text_tool_call(&response.content) => Err(TEXT_TOOL_CALL_ERROR.into()),
+                other => other,
+            },
             ActionFormat::Text => parse_text_reply(response, &self.templates.action_regex, &tools, finish),
         }
     }
@@ -1663,6 +1666,16 @@ fn is_edit_action(action: &Action) -> bool {
     matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
 }
 
+/// The format error for a reply whose text holds a tool call written out as markup.
+const TEXT_TOOL_CALL_ERROR: &str = "Your reply has a tool call written as text (<tool_call>), so nothing ran. Send the call again as a tool call.";
+
+/// True when a reply's text holds tool call markup of the `<tool_call>` and `<function=...>`
+/// kind, which the server did not turn into a tool call (task-2766, E49).
+/// @param content - the reply text
+fn has_text_tool_call(content: &str) -> bool {
+    content.contains("<tool_call>") && content.contains("<function=")
+}
+
 /// The shortest form of a result that holds only return code 0 and empty output (E44b): the
 /// rendered result with its line breaks and indentation removed. Any other result is unchanged.
 /// @param content - the rendered result
@@ -1758,6 +1771,19 @@ mod tests {
         assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
         assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
         assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");
+    }
+
+    #[test]
+    fn only_reply_text_with_both_tool_call_tags_counts_as_a_text_tool_call() {
+        assert!(has_text_tool_call("Fixing both:
+
+<tool_call>
+<function=edit>>
+<parameter=path>
+x.py
+</parameter>"));
+        assert!(!has_text_tool_call("The model may write <tool_call> in a sentence."));
+        assert!(!has_text_tool_call("Done, both tests pass."));
     }
 
     #[test]

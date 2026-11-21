@@ -93,6 +93,10 @@ pub struct UmbraConfig {
     /// `{"returncode": 0, "output": ""}`, with no line breaks or indentation (task-2766, E44b).
     /// On by default.
     pub compact_empty_result: bool,
+    /// In tool mode, a reply with no tool call whose text holds tool call markup (`<tool_call>` and
+    /// `<function=`) is sent back as a format error instead of ending the turn (task-2766, E49).
+    /// Off by default.
+    pub text_tool_call_check: bool,
     /// Add a line to the system prompt in tool mode asking the model to send commands that do not
     /// depend on each other, such as reading three files, as several tool calls in one reply.
     pub batch_commands: bool,
@@ -165,6 +169,7 @@ impl Default for UmbraConfig {
             edit_tool: true,
             edit_tool_append_hint: false,
             compact_empty_result: true,
+            text_tool_call_check: false,
             batch_commands: false,
             output_spill: false,
             confirm_exit: true,

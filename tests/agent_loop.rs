@@ -217,6 +217,39 @@ requirement_check = \"off\"
 }
 
 #[test]
+fn a_tool_call_written_as_text_is_sent_back_instead_of_ending_the_turn() {
+    let scratch = Scratch::new("text-tool-call");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(scratch.path("home/.umbra")).unwrap();
+    std::fs::write(scratch.path("home/.umbra/config.toml"), "text_tool_call_check = true
+requirement_check = \"off\"
+").unwrap();
+    let written = "Fixing both:
+
+<tool_call>
+<function=edit>>
+<parameter=path>
+out.txt
+</parameter>
+</function>
+</tool_call>";
+    let model = script(&scratch, json!([
+        written,
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo hello > out.txt" } }] },
+        "Done, the file is written."
+    ]));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "write a file"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let trajectory = read_trajectory(&traj);
+    let messages = trajectory["messages"].as_array().unwrap();
+    assert_eq!(messages.iter().filter(|m| m["extra"]["interrupt_type"] == "FormatError").count(), 1, "the written call is sent back once");
+    assert!(work.join("out.txt").exists(), "the call sent again runs");
+    assert_eq!(trajectory["info"]["submission"], "Done, the file is written.");
+}
+
+#[test]
 fn the_requirement_check_message_asks_once_on_a_listed_first_request() {
     let scratch = Scratch::new("requirement-check");
     let work = scratch.path("work");
