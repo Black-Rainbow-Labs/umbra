@@ -147,6 +147,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("edit_tool_append_hint", Behavior, "Edit tool append hint", "The edit tool description also says to add lines at the end of a file with bash.", Toggle, Next),
     s!("compact_empty_result", Behavior, "Short empty results", "A command result with return code 0 and no output is sent as one short line.", Toggle, Next),
     s!("text_tool_call_check", Behavior, "Resend written tool calls", "A reply whose text holds a tool call written as markup is sent back instead of ending the turn.", Toggle, Next),
+    s!("repeat_notice_after", Behavior, "Repeat notice", "After this many replies in a row run the same short command, the result says independent commands can go in one reply. 0 is off.", Integer { min: 0, max: 1000 }, Next),
     s!("batch_commands", Behavior, "Several commands per reply", "Ask the model to send commands that do not depend on each other in one reply.", Toggle, Next),
     s!("output_spill", Behavior, "Save long output", "Save a command output over 10,000 characters to a file and show the model where it is.", Toggle, Next),
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),

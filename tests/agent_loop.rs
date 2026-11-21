@@ -217,6 +217,29 @@ requirement_check = \"off\"
 }
 
 #[test]
+fn the_same_short_command_three_replies_in_a_row_gets_one_repeat_notice() {
+    let scratch = Scratch::new("repeat-notice");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(scratch.path("home/.umbra")).unwrap();
+    std::fs::write(scratch.path("home/.umbra/config.toml"), "repeat_notice_after = 3
+requirement_check = \"off\"
+").unwrap();
+    let step = |n: u32| json!({ "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": format!("echo step {n} >> log.txt") } }] });
+    let model = script(&scratch, json!([step(1), step(2), step(3), step(4), step(5), "All five steps are written."]));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "write five steps"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let trajectory = read_trajectory(&traj);
+    let results: Vec<&str> = trajectory["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap()).collect();
+    let notice = "If the next commands do not depend on each other's output, send them as several tool calls in one reply.";
+    assert_eq!(results.len(), 5);
+    assert!(!results[1].contains(notice), "two replies are not enough");
+    assert!(results[2].ends_with(notice), "the third result ends with the notice: {}", results[2]);
+    assert_eq!(results.iter().filter(|r| r.contains(notice)).count(), 1, "once per turn");
+}
+
+#[test]
 fn a_tool_call_written_as_text_is_sent_back_instead_of_ending_the_turn() {
     let scratch = Scratch::new("text-tool-call");
     let work = scratch.path("work");

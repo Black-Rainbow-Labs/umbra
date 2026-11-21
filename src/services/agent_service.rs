@@ -1392,6 +1392,8 @@ impl Agent {
             note_unseen_text(&mut observation, &self.messages);
             let content = render_observation(&self.templates.observation, &vars, &observation)?;
             let content = if self.parts.config.compact_empty_result { compact_empty(content) } else { content };
+            let content = if actions.len() == 1 && repeat_notice_due(&self.messages, action, &observation, self.parts.config.repeat_notice_after) { format!("{content}
+{REPEAT_NOTICE}") } else { content };
             let message = match action.tool_call_id() {
                 Some(id) => Message::tool(id, content),
                 None => Message::user(content),
@@ -1666,6 +1668,72 @@ fn is_edit_action(action: &Action) -> bool {
     matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
 }
 
+/// The line added to a command result after the same short command in several replies in a row (E50).
+const REPEAT_NOTICE: &str = "If the next commands do not depend on each other's output, send them as several tool calls in one reply.";
+
+/// The longest output a result may have and still count toward the repeat notice.
+const REPEAT_NOTICE_MAX_OUTPUT: usize = 200;
+
+/// True when the repeat notice goes on this result (task-2766, E50): this reply and the `after` minus
+/// 1 replies before it in the turn each hold exactly one `bash` call, the commands are equal once
+/// every run of digits is replaced, every one of those results has return code 0 and at most 200
+/// characters of output, and no result of the turn has the notice yet. It reads only the history,
+/// so a resumed session builds the same text. `after` 0 turns it off.
+/// @param messages - the history, ending with the reply whose result this is
+/// @param action - the reply's one action
+/// @param observation - its result
+/// @param after - how many replies in a row the notice needs
+fn repeat_notice_due(messages: &[Message], action: &Action, observation: &Observation, after: usize) -> bool {
+    let Action::Bash { command, .. } = action else { return false };
+    if after == 0 || !short_success(observation.returncode, &observation.output) {
+        return false;
+    }
+    let form = digit_free(command);
+    let mut replies = 0;
+    for (index, message) in messages.iter().enumerate().rev() {
+        match message.role {
+            Role::User if message.extra["interrupt_type"].is_null() => break,
+            Role::Tool if message.content.ends_with(REPEAT_NOTICE) => return false,
+            Role::Assistant if replies < after => {
+                let [call] = message.tool_calls.as_slice() else { return false };
+                if call.name != "bash" || digit_free(call.arguments["command"].as_str().unwrap_or("")) != form {
+                    return false;
+                }
+                let result = messages.get(index + 1);
+                if replies > 0 && !result.is_some_and(|r| r.role == Role::Tool && short_success(r.extra["returncode"].as_i64().unwrap_or(-1) as i32, r.extra["raw_output"].as_str().unwrap_or(""))) {
+                    return false;
+                }
+                replies += 1;
+            }
+            _ => {}
+        }
+    }
+    replies == after
+}
+
+/// True for a result with return code 0 and at most `REPEAT_NOTICE_MAX_OUTPUT` characters of output.
+/// @param returncode - the return code
+/// @param output - the output
+fn short_success(returncode: i32, output: &str) -> bool {
+    returncode == 0 && output.chars().count() <= REPEAT_NOTICE_MAX_OUTPUT
+}
+
+/// A command with every run of digits replaced by `N`, so `echo step 3` and `echo step 14` match.
+/// @param command - the command
+fn digit_free(command: &str) -> String {
+    let mut out = String::new();
+    let mut in_digits = false;
+    for ch in command.chars() {
+        if !ch.is_ascii_digit() {
+            out.push(ch);
+        } else if !in_digits {
+            out.push('N');
+        }
+        in_digits = ch.is_ascii_digit();
+    }
+    out
+}
+
 /// The format error for a reply whose text holds a tool call written out as markup.
 const TEXT_TOOL_CALL_ERROR: &str = "Your reply has a tool call written as text (<tool_call>), so nothing ran. Send the call again as a tool call.";
 
@@ -1771,6 +1839,13 @@ mod tests {
         assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
         assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
         assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");
+    }
+
+    #[test]
+    fn commands_that_differ_only_in_their_numbers_have_the_same_digit_free_form() {
+        assert_eq!(digit_free("echo step 7 >> log.txt"), digit_free("echo step 143 >> log.txt"));
+        assert_eq!(digit_free("sed -n 10,20p a.txt"), "sed -n N,Np a.txt");
+        assert_ne!(digit_free("echo a >> log.txt"), digit_free("echo b >> log.txt"));
     }
 
     #[test]
