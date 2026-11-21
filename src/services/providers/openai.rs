@@ -41,10 +41,16 @@ impl OpenAiProvider {
 
     /// How many of the last assistant replies keep their reasoning: from the batch floor of
     /// `reasoning_floor_tokens` (E47) when it is set, else `reasoning_history`, else all (None).
+    /// With `reasoning_floor_elide_chars` (E47b), the argument text a floor move would cut counts
+    /// toward the floor too, at 4 characters a token.
     /// @param messages - the conversation
     fn kept_reasoning(&self, messages: &[Message]) -> Option<usize> {
         let Some(tokens) = self.config.reasoning_floor_tokens else { return self.config.reasoning_history };
-        let replies: Vec<(u64, u64)> = messages.iter().filter(|m| m.role == Role::Assistant).map(reply_usage).collect();
+        let elide = self.config.reasoning_floor_elide_chars;
+        let replies: Vec<(u64, u64)> = messages.iter().filter(|m| m.role == Role::Assistant).map(|m| {
+            let (reasoning, prompt) = reply_usage(m);
+            (reasoning + elide.map_or(0, |limit| long_argument_chars(m, limit) as u64 / 4), prompt)
+        }).collect();
         let floor = reasoning_floor(&replies, tokens, self.config.reasoning_floor_share.unwrap_or(0.15), self.config.reasoning_floor_keep.unwrap_or(2));
         Some(replies.len() - floor)
     }
@@ -471,6 +477,23 @@ fn with_short_calls(message: &Message, limit: usize) -> Message {
     copy
 }
 
+/// The characters a floor move would cut from a reply's tool call arguments: every argument string
+/// longer than `limit` characters counts in full.
+/// @param message - an assistant reply
+/// @param limit - the longest string kept whole
+fn long_argument_chars(message: &Message, limit: usize) -> usize {
+    /// Adds the long strings of one value. @param value - the argument value @param limit - the longest string kept whole
+    fn of(value: &Value, limit: usize) -> usize {
+        match value {
+            Value::String(text) => Some(text.chars().count()).filter(|n| *n > limit).unwrap_or(0),
+            Value::Object(map) => map.values().map(|item| of(item, limit)).sum(),
+            Value::Array(items) => items.iter().map(|item| of(item, limit)).sum(),
+            _ => 0,
+        }
+    }
+    message.tool_calls.iter().map(|call| of(&call.arguments, limit)).sum()
+}
+
 /// Cuts every string in a tool call argument value that is longer than `limit` characters to its
 /// first line (at most 200 characters) and a note.
 /// @param value - the argument value
@@ -833,6 +856,8 @@ mod tests {
         let last: Value = serde_json::from_str(sent[3]["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
         assert_eq!(last["command"], body, "the reply after the floor keeps its whole argument");
         assert_eq!(convert_messages_floor(&messages, true, Some(1), None), convert_messages_keeping(&messages, true, Some(1)), "no limit sends every argument whole");
+        assert_eq!(long_argument_chars(&messages[1], 1500), body.chars().count(), "the long command counts toward the floor");
+        assert_eq!(long_argument_chars(&messages[1], 5000), 0);
     }
 
     #[test]
