@@ -232,7 +232,7 @@ impl Agent {
         let requirements = parts.config.requirement_check == "message";
         let short_turn = parts.config.requirement_check == "short";
         let local_reply = parts.config.finish == Finish::Reply && parts.config.environment.kind == "local";
-        let finish_check = if short_turn { FinishCheck::short_turn(local_reply, parts.config.requirement_check_max_requests, parts.config.requirement_check_code_only) } else { FinishCheck::new((parts.config.finish_check || requirements) && local_reply, requirements) };
+        let finish_check = if short_turn { FinishCheck::short_turn(local_reply, parts.config.requirement_check_max_requests, parts.config.requirement_check_code_only).with_wording(&parts.config.requirement_check_wording) } else { FinishCheck::new((parts.config.finish_check || requirements) && local_reply, requirements) };
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));

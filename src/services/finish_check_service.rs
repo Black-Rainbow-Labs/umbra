@@ -28,6 +28,10 @@ pub const REQUIREMENT_CHECK_TEXT: &str = "Before you finish, read the request ag
 /// The message of the `requirement_check = "short"` setting (task-2766, E42): under 40 tokens.
 pub const SHORT_TURN_CHECK_TEXT: &str = "Before you finish, try inputs that the request's rules decide but its examples and tests do not show. Run them against your code and fix any result the rules do not allow.";
 
+/// The second wording of the short turn message (task-2766, E46, Fable advice task-2829): one
+/// command for every probe, and a rule for an input the request's rules do not settle.
+pub const SHORT_TURN_NEAREST_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide but its examples do not show. Treat an input the rules do not settle like the nearest input they name, and fix any result the rules do not allow.";
+
 /// The fewest list items a request needs before the requirement check message is sent.
 const MIN_LISTED_REQUIREMENTS: usize = 5;
 
@@ -56,6 +60,8 @@ pub struct FinishCheck {
     code_only: bool,
     /// True once the current turn changed a source code file.
     code_changed: bool,
+    /// With the short turn form: send `SHORT_TURN_NEAREST_TEXT` in place of `SHORT_TURN_CHECK_TEXT` (E46).
+    nearest: bool,
 }
 
 /// The file extensions counted as source code by `requirement_check_code_only`.
@@ -84,6 +90,13 @@ impl FinishCheck {
         FinishCheck { enabled, requirements: true, max_requests: Some(max_requests), code_only, ..Default::default() }
     }
 
+    /// Returns the check with the wording of `requirement_check_wording` (E46).
+    /// @param wording - `probe` (the default) or `nearest`
+    pub fn with_wording(mut self, wording: &str) -> Self {
+        self.nearest = wording == "nearest";
+        self
+    }
+
     /// Notes that the current turn changed a source code file.
     pub fn note_code_change(&mut self) {
         self.code_changed = true;
@@ -107,6 +120,7 @@ impl FinishCheck {
     /// The message the model gets instead of ending its turn.
     pub fn message(&self) -> &'static str {
         match (self.max_requests, self.requirements) {
+            (Some(_), _) if self.nearest => SHORT_TURN_NEAREST_TEXT,
             (Some(_), _) => SHORT_TURN_CHECK_TEXT,
             (None, true) => REQUIREMENT_CHECK_TEXT,
             (None, false) => FINISH_CHECK_TEXT,
@@ -284,6 +298,7 @@ mod tests {
         check.count_request();
         assert!(check.should_ask(), "a change within three model calls is checked, with no list");
         assert_eq!(check.message(), SHORT_TURN_CHECK_TEXT);
+        assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("nearest").message(), SHORT_TURN_NEAREST_TEXT);
         assert!(!check.should_ask(), "once per turn");
         check.start_turn("Fix the bug in a.js");
         for _ in 0..4 {
