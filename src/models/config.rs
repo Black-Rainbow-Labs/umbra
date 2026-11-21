@@ -62,11 +62,11 @@ pub struct UmbraConfig {
     /// and compare the result with the request. Once per turn. Off by default: in task-2617 (E3) it
     /// did not raise the hard tier pass rate by more than the noise band and cost 30% more tokens.
     pub finish_check: bool,
-    /// How the model is asked to check each stated requirement before its final reply. `off`
-    /// (default); `prompt`, one line in the system prompt; `message`, one short message, once per
+    /// How the model is asked to check each stated requirement before its final reply. `off`;
+    /// `prompt`, one line in the system prompt; `message`, one short message, once per
     /// turn, when the model ends a turn in which it changed files and the request has a list of
     /// five or more items; `short`, one short message, once per turn, when the model ends a turn
-    /// that changed files within `requirement_check_max_requests` model calls (task-2766, E42).
+    /// that changed files within `requirement_check_max_requests` model calls (task-2766, E42), the default.
     pub requirement_check: String,
     /// With `requirement_check = "short"`: the most model calls a turn may have used for the
     /// message to be sent. 10 by default.
@@ -75,8 +75,8 @@ pub struct UmbraConfig {
     /// for inputs the examples do not show; `nearest` asks for one command that runs them and says
     /// to treat an input the rules do not settle like the nearest one they name (task-2766, E46).
     pub requirement_check_wording: String,
-    /// With `requirement_check = "short"`: how the replies after the message think. `on` (default);
-    /// `first_off`, the reply right after it with thinking off (task-2766, E42b); `off`, every reply
+    /// With `requirement_check = "short"`: how the replies after the message think. `on`;
+    /// `first_off` (default), the reply right after it with thinking off (task-2766, E42b); `off`, every reply
     /// until the turn ends with thinking off (E42c).
     pub requirement_check_thinking: String,
     /// With `requirement_check = "short"`: send the message only when the turn changed a source
@@ -157,10 +157,10 @@ impl Default for UmbraConfig {
             wall_time_limit_seconds: 0,
             max_consecutive_format_errors: 3,
             finish_check: false,
-            requirement_check: "off".into(),
+            requirement_check: "short".into(),
             requirement_check_max_requests: 10,
             requirement_check_wording: "probe".into(),
-            requirement_check_thinking: "on".into(),
+            requirement_check_thinking: "first_off".into(),
             requirement_check_code_only: true,
             edit_tool: true,
             edit_tool_append_hint: false,
