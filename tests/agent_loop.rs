@@ -373,6 +373,34 @@ fn with_persistent_shell_cd_and_export_carry_over_and_the_exit_code_is_kept() {
     assert_eq!(second["returncode"], 1, "the command's own exit code is kept");
 }
 
+#[test]
+fn with_command_file_a_long_heredoc_and_doubled_backslashes_arrive_whole() {
+    let scratch = Scratch::new("command-file");
+    std::fs::create_dir_all(scratch.path("work/sub")).unwrap();
+    std::fs::create_dir_all(scratch.path("tmp")).unwrap();
+    scratch.write("shell.toml", "[environment]\npersistent_shell = true\ncommand_file = true\n");
+    let mut body: String = (0..400).map(|i| format!("line {i:04} of the long file, written by one heredoc command\n")).collect();
+    body.push_str("pattern a\\\\|b and x\\\\ny stay doubled\n");
+    assert!(body.len() > 20_000);
+    let call = |c: String, t: Option<u64>| json!({ "content": "", "tool_calls": [{ "name": "bash", "arguments": match t { Some(t) => json!({ "command": c, "timeout": t }), None => json!({ "command": c }) } }] });
+    let first = format!("cd sub && export UMBRA_X=kept\ncat > big.txt <<'EOF'\n{body}EOF");
+    let model = script(&scratch, json!([call(first, None), call("pwd; echo $UMBRA_X; false".into(), None), call("sleep 20".into(), Some(2)), "Done."]));
+    let traj = scratch.path("run.traj.json");
+    let tmp = slash(&scratch.path("tmp"));
+    let args = ["-m", model.as_str(), "-y", "--no-mcp", "--exit-immediately", "-c", &slash(&scratch.path("shell.toml")), "--cwd", &slash(&scratch.path("work")), "-o", &slash(&traj), "task"];
+    let output = run_umbra_with(&scratch.path("home"), &args, &[("TMP", tmp.as_str()), ("TEMP", tmp.as_str()), ("TMPDIR", tmp.as_str())], "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(std::fs::read_to_string(scratch.path("work/sub/big.txt")).unwrap(), body, "the file has exactly the bytes sent");
+    let messages = read_trajectory(&traj)["messages"].as_array().unwrap().clone();
+    let tools: Vec<&serde_json::Value> = messages.iter().filter(|m| m["role"] == "tool").collect();
+    let printed = tools[1]["extra"]["raw_output"].as_str().unwrap();
+    assert!(printed.trim_end().ends_with("kept") && printed.contains("/sub"), "the shell state carries over: {printed}");
+    assert_eq!(tools[1]["extra"]["returncode"], 1, "the command's own exit code is kept");
+    assert!(tools[2]["extra"]["exception_info"].as_str().unwrap_or("").contains("timed out after 2 seconds"), "the timeout still stops the command: {}", tools[2]);
+    let left: Vec<String> = std::fs::read_dir(scratch.path("tmp")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("umbra-command-")).collect();
+    assert!(left.is_empty(), "no script file is left in the temp folder: {left:?}");
+}
+
 /// Runs four commands that leave the working directory and one that stays, with the given
 /// workspace guard setting, and returns the tool messages of the trajectory.
 /// @param name - the test's name

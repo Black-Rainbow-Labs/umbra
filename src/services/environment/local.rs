@@ -122,10 +122,18 @@ impl Environment for LocalEnvironment {
             Some(state) => with_saved_state(command, state),
             None => command.to_string(),
         };
-        args.push(wrap_command(&self.shell, &command_text));
+        let text = wrap_command(&self.shell, &command_text);
+        let script = if self.config.command_file && is_posix_shell(&self.shell) { write_command_file(&text) } else { None };
+        match &script {
+            Some(path) => args = script_args(&self.shell, path),
+            None => args.push(text),
+        }
         let seconds = timeout.map_or(self.config.timeout, |asked| asked.clamp(1, self.config.max_timeout.max(self.config.timeout)));
         self.snapshot_before();
         let mut observation = self.execute_args_for(&args, command, seconds);
+        if let Some(path) = script {
+            let _ = std::fs::remove_file(path);
+        }
         (observation.changed, observation.new_text) = self.changes_after(command);
         observation
     }
@@ -200,6 +208,36 @@ fn is_posix_shell(shell: &[String]) -> bool {
 fn new_state_file() -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     std::env::temp_dir().join(format!("umbra-shell-{}-{nanos}.sh", std::process::id()))
+}
+
+/// Writes a command's text to a new script file in the system temp folder, as UTF-8 with the
+/// text's own line ends, and returns its path, or None when the file cannot be written. Git bash on
+/// Windows cuts a `-c` argument at about 8,170 characters and turns two backslashes in a row into
+/// one, so with `command_file` the shell reads the command from this file instead (E53).
+/// @param text - the full command text the shell runs
+fn write_command_file(text: &str) -> Option<PathBuf> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("umbra-command-{}-{nanos}.sh", std::process::id()));
+    std::fs::write(&path, text.as_bytes()).ok().map(|_| path)
+}
+
+/// The shell's arguments for running a script file: its flags without the `-c` that would take
+/// the command text (`-lc` keeps `-l`), then the file's path with forward slashes.
+/// @param shell - the shell program and flags
+/// @param script - the script file
+fn script_args(shell: &[String], script: &Path) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    for flag in &shell[1..] {
+        if flag == "-c" {
+            continue;
+        }
+        match flag.strip_suffix('c') {
+            Some(rest) if flag.starts_with('-') && !flag.starts_with("--") && rest.len() > 1 => args.push(rest.to_string()),
+            _ => args.push(flag.clone()),
+        }
+    }
+    args.push(script.to_string_lossy().replace('\\', "/"));
+    args
 }
 
 /// Wraps a command so it starts in the working directory and with the exported variables the

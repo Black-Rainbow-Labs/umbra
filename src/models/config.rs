@@ -260,6 +260,11 @@ pub struct EnvironmentConfig {
     /// whole lines to with `>>` and names, in the file's own line ending (task-2766, E44). On by
     /// default: long-300-resume fell from 5.30M to 4.02M prompt tokens a cell with no pass lost.
     pub change_summary_skip_appends: bool,
+    /// Local posix shells only: each command is written to a script file in the temp folder and the
+    /// shell runs the file, instead of taking the text after `-c` (task-2766, E53). Git bash on
+    /// Windows cuts a `-c` argument at about 8,170 characters and turns two backslashes in a row
+    /// into one, so a file written with a long heredoc arrived cut off.
+    pub command_file: bool,
     pub image: String,
     pub docker_executable: String,
     pub run_args: Vec<String>,
@@ -288,6 +293,7 @@ impl Default for EnvironmentConfig {
             change_summary: true,
             unseen_text_check: true,
             change_summary_skip_appends: true,
+            command_file: false,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
