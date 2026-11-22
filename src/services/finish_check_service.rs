@@ -78,6 +78,11 @@ pub struct FinishCheck {
     mirror: bool,
     /// With the short turn form: send `SHORT_TURN_COUNT_TEXT` (E52).
     count: bool,
+    /// With the short turn form: send `SHORT_TURN_COUNT_TEXT` when the turn created a source file and
+    /// `SHORT_TURN_NEAREST_TEXT` otherwise (E52b).
+    count_new: bool,
+    /// True once the current turn created a source code file that did not exist before.
+    code_created: bool,
 }
 
 /// The file extensions counted as source code by `requirement_check_code_only`.
@@ -113,7 +118,13 @@ impl FinishCheck {
         self.unrun = wording == "unrun";
         self.mirror = wording == "mirror";
         self.count = wording == "count";
+        self.count_new = wording == "count_new";
         self
+    }
+
+    /// Notes that the current turn created a new source code file (E52b).
+    pub fn note_code_created(&mut self) {
+        self.code_created = true;
     }
 
     /// Notes that the current turn changed a source code file.
@@ -133,12 +144,15 @@ impl FinishCheck {
         self.changed = false;
         self.requests = 0;
         self.code_changed = false;
+        self.code_created = false;
         self.listed = listed_items(task) >= MIN_LISTED_REQUIREMENTS;
     }
 
     /// The message the model gets instead of ending its turn.
     pub fn message(&self) -> &'static str {
         match (self.max_requests, self.requirements) {
+            (Some(_), _) if self.count_new && self.code_created => SHORT_TURN_COUNT_TEXT,
+            (Some(_), _) if self.count_new => SHORT_TURN_NEAREST_TEXT,
             (Some(_), _) if self.count => SHORT_TURN_COUNT_TEXT,
             (Some(_), _) if self.mirror => SHORT_TURN_MIRROR_TEXT,
             (Some(_), _) if self.unrun => SHORT_TURN_UNRUN_TEXT,
@@ -324,6 +338,12 @@ mod tests {
         assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("unrun").message(), SHORT_TURN_UNRUN_TEXT);
         assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("mirror").message(), SHORT_TURN_MIRROR_TEXT);
         assert_eq!(FinishCheck::short_turn(true, 10, false).with_wording("count").message(), SHORT_TURN_COUNT_TEXT);
+        let mut scoped = FinishCheck::short_turn(true, 10, false).with_wording("count_new");
+        assert_eq!(scoped.message(), SHORT_TURN_NEAREST_TEXT, "no new source file: the nearest text");
+        scoped.note_code_created();
+        assert_eq!(scoped.message(), SHORT_TURN_COUNT_TEXT, "a new source file: the count text");
+        scoped.start_turn("next");
+        assert_eq!(scoped.message(), SHORT_TURN_NEAREST_TEXT, "a new turn forgets it");
         assert!(!check.should_ask(), "once per turn");
         check.start_turn("Fix the bug in a.js");
         for _ in 0..4 {

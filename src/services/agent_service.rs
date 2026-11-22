@@ -1417,6 +1417,9 @@ impl Agent {
             if changes_code(action, &observation) {
                 self.finish_check.note_code_change();
             }
+            if creates_code(&observation) {
+                self.finish_check.note_code_created();
+            }
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
         Ok(())
@@ -1762,6 +1765,13 @@ fn changes_code(action: &Action, observation: &Observation) -> bool {
         _ => false,
     };
     edited || observation.changed.iter().any(|entry| entry.get(2..).map(|rest| rest.split(": ").next().unwrap_or(rest)).is_some_and(is_code_path))
+}
+
+/// True when a command's changed file list has a new source code file (`A path`), for
+/// `requirement_check_wording = "count_new"` (E52b).
+/// @param observation - the command's result
+fn creates_code(observation: &Observation) -> bool {
+    observation.changed.iter().any(|entry| entry.strip_prefix("A ").is_some_and(|rest| is_code_path(rest.split(": ").next().unwrap_or(rest).trim())))
 }
 
 /// Which replies after the short turn check message are sent with thinking off.
