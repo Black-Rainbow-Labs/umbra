@@ -263,7 +263,8 @@ pub struct EnvironmentConfig {
     /// Local posix shells only: each command is written to a script file in the temp folder and the
     /// shell runs the file, instead of taking the text after `-c` (task-2766, E53). Git bash on
     /// Windows cuts a `-c` argument at about 8,170 characters and turns two backslashes in a row
-    /// into one, so a file written with a long heredoc arrived cut off.
+    /// into one, so a file written with a long heredoc arrived cut off. On by default: on the long
+    /// hard tasks no heredoc was cut, and reasoning fell from 12,745 to 11,421 a cell.
     pub command_file: bool,
     pub image: String,
     pub docker_executable: String,
@@ -293,7 +294,7 @@ impl Default for EnvironmentConfig {
             change_summary: true,
             unseen_text_check: true,
             change_summary_skip_appends: true,
-            command_file: false,
+            command_file: true,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
