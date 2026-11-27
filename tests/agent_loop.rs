@@ -401,6 +401,35 @@ fn with_command_file_a_long_heredoc_and_doubled_backslashes_arrive_whole() {
     assert!(left.is_empty(), "no script file is left in the temp folder: {left:?}");
 }
 
+/// Runs one command that prints the byte E9 (e acute in code page 1252) with the given
+/// `environment.output_code_page` value and returns what the model was shown.
+/// @param name - the test's name
+/// @param code_page - the setting's value
+fn printed_ansi_letter(name: &str, code_page: bool) -> String {
+    let scratch = Scratch::new(name);
+    std::fs::create_dir_all(scratch.path("work")).unwrap();
+    scratch.write("page.toml", &format!("[environment]\noutput_code_page = {code_page}\n"));
+    let call = json!({ "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf '# R\\351glages\\n'; echo 'Réglages'" } }] });
+    let model = script(&scratch, json!([call, "Done."]));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "-c", &slash(&scratch.path("page.toml")), "--cwd", &slash(&scratch.path("work")), "-o", &slash(&traj), "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let messages = read_trajectory(&traj)["messages"].as_array().unwrap().clone();
+    messages.iter().find(|m| m["role"] == "tool").unwrap()["extra"]["raw_output"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn with_output_code_page_a_letter_printed_in_the_ansi_code_page_reaches_the_model() {
+    let off = printed_ansi_letter("code-page-off", false);
+    assert!(off.contains("# R\u{FFFD}glages") && off.contains("Réglages"), "without the setting the byte is a replacement character: {off}");
+    let on = printed_ansi_letter("code-page-on", true);
+    if cfg!(windows) {
+        assert!(on.contains("# Réglages\n") && on.contains("Réglages"), "the ANSI line and the UTF-8 line both read right: {on}");
+    } else {
+        assert_eq!(on, off, "other systems keep the UTF-8 decode");
+    }
+}
+
 /// Runs four commands that leave the working directory and one that stays, with the given
 /// workspace guard setting, and returns the tool messages of the trajectory.
 /// @param name - the test's name
