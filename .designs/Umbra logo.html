@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Umbra logo</title>
+<style>
+  /* Every terminal cell is a fixed box. A logo cell is a half block: its top half and bottom half each
+     get one color, which is what `▀` with a 24 bit foreground and background draws in a real terminal. */
+  :root {
+    --cell-w: 9px;
+    --cell-h: 18px;
+    --page: #121019;
+    --label: #8a849c;
+    --font-mono: "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+
+  body {
+    background: var(--page);
+    color: #d8d4e4;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 32px;
+  }
+
+  h1 { font-size: 20px; margin: 0 0 6px; font-weight: 600; }
+  .intro { color: var(--label); margin: 0 0 28px; font-size: 14px; max-width: 780px; line-height: 1.5; }
+
+  .variant { margin-bottom: 40px; }
+  .variant h2 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+  .variant p { color: var(--label); margin: 0 0 12px; font-size: 13px; }
+
+  .terminal {
+    display: inline-block;
+    border-radius: 8px;
+    padding: 14px 16px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  /* The terminal and its replay button sit side by side. */
+  .stage { display: flex; align-items: flex-start; gap: 16px; }
+
+  .replay {
+    flex: none;
+    font: inherit;
+    font-size: 13px;
+    color: #e8e4f0;
+    background: #2a2638;
+    border: 1px solid #4a4558;
+    border-radius: 6px;
+    padding: 7px 14px;
+    cursor: pointer;
+  }
+
+  .replay:hover { background: #363148; }
+
+  .row { display: flex; height: var(--cell-h); }
+
+  .cell {
+    width: var(--cell-w);
+    height: var(--cell-h);
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: var(--cell-h);
+    text-align: center;
+    white-space: pre;
+    overflow: hidden;
+  }
+</style>
+</head>
+<body>
+
+<h1>Umbra logo</h1>
+<p class="intro">A 1970s style logo: heavy rounded lowercase letters with a black outline and a cream fill, and stacked
+green, yellow, orange, red and blue stripes trailing down and to the left. It is drawn as terminal cells, one character per
+cell, so it maps directly to the banner in <code>src/utils/banner.rs</code>. Logo cells are <code>▀</code> half blocks with a
+24 bit foreground for the top pixel and a 24 bit background for the bottom pixel.</p>
+
+<p class="intro">When the page loads, the cream letters show first, then the green, yellow, orange, red and blue stripes
+appear one at a time. Replay runs it again.</p>
+
+<section class="variant">
+  <h2>2. Single width line under the r's arm, on a dark terminal</h2>
+  <p>The r is one pixel narrower, so the gap between its stem and the drop at the end of its arm is one pixel and the
+  dark line there is one pixel wide. The logo is 114 columns wide.</p>
+  <div class="stage">
+    <div class="terminal" data-theme="dark" data-variant="singleR"></div>
+    <button class="replay" type="button">Replay</button>
+  </div>
+</section>
+
+<section class="variant">
+  <h2>2. Single width line under the r's arm, on a light terminal</h2>
+  <p>The same as 2, on a cream background like the reference.</p>
+  <div class="stage">
+    <div class="terminal" data-theme="light" data-variant="singleR"></div>
+    <button class="replay" type="button">Replay</button>
+  </div>
+</section>
+
+<section class="variant">
+  <h2>1. On a dark terminal</h2>
+  <p>12 rows for the logo and one for the tagline, 115 columns wide.</p>
+  <div class="stage">
+    <div class="terminal" data-theme="dark" data-variant="current"></div>
+    <button class="replay" type="button">Replay</button>
+  </div>
+</section>
+
+<section class="variant">
+  <h2>1. On a light terminal</h2>
+  <p>The same logo on a cream background like the reference.</p>
+  <div class="stage">
+    <div class="terminal" data-theme="light" data-variant="current"></div>
+    <button class="replay" type="button">Replay</button>
+  </div>
+</section>
+
+<script>
+/* The letters, drawn for this logo. X is a filled pixel. Strokes are 3 pixels thick and the holes are 1
+   pixel wide. The x height is 9 pixels and the b rises 3 pixels above it. Every corner is square, so the
+   outline and the stripes have straight edges with no steps. The m has a notch between its humps, the r
+   has a drop at the end of its arm and the a has a notch on its left side. */
+const LETTERS = {
+  u: ["XXX.XXX", "XXX.XXX", "XXX.XXX", "XXX.XXX", "XXX.XXX", "XXX.XXX", "XXXXXXX", "XXXXXXX", "XXXXXXX"],
+  m: ["XXXXX.XXXXX", "XXXXXXXXXXX", "XXXXXXXXXXX", "XXX.XXX.XXX", "XXX.XXX.XXX", "XXX.XXX.XXX", "XXX.XXX.XXX", "XXX.XXX.XXX", "XXX.XXX.XXX"],
+  b: ["XXX....", "XXX....", "XXX....", "XXXXXXX", "XXXXXXX", "XXXXXXX", "XXX.XXX", "XXX.XXX", "XXX.XXX", "XXXXXXX", "XXXXXXX", "XXXXXXX"],
+  r: ["XXXXXXX", "XXXXXXX", "XXXXXXX", "XXX..XX", "XXX....", "XXX....", "XXX....", "XXX....", "XXX...."],
+  a: ["XXXXXXX", "XXXXXXX", "....XXX", "XXXXXXX", "XXXXXXX", "XXX.XXX", "XXX.XXX", "XXXXXXX", "XXXXXXX"],
+};
+
+/* Letters that a variant draws differently from LETTERS. singleR has a narrower r, so the gap under its
+   arm, and the dark line drawn in it, is one pixel wide instead of two. */
+const VARIANTS = {
+  current: {},
+  singleR: { r: ["XXXXXX", "XXXXXX", "XXXXXX", "XXX.XX", "XXX...", "XXX...", "XXX...", "XXX...", "XXX..."] },
+};
+
+/* How long each step of the reveal lasts, in milliseconds. The first step shows the letters alone. */
+const STEP_MS = 280;
+
+/* The stripe colors, front to back, as in the reference. */
+const STRIPES = ["#2ba640", "#f7c21a", "#ff7f11", "#e8261c", "#1d9be0"];
+const FILL = "#f0e3cd";
+const INK = "#050505";
+
+/* The terminal colors for each theme: background, dim text, normal text, box lines. */
+const THEMES = {
+  dark: { bg: "#1d1a27", dim: "#7c768c", text: "#d8d4e4", strong: "#f0ecf8", box: "#4a4558" },
+  light: { bg: "#ecdcc4", dim: "#8a7a66", text: "#3a3128", strong: "#1a140e", box: "#c4b294" },
+};
+
+/* How far each stripe sits from the one in front of it, in pixels. */
+const STRIPE_STEP = { dx: -2, dy: 2 };
+const RAINBOW_STOPS = ["#e8261c", "#ff7f11", "#f7c21a", "#2ba640", "#1d9be0", "#7d6bff"];
+
+/**
+ * Parses a #rrggbb color into an [r, g, b] array.
+ * @param hex - the color
+ */
+function toRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Turns an [r, g, b] array back into a #rrggbb color.
+ * @param rgb - the channels
+ */
+function toHex(rgb) {
+  return "#" + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Mixes two colors. An amount of 0 gives the first color and 1 gives the second.
+ * @param a - the first color
+ * @param b - the second color
+ * @param amount - how much of the second color
+ */
+function mix(a, b, amount) {
+  const ca = toRgb(a), cb = toRgb(b);
+  return toHex(ca.map((v, i) => v + (cb[i] - v) * amount));
+}
+
+/**
+ * Reads a color from a list of evenly spaced stops at position t between 0 and 1.
+ * @param stops - the colors
+ * @param t - the position
+ */
+function gradient(stops, t) {
+  const scaled = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+  const i = Math.min(Math.floor(scaled), stops.length - 2);
+  return mix(stops[i], stops[i + 1], scaled - i);
+}
+
+/**
+ * Lays the letters of a word side by side, bottom aligned, into one grid of 0 and 1.
+ * @param word - the letters, each a key of LETTERS
+ * @param gap - the empty pixel columns between letters
+ * @param overrides - letters to draw in place of the ones in LETTERS
+ */
+function wordShape(word, gap, overrides) {
+  const font = { ...LETTERS, ...overrides };
+  const height = Math.max(...[...word].map((ch) => font[ch].length));
+  const rows = Array.from({ length: height }, () => []);
+  [...word].forEach((ch, index) => {
+    const glyph = font[ch], top = height - glyph.length, width = glyph[0].length;
+    for (let y = 0; y < height; y++) {
+      if (index > 0) rows[y].push(...Array(gap).fill(0));
+      const line = y >= top ? glyph[y - top] : ".".repeat(width);
+      rows[y].push(...[...line].map((c) => (c === "X" ? 1 : 0)));
+    }
+  });
+  return rows;
+}
+
+/**
+ * Grows a shape by one pixel in all eight directions.
+ * @param shape - a grid of 0 and 1
+ */
+function grow(shape) {
+  const h = shape.length, w = shape[0].length;
+  const at = (x, y) => (y >= 0 && y < h && x >= 0 && x < w ? shape[y][x] : 0);
+  return shape.map((row, y) => row.map((_, x) => {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy)) return 1;
+    return 0;
+  }));
+}
+
+/**
+ * Puts a shape in a larger empty grid at an offset.
+ * @param shape - a grid of 0 and 1
+ * @param w - the width of the larger grid
+ * @param h - the height of the larger grid
+ * @param ox - the column the shape starts at
+ * @param oy - the row the shape starts at
+ */
+function place(shape, w, h, ox, oy) {
+  const out = Array.from({ length: h }, () => Array(w).fill(0));
+  shape.forEach((row, y) => row.forEach((v, x) => { out[y + oy][x + ox] = v; }));
+  return out;
+}
+
+/**
+ * Paints a color over a canvas of colors wherever a coverage grid is above 0, shifted by an offset.
+ * @param canvas - the grid of colors, changed in place
+ * @param cover - the grid of coverage, the same size as the canvas
+ * @param color - the color to paint
+ * @param dx - the columns to shift right
+ * @param dy - the rows to shift down
+ */
+function paint(canvas, cover, color, dx, dy) {
+  canvas.forEach((row, y) => row.forEach((under, x) => {
+    const sy = y - dy, sx = x - dx;
+    const amount = sy >= 0 && sy < cover.length && sx >= 0 && sx < cover[0].length ? cover[sy][sx] : 0;
+    if (amount > 0) row[x] = mix(under, color, amount);
+  }));
+}
+
+/**
+ * Draws the logo as a grid of pixel colors with the first `shown` stripes: the stripes from the back
+ * forward, then the cream letters. Each stripe is a copy of the letters with its own black outline, two
+ * pixels behind the one in front, so one pixel of color and one of black show.
+ * @param bg - the terminal background color
+ * @param shown - how many stripes to draw, from 0 to all of them
+ * @param overrides - letters to draw in place of the ones in LETTERS
+ */
+function logoPixels(bg, shown, overrides) {
+  const { dx, dy } = STRIPE_STEP;
+  const word = wordShape("umbra", 1, overrides);
+  const pad = 2, n = STRIPES.length;
+  const w = word[0].length + pad * 2 + Math.abs(dx) * n, h = word.length + pad * 2 + dy * n;
+  const letters = place(word, w, h, pad + Math.abs(dx) * n, pad);
+  const outline = grow(letters);
+  const canvas = Array.from({ length: h }, () => Array(w).fill(bg));
+  for (let i = shown; i >= 1; i--) {
+    paint(canvas, outline, INK, dx * i, dy * i);
+    paint(canvas, letters, STRIPES[i - 1], dx * i, dy * i);
+  }
+  paint(canvas, outline, INK, 0, 0);
+  paint(canvas, letters, FILL, 0, 0);
+  return canvas;
+}
+
+/**
+ * Draws every step of the reveal, from the letters alone to all the stripes. Every frame is cropped to
+ * the edges of the finished logo, so the logo does not move or change size while it plays.
+ * @param bg - the terminal background color
+ * @param overrides - letters to draw in place of the ones in LETTERS
+ */
+function logoFrames(bg, overrides) {
+  const frames = Array.from({ length: STRIPES.length + 1 }, (_, shown) => logoPixels(bg, shown, overrides));
+  const bounds = usedBounds(frames[frames.length - 1], bg);
+  return frames.map((canvas) => canvas.slice(bounds.top, bounds.bottom + 1).map((r) => r.slice(bounds.left, bounds.right + 1)));
+}
+
+/**
+ * Finds the rows and columns at the edges of a grid that have anything other than background. The
+ * height is made even so the grid folds into whole terminal rows.
+ * @param canvas - the grid of colors
+ * @param bg - the background color
+ */
+function usedBounds(canvas, bg) {
+  const used = (cells) => cells.some((c) => c !== bg);
+  const top = canvas.findIndex(used);
+  let bottom = canvas.length - 1 - [...canvas].reverse().findIndex(used);
+  const cols = canvas[0].map((_, x) => canvas.map((r) => r[x]));
+  const left = cols.findIndex(used), right = cols.length - 1 - [...cols].reverse().findIndex(used);
+  if ((bottom - top + 1) % 2 === 1) bottom += 1;
+  return { top, bottom: Math.min(bottom, canvas.length - 1), left, right };
+}
+
+/**
+ * Folds a pixel grid into terminal cells, two pixels per cell, each a `▀` with a top and bottom color.
+ * @param pixels - the grid of colors
+ * @param bg - the terminal background color
+ */
+function pixelsToCells(pixels, bg) {
+  const rows = [];
+  for (let y = 0; y < pixels.length; y += 2) {
+    const bottom = pixels[y + 1] || pixels[y].map(() => bg);
+    rows.push(pixels[y].map((top, x) => ({ half: true, top, bottom: bottom[x] || bg })));
+  }
+  return rows;
+}
+
+/**
+ * Builds cells for a run of text in one color.
+ * @param text - the characters
+ * @param color - the foreground color
+ * @param bold - true for bold text
+ */
+function textCells(text, color, bold) {
+  return [...text].map((ch) => ({ ch, color, bold }));
+}
+
+/**
+ * Builds the tagline: "by" dim and "Black Rainbow Labs" in the stripe colors, one color per letter.
+ * @param theme - an entry of THEMES
+ */
+function taglineCells(theme) {
+  const name = "Black Rainbow Labs";
+  const letters = [...name].map((ch, i) => ({ ch, color: gradient(RAINBOW_STOPS, i / (name.length - 1)), bold: true }));
+  return [...textCells("by ", theme.dim), ...letters];
+}
+
+/**
+ * Pads a row of cells with blank cells to a width, centering it when asked.
+ * @param cells - the row
+ * @param width - the columns wanted
+ * @param center - true to center the row
+ */
+function padCells(cells, width, center) {
+  const extra = Math.max(0, width - cells.length);
+  const left = center ? Math.floor(extra / 2) : 0;
+  return [...textCells(" ".repeat(left)), ...cells, ...textCells(" ".repeat(extra - left))];
+}
+
+/**
+ * The four text rows the banner prints beside the logo, with sample values.
+ * @param theme - an entry of THEMES
+ */
+function infoRows(theme) {
+  return [
+    [...textCells("umbra", theme.strong, true), ...textCells(" v0.5.0", theme.dim)],
+    [...textCells("model   ", theme.dim), ...textCells("llama/qwen3.6-27b", theme.text)],
+    [...textCells("folder  ", theme.dim), ...textCells("~/Documents/dev/umbra", theme.text)],
+    [...textCells("mode    ", theme.dim), ...textCells("confirm", theme.text), ...textCells(" · 2 instruction files · 6 skills", theme.dim)],
+  ];
+}
+
+/**
+ * The banner body: the logo with the tagline under it on the left, the run details centered on the right.
+ * @param theme - an entry of THEMES
+ * @param pixels - one frame of the logo as a grid of colors
+ */
+function bannerBody(theme, pixels) {
+  const logo = pixelsToCells(pixels, theme.bg);
+  const width = logo[0].length;
+  const block = [...logo, padCells(taglineCells(theme), width, true)];
+  const info = infoRows(theme);
+  const infoWidth = Math.max(...info.map((r) => r.length));
+  const top = Math.floor((block.length - info.length) / 2);
+  return block.map((row, i) => [...row, ...textCells("    "), ...padCells(info[i - top] || [], infoWidth)]);
+}
+
+/**
+ * Wraps body rows in the banner's box with a margin of three columns on each side.
+ * @param body - rows of cells, all the same width
+ * @param theme - an entry of THEMES
+ */
+function boxRows(body, theme) {
+  const inner = body[0].length + 6;
+  const side = textCells("│", theme.box);
+  const blank = [...side, ...textCells(" ".repeat(inner)), ...side];
+  const rows = [textCells("╭" + "─".repeat(inner) + "╮", theme.box), blank];
+  body.forEach((row) => rows.push([...side, ...textCells("   "), ...row, ...textCells("   "), ...side]));
+  rows.push(blank, textCells("╰" + "─".repeat(inner) + "╯", theme.box));
+  return rows;
+}
+
+/**
+ * Draws rows of cells into a terminal element.
+ * @param el - the element
+ * @param rows - the rows of cells
+ */
+function drawRows(el, rows) {
+  el.innerHTML = "";
+  rows.forEach((cells) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    cells.forEach((cell) => row.appendChild(cellElement(cell)));
+    el.appendChild(row);
+  });
+}
+
+/**
+ * Makes the element for one cell: a two color half block, or a character.
+ * @param cell - the cell
+ */
+function cellElement(cell) {
+  const span = document.createElement("span");
+  span.className = "cell";
+  if (cell.half) {
+    span.style.background = `linear-gradient(${cell.top} 0 50%, ${cell.bottom} 50% 100%)`;
+  } else {
+    span.textContent = cell.ch;
+    if (cell.color) span.style.color = cell.color;
+    if (cell.bold) span.style.fontWeight = "700";
+  }
+  return span;
+}
+
+/**
+ * Plays the reveal in one terminal: the letters alone, then one more stripe each step. Starting it again
+ * stops a reveal that is still playing.
+ * @param el - the terminal element
+ * @param theme - an entry of THEMES
+ * @param frames - the banner rows for each step
+ */
+function playReveal(el, theme, frames) {
+  clearTimeout(el.revealTimer);
+  let step = 0;
+  const next = () => {
+    drawRows(el, frames[step]);
+    step += 1;
+    if (step < frames.length) el.revealTimer = setTimeout(next, STEP_MS);
+  };
+  next();
+}
+
+document.querySelectorAll(".stage").forEach((stage) => {
+  const el = stage.querySelector(".terminal");
+  const theme = THEMES[el.dataset.theme];
+  el.style.background = theme.bg;
+  const frames = logoFrames(theme.bg, VARIANTS[el.dataset.variant]).map((pixels) => boxRows(bannerBody(theme, pixels), theme));
+  stage.querySelector(".replay").addEventListener("click", () => playReveal(el, theme, frames));
+  playReveal(el, theme, frames);
+});
+</script>
+
+</body>
+</html>
