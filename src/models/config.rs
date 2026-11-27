@@ -72,12 +72,13 @@ pub struct UmbraConfig {
     /// message to be sent. 10 by default.
     pub requirement_check_max_requests: usize,
     /// With `requirement_check = "short"`: the wording of the message. `probe` asks
-    /// for inputs the examples do not show; `nearest` (the default) asks for one command that runs them and says
+    /// for inputs the examples do not show; `nearest` asks for one command that runs them and says
     /// to treat an input the rules do not settle like the nearest one they name (task-2766, E46);
     /// `unrun` asks the same for inputs the model has not run yet (E51); `mirror` also asks for each invalid input the request names, repeated in every other part of the input (E52); `count` also asks for at least five invalid inputs the request does not name (E52);
     /// `count_new` sends the `count` text when the turn created a source file and `nearest` otherwise (E52b);
     /// `changed_only` sends `nearest` when the turn created a source file and otherwise the `nearest` text with a fix
-    /// allowed only in a file the turn already changed (E54).
+    /// allowed only in a file the turn already changed (E54). `changed_only` is the default: config-default passed 24 of
+    /// 24 with it after a check that led to an edit of a forbidden file failed a full run.
     pub requirement_check_wording: String,
     /// With `requirement_check = "short"`: how the replies after the message think. `on`;
     /// `first_off` (default), the reply right after it with thinking off (task-2766, E42b); `off`, every reply
@@ -173,7 +174,7 @@ impl Default for UmbraConfig {
             finish_check: false,
             requirement_check: "short".into(),
             requirement_check_max_requests: 10,
-            requirement_check_wording: "nearest".into(),
+            requirement_check_wording: "changed_only".into(),
             requirement_check_thinking: "first_off".into(),
             requirement_check_code_only: true,
             edit_tool: true,
