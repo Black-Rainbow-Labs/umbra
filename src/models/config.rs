@@ -75,7 +75,9 @@ pub struct UmbraConfig {
     /// for inputs the examples do not show; `nearest` (the default) asks for one command that runs them and says
     /// to treat an input the rules do not settle like the nearest one they name (task-2766, E46);
     /// `unrun` asks the same for inputs the model has not run yet (E51); `mirror` also asks for each invalid input the request names, repeated in every other part of the input (E52); `count` also asks for at least five invalid inputs the request does not name (E52);
-    /// `count_new` sends the `count` text when the turn created a source file and `nearest` otherwise (E52b).
+    /// `count_new` sends the `count` text when the turn created a source file and `nearest` otherwise (E52b);
+    /// `changed_only` sends `nearest` when the turn created a source file and otherwise the `nearest` text with a fix
+    /// allowed only in a file the turn already changed (E54).
     pub requirement_check_wording: String,
     /// With `requirement_check = "short"`: how the replies after the message think. `on`;
     /// `first_off` (default), the reply right after it with thinking off (task-2766, E42b); `off`, every reply

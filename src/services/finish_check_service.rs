@@ -42,6 +42,11 @@ pub const SHORT_TURN_MIRROR_TEXT: &str = "Before you finish, write one command t
 /// A requirement check wording (task-2766, E52, Fable advice task-2855), `count`.
 pub const SHORT_TURN_COUNT_TEXT: &str = "Before you finish, write one command that runs the request's examples, inputs its rules decide that you have not run yet, and at least five invalid inputs the request does not name. Treat an input the rules do not settle like the nearest input they name, and fix any result the rules do not allow.";
 
+/// A requirement check wording (task-2766, E54, Fable advice task-2936), sent by `changed_only` in a
+/// turn that created no source file: the `nearest` text, with a fix allowed only in a file the turn
+/// already changed, because a check that led to an edit of another file broke a request that forbade it.
+pub const SHORT_TURN_CHANGED_ONLY_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide but its examples do not show. Treat an input the rules do not settle like the nearest input they name. Fix a result the rules do not allow only in a file you already changed, and report any other.";
+
 /// The fewest list items a request needs before the requirement check message is sent.
 const MIN_LISTED_REQUIREMENTS: usize = 5;
 
@@ -81,6 +86,9 @@ pub struct FinishCheck {
     /// With the short turn form: send `SHORT_TURN_COUNT_TEXT` when the turn created a source file and
     /// `SHORT_TURN_NEAREST_TEXT` otherwise (E52b).
     count_new: bool,
+    /// With the short turn form: send `SHORT_TURN_NEAREST_TEXT` when the turn created a source file and
+    /// `SHORT_TURN_CHANGED_ONLY_TEXT` otherwise (E54).
+    changed_only: bool,
     /// True once the current turn created a source code file that did not exist before.
     code_created: bool,
 }
@@ -119,6 +127,7 @@ impl FinishCheck {
         self.mirror = wording == "mirror";
         self.count = wording == "count";
         self.count_new = wording == "count_new";
+        self.changed_only = wording == "changed_only";
         self
     }
 
@@ -153,6 +162,8 @@ impl FinishCheck {
         match (self.max_requests, self.requirements) {
             (Some(_), _) if self.count_new && self.code_created => SHORT_TURN_COUNT_TEXT,
             (Some(_), _) if self.count_new => SHORT_TURN_NEAREST_TEXT,
+            (Some(_), _) if self.changed_only && self.code_created => SHORT_TURN_NEAREST_TEXT,
+            (Some(_), _) if self.changed_only => SHORT_TURN_CHANGED_ONLY_TEXT,
             (Some(_), _) if self.count => SHORT_TURN_COUNT_TEXT,
             (Some(_), _) if self.mirror => SHORT_TURN_MIRROR_TEXT,
             (Some(_), _) if self.unrun => SHORT_TURN_UNRUN_TEXT,
@@ -344,6 +355,12 @@ mod tests {
         assert_eq!(scoped.message(), SHORT_TURN_COUNT_TEXT, "a new source file: the count text");
         scoped.start_turn("next");
         assert_eq!(scoped.message(), SHORT_TURN_NEAREST_TEXT, "a new turn forgets it");
+        let mut changed_only = FinishCheck::short_turn(true, 10, false).with_wording("changed_only");
+        assert_eq!(changed_only.message(), SHORT_TURN_CHANGED_ONLY_TEXT, "no new source file: the changed only text");
+        changed_only.note_code_created();
+        assert_eq!(changed_only.message(), SHORT_TURN_NEAREST_TEXT, "a new source file: the nearest text, byte for byte");
+        changed_only.start_turn("next");
+        assert_eq!(changed_only.message(), SHORT_TURN_CHANGED_ONLY_TEXT, "a new turn forgets it");
         assert!(!check.should_ask(), "once per turn");
         check.start_turn("Fix the bug in a.js");
         for _ in 0..4 {
