@@ -47,6 +47,11 @@ pub const SHORT_TURN_COUNT_TEXT: &str = "Before you finish, write one command th
 /// already changed, because a check that led to an edit of another file broke a request that forbade it.
 pub const SHORT_TURN_CHANGED_ONLY_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide but its examples do not show. Treat an input the rules do not settle like the nearest input they name. Fix a result the rules do not allow only in a file you already changed, and report any other.";
 
+/// A requirement check wording (task-2766, E55, Fable advice task-2952), sent by `changed_names` in a
+/// turn that created no source file: the `changed_only` text and one sentence that asks the model to
+/// compare the names the request spells out, because new tests copied the shorter names already in a file.
+pub const SHORT_TURN_CHANGED_NAMES_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide but its examples do not show. Treat an input the rules do not settle like the nearest input they name. Fix a result the rules do not allow only in a file you already changed, and report any other. Then compare every name the request spells out with the name you wrote.";
+
 /// The fewest list items a request needs before the requirement check message is sent.
 const MIN_LISTED_REQUIREMENTS: usize = 5;
 
@@ -89,6 +94,9 @@ pub struct FinishCheck {
     /// With the short turn form: send `SHORT_TURN_NEAREST_TEXT` when the turn created a source file and
     /// `SHORT_TURN_CHANGED_ONLY_TEXT` otherwise (E54).
     changed_only: bool,
+    /// With the short turn form: send `SHORT_TURN_NEAREST_TEXT` when the turn created a source file and
+    /// `SHORT_TURN_CHANGED_NAMES_TEXT` otherwise (E55).
+    changed_names: bool,
     /// True once the current turn created a source code file that did not exist before.
     code_created: bool,
 }
@@ -128,6 +136,7 @@ impl FinishCheck {
         self.count = wording == "count";
         self.count_new = wording == "count_new";
         self.changed_only = wording == "changed_only";
+        self.changed_names = wording == "changed_names";
         self
     }
 
@@ -164,6 +173,8 @@ impl FinishCheck {
             (Some(_), _) if self.count_new => SHORT_TURN_NEAREST_TEXT,
             (Some(_), _) if self.changed_only && self.code_created => SHORT_TURN_NEAREST_TEXT,
             (Some(_), _) if self.changed_only => SHORT_TURN_CHANGED_ONLY_TEXT,
+            (Some(_), _) if self.changed_names && self.code_created => SHORT_TURN_NEAREST_TEXT,
+            (Some(_), _) if self.changed_names => SHORT_TURN_CHANGED_NAMES_TEXT,
             (Some(_), _) if self.count => SHORT_TURN_COUNT_TEXT,
             (Some(_), _) if self.mirror => SHORT_TURN_MIRROR_TEXT,
             (Some(_), _) if self.unrun => SHORT_TURN_UNRUN_TEXT,
@@ -361,6 +372,13 @@ mod tests {
         assert_eq!(changed_only.message(), SHORT_TURN_NEAREST_TEXT, "a new source file: the nearest text, byte for byte");
         changed_only.start_turn("next");
         assert_eq!(changed_only.message(), SHORT_TURN_CHANGED_ONLY_TEXT, "a new turn forgets it");
+        let mut changed_names = FinishCheck::short_turn(true, 10, false).with_wording("changed_names");
+        assert_eq!(changed_names.message(), SHORT_TURN_CHANGED_NAMES_TEXT, "no new source file: the changed names text");
+        assert!(SHORT_TURN_CHANGED_NAMES_TEXT.starts_with(SHORT_TURN_CHANGED_ONLY_TEXT), "the changed only text, then one sentence");
+        changed_names.note_code_created();
+        assert_eq!(changed_names.message(), SHORT_TURN_NEAREST_TEXT, "a new source file: the nearest text, byte for byte");
+        changed_names.start_turn("next");
+        assert_eq!(changed_names.message(), SHORT_TURN_CHANGED_NAMES_TEXT, "a new turn forgets it");
         assert!(!check.should_ask(), "once per turn");
         check.start_turn("Fix the bug in a.js");
         for _ in 0..4 {
