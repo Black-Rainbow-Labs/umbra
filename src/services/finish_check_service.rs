@@ -52,6 +52,9 @@ pub const SHORT_TURN_CHANGED_ONLY_TEXT: &str = "Before you finish, write one com
 /// compare the names the request spells out, because new tests copied the shorter names already in a file.
 pub const SHORT_TURN_CHANGED_NAMES_TEXT: &str = "Before you finish, write one command that runs the request's examples and inputs its rules decide but its examples do not show. Treat an input the rules do not settle like the nearest input they name. Fix a result the rules do not allow only in a file you already changed, and report any other. Then compare every name the request spells out with the name you wrote.";
 
+/// The most added test names the `changed_listed` message lists (E57).
+const MAX_LISTED_NAMES: usize = 20;
+
 /// The fewest list items a request needs before the requirement check message is sent.
 const MIN_LISTED_REQUIREMENTS: usize = 5;
 
@@ -97,6 +100,12 @@ pub struct FinishCheck {
     /// With the short turn form: send `SHORT_TURN_NEAREST_TEXT` when the turn created a source file and
     /// `SHORT_TURN_CHANGED_NAMES_TEXT` otherwise (E55).
     changed_names: bool,
+    /// With the short turn form: send `SHORT_TURN_NEAREST_TEXT` when the turn created a source file and
+    /// otherwise `SHORT_TURN_CHANGED_ONLY_TEXT`, followed by the test names the turn added when it added
+    /// any (E57).
+    changed_listed: bool,
+    /// The test names defined on lines the current turn added to code files, in order (E57).
+    test_names: Vec<String>,
     /// True once the current turn created a source code file that did not exist before.
     code_created: bool,
 }
@@ -137,6 +146,7 @@ impl FinishCheck {
         self.count_new = wording == "count_new";
         self.changed_only = wording == "changed_only";
         self.changed_names = wording == "changed_names";
+        self.changed_listed = wording == "changed_listed";
         self
     }
 
@@ -148,6 +158,16 @@ impl FinishCheck {
     /// Notes that the current turn changed a source code file.
     pub fn note_code_change(&mut self) {
         self.code_changed = true;
+    }
+
+    /// Notes the test names an action defined on lines it added to code files (E57).
+    /// @param names - the names, in file order
+    pub fn note_test_names(&mut self, names: &[String]) {
+        for name in names {
+            if !self.test_names.contains(name) {
+                self.test_names.push(name.clone());
+            }
+        }
     }
 
     /// Counts one model call of the current turn.
@@ -163,11 +183,24 @@ impl FinishCheck {
         self.requests = 0;
         self.code_changed = false;
         self.code_created = false;
+        self.test_names.clear();
         self.listed = listed_items(task) >= MIN_LISTED_REQUIREMENTS;
     }
 
-    /// The message the model gets instead of ending its turn.
-    pub fn message(&self) -> &'static str {
+    /// The message the model gets instead of ending its turn. With `changed_listed`, a turn that
+    /// created no source file and added test definitions gets the `changed_only` text followed by
+    /// the names, so the model compares names it can read (E57).
+    pub fn message(&self) -> String {
+        let listed = self.max_requests.is_some() && self.changed_listed && !self.code_created && !self.test_names.is_empty();
+        if !listed {
+            return self.fixed_message().to_string();
+        }
+        let names: Vec<&str> = self.test_names.iter().take(MAX_LISTED_NAMES).map(String::as_str).collect();
+        format!("{SHORT_TURN_CHANGED_ONLY_TEXT} You added these test names in this turn: {}. Compare each one with the name the request spells out for it.", names.join(", "))
+    }
+
+    /// The message for every wording whose text does not depend on the turn.
+    fn fixed_message(&self) -> &'static str {
         match (self.max_requests, self.requirements) {
             (Some(_), _) if self.count_new && self.code_created => SHORT_TURN_COUNT_TEXT,
             (Some(_), _) if self.count_new => SHORT_TURN_NEAREST_TEXT,
@@ -175,6 +208,8 @@ impl FinishCheck {
             (Some(_), _) if self.changed_only => SHORT_TURN_CHANGED_ONLY_TEXT,
             (Some(_), _) if self.changed_names && self.code_created => SHORT_TURN_NEAREST_TEXT,
             (Some(_), _) if self.changed_names => SHORT_TURN_CHANGED_NAMES_TEXT,
+            (Some(_), _) if self.changed_listed && self.code_created => SHORT_TURN_NEAREST_TEXT,
+            (Some(_), _) if self.changed_listed => SHORT_TURN_CHANGED_ONLY_TEXT,
             (Some(_), _) if self.count => SHORT_TURN_COUNT_TEXT,
             (Some(_), _) if self.mirror => SHORT_TURN_MIRROR_TEXT,
             (Some(_), _) if self.unrun => SHORT_TURN_UNRUN_TEXT,
@@ -379,6 +414,15 @@ mod tests {
         assert_eq!(changed_names.message(), SHORT_TURN_NEAREST_TEXT, "a new source file: the nearest text, byte for byte");
         changed_names.start_turn("next");
         assert_eq!(changed_names.message(), SHORT_TURN_CHANGED_NAMES_TEXT, "a new turn forgets it");
+        let mut listed = FinishCheck::short_turn(true, 10, false).with_wording("changed_listed");
+        assert_eq!(listed.message(), SHORT_TURN_CHANGED_ONLY_TEXT, "no test names added: the changed only text exactly");
+        listed.note_test_names(&["test_low_stock_includes".into(), "test_summarize_reports".into()]);
+        listed.note_test_names(&["test_low_stock_includes".into()]);
+        assert_eq!(listed.message(), format!("{SHORT_TURN_CHANGED_ONLY_TEXT} You added these test names in this turn: test_low_stock_includes, test_summarize_reports. Compare each one with the name the request spells out for it."));
+        listed.note_code_created();
+        assert_eq!(listed.message(), SHORT_TURN_NEAREST_TEXT, "a new source file: the nearest text, byte for byte");
+        listed.start_turn("next");
+        assert_eq!(listed.message(), SHORT_TURN_CHANGED_ONLY_TEXT, "a new turn forgets the names");
         assert!(!check.should_ask(), "once per turn");
         check.start_turn("Fix the bug in a.js");
         for _ in 0..4 {

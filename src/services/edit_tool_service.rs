@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::change_summary_service::test_definitions_added;
 use super::providers::ToolSpec;
 use super::tool_search_service::BUILTIN_SERVER;
 use crate::models::action::Observation;
@@ -74,8 +75,14 @@ pub fn run_edit(cwd: &Path, arguments: &Value) -> Observation {
         return Observation::failed("", "edit needs path, old_text and new_text, all strings");
     };
     let replace_all = arguments.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
-    match edit_file(&resolve_path(cwd, path), old_text, new_text, replace_all) {
-        Ok(report) => Observation { output: report, returncode: 0, ..Default::default() },
+    let file = resolve_path(cwd, path);
+    let before = std::fs::read(&file).unwrap_or_default();
+    match edit_file(&file, old_text, new_text, replace_all) {
+        Ok(report) => {
+            let after = std::fs::read(&file).unwrap_or_default();
+            let added_test_names = test_definitions_added(&path.replace('\\', "/"), &before, &after);
+            Observation { output: report, returncode: 0, added_test_names, ..Default::default() }
+        }
         Err(error) => Observation::failed("", error),
     }
 }
@@ -264,5 +271,23 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"let total = 1;\nlet total = 1;\nlet other = 2;\n", "a failed edit changes nothing");
         assert_eq!(run_edit(&dir, &json!({ "path": "f.txt", "old_text": "let total = 1;", "new_text": "t", "replace_all": true })).returncode, 0);
         assert_eq!(std::fs::read(&path).unwrap(), b"t\nt\nlet other = 2;\n");
+    }
+
+    #[test]
+    fn reports_the_test_names_an_edit_adds_to_a_code_file() {
+        let (dir, _) = file_with("names", b"");
+        std::fs::write(dir.join("run_tests.py"), b"def test_a():
+    pass
+").unwrap();
+        let out = run_edit(&dir, &json!({ "path": "run_tests.py", "old_text": "    pass
+", "new_text": "    pass
+
+def test_low_stock_includes():
+    pass
+" }));
+        assert_eq!(out.returncode, 0, "{}", out.exception_info);
+        assert_eq!(out.added_test_names, ["test_low_stock_includes"]);
+        let text = run_edit(&dir, &json!({ "path": "f.txt", "old_text": "x", "new_text": "def test_b():" }));
+        assert!(text.added_test_names.is_empty(), "f.txt is not a code file");
     }
 }

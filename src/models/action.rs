@@ -74,6 +74,10 @@ pub struct Observation {
     /// entry. Never shown to the model as they are.
     #[serde(skip)]
     pub new_text: Vec<(usize, String)>,
+    /// The test names defined on lines the action added to a code file (E57), for the requirement
+    /// check of `requirement_check_wording = "changed_listed"`. Never shown to the model as they are.
+    #[serde(skip)]
+    pub added_test_names: Vec<String>,
 }
 
 impl Observation {

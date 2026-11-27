@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::finish_check_service::is_code_path;
+
 /// Folders that are never walked.
 const SKIPPED: [&str; 5] = [".git", "node_modules", "target", ".venv", "__pycache__"];
 /// More files than this turns the list off.
@@ -171,6 +173,75 @@ fn added_runs(old: &[u8], new: &[u8]) -> Vec<String> {
         }
     }
     runs
+}
+
+/// The test names that added definition lines give in each modified code file (E57), in file order
+/// and without repeats.
+/// @param old - the snapshot before the command
+/// @param new - the snapshot after it
+/// @param entries - the entries `changes_since` returned for the two snapshots
+pub fn added_test_names(old: &Snapshot, new: &Snapshot, entries: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries {
+        let Some(rest) = entry.strip_prefix("M ") else { continue };
+        let path = rest.split(": ").next().unwrap_or(rest);
+        let before = old.files.get(path).and_then(|e| e.bytes.as_ref());
+        let after = new.files.get(path).and_then(|e| e.bytes.as_ref());
+        if let (Some(before), Some(after)) = (before, after) {
+            for name in test_definitions_added(path, before, after) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    names
+}
+
+/// The names defined on the lines a change added to a code file that name a test: a definition
+/// (`def`, `function`, `fn`, `func`, `class`) whose name starts with "test" in any case, or any
+/// definition in a test file (E57).
+/// @param path - the file's path, with forward slashes
+/// @param old - the bytes before
+/// @param new - the bytes after
+pub fn test_definitions_added(path: &str, old: &[u8], new: &[u8]) -> Vec<String> {
+    if !is_code_path(path) || is_binary(old) || is_binary(new) {
+        return Vec::new();
+    }
+    let test_file = is_test_path(path);
+    let new_lines = lines_of(new);
+    let difference = line_difference(&lines_of(old), &new_lines);
+    if difference.added == 0 {
+        return Vec::new();
+    }
+    let defined = difference.places.iter().filter_map(|place| new_lines.get(place - 1)).filter_map(|line| defined_name(&String::from_utf8_lossy(line)));
+    defined.filter(|name| test_file || name.to_ascii_lowercase().starts_with("test")).collect()
+}
+
+/// The name a line defines with `def`, `function`, `fn`, `func` or `class`, after any of
+/// `export`, `default`, `async` and `pub`, or None.
+/// @param line - the text of one line
+fn defined_name(line: &str) -> Option<String> {
+    let mut rest = line.trim_start();
+    while let Some(after) = ["export ", "default ", "async ", "pub "].iter().find_map(|word| rest.strip_prefix(word)) {
+        rest = after.trim_start();
+    }
+    let after = ["def ", "function ", "fn ", "func ", "class "].iter().find_map(|word| rest.strip_prefix(word))?.trim_start();
+    let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let starts_well = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
+    starts_well.then_some(name)
+}
+
+/// Returns true for a test file by its path: the file name starts with `test_`, or ends with
+/// `_test`, `.test` or `.spec` before its extension, or a folder is named `test`, `tests` or
+/// `__tests__`.
+/// @param path - the file's path, with forward slashes
+fn is_test_path(path: &str) -> bool {
+    let mut parts: Vec<&str> = path.split('/').collect();
+    let file = parts.pop().unwrap_or(path);
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let named = file.starts_with("test_") || stem.ends_with("_test") || stem.ends_with(".test") || stem.ends_with(".spec");
+    named || parts.iter().any(|folder| matches!(*folder, "test" | "tests" | "__tests__"))
 }
 
 /// Splits a line into its runs of consecutive non ASCII characters.
@@ -532,5 +603,41 @@ mod tests {
         }
         assert!(take_snapshot(&dir).is_none(), "more than 5,000 files");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_the_test_names_on_added_lines_only() {
+        let old = b"def low_stock_items(items):
+    pass
+def test_low_stock_below_threshold():
+    pass
+";
+        let new = b"def low_stock_items(items):
+    pass
+def test_low_stock_below_threshold():
+    pass
+def test_low_stock_includes_threshold():
+    pass
+def helper():
+    pass
+class TestParse:
+    pass
+";
+        assert_eq!(test_definitions_added("run_tests.py", old, new), ["test_low_stock_includes_threshold", "TestParse"]);
+        assert_eq!(test_definitions_added("tests/helpers.py", old, new), ["test_low_stock_includes_threshold", "helper", "TestParse"], "every definition in a test file");
+        assert!(test_definitions_added("notes.txt", old, new).is_empty(), "not a code file");
+        assert!(test_definitions_added("run_tests.py", new, new).is_empty(), "nothing added");
+        assert_eq!(test_definitions_added("src/a.test.mjs", b"", b"export async function check() {}
+"), ["check"]);
+    }
+
+    #[test]
+    fn knows_a_test_file_by_its_path() {
+        for path in ["test_x.py", "x_test.go", "src/x.test.js", "src/x.spec.ts", "tests/x.py", "src/__tests__/x.js", "test/a.mjs"] {
+            assert!(is_test_path(path), "{path}");
+        }
+        for path in ["run_tests.py", "src/contest.py", "testing/x.py", "src/x.js"] {
+            assert!(!is_test_path(path), "{path}");
+        }
     }
 }

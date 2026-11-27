@@ -1420,6 +1420,7 @@ impl Agent {
             if creates_code(&observation) {
                 self.finish_check.note_code_created();
             }
+            self.finish_check.note_test_names(&observation.added_test_names);
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
         Ok(())

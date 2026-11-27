@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use wait_timeout::ChildExt;
 
 use super::Environment;
-use crate::services::change_summary_service::{changes_since, drop_named_appends, new_text_runs, take_snapshot, Snapshot};
+use crate::services::change_summary_service::{added_test_names, changes_since, drop_named_appends, new_text_runs, take_snapshot, Snapshot};
 use crate::models::action::Observation;
 use crate::utils::output_text::decode_output;
 use crate::models::config::EnvironmentConfig;
@@ -88,19 +88,21 @@ impl LocalEnvironment {
     /// entries for the files the command changed, with the new non ASCII runs on their added lines
     /// when `unseen_text_check` is on (E38). With `change_summary_skip_appends`, the entry of a
     /// file the command only appended to with `>>` is left out (E44).
+    /// The test names defined on added lines of the changed code files come back as well (E57).
     /// @param command - the command text the model sent
-    fn changes_after(&mut self, command: &str) -> (Vec<String>, Vec<(usize, String)>) {
-        let ChangeState::Taken(old) = &self.changes else { return (Vec::new(), Vec::new()) };
+    fn changes_after(&mut self, command: &str) -> (Vec<String>, Vec<(usize, String)>, Vec<String>) {
+        let ChangeState::Taken(old) = &self.changes else { return (Vec::new(), Vec::new(), Vec::new()) };
         match changes_since(&self.cwd, old) {
             Some((new, entries)) => {
+                let names = added_test_names(old, &new, &entries);
                 let runs = if self.config.unseen_text_check { new_text_runs(old, &new, &entries) } else { Vec::new() };
                 let (entries, runs) = if self.config.change_summary_skip_appends { drop_named_appends(old, &new, entries, runs, command) } else { (entries, runs) };
                 self.changes = ChangeState::Taken(new);
-                (entries, runs)
+                (entries, runs, names)
             }
             None => {
                 self.changes = ChangeState::Off;
-                (Vec::new(), Vec::new())
+                (Vec::new(), Vec::new(), Vec::new())
             }
         }
     }
@@ -135,7 +137,7 @@ impl Environment for LocalEnvironment {
         if let Some(path) = script {
             let _ = std::fs::remove_file(path);
         }
-        (observation.changed, observation.new_text) = self.changes_after(command);
+        (observation.changed, observation.new_text, observation.added_test_names) = self.changes_after(command);
         observation
     }
 

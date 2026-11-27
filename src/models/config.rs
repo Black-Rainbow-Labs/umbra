@@ -80,6 +80,7 @@ pub struct UmbraConfig {
     /// allowed only in a file the turn already changed (E54). `changed_only` is the default: config-default passed 24 of
     /// 24 with it after a check that led to an edit of a forbidden file failed a full run. `changed_names` is `changed_only`
     /// with one more sentence in a turn that created no source file, asking to compare every name the request spells out (E55).
+    /// `changed_listed` is `changed_only` followed, when the turn added test definitions, by the list of those names (E57).
     pub requirement_check_wording: String,
     /// With `requirement_check = "short"`: how the replies after the message think. `on`;
     /// `first_off` (default), the reply right after it with thinking off (task-2766, E42b); `off`, every reply
