@@ -192,6 +192,7 @@ const ENVIRONMENT_AND_DISCOVERY: &[SettingSpec] = &[
     s!("environment.unseen_text_check", Environment, "Flag unseen non ASCII text", "Local: a changed file's entry names new non ASCII text that appears nowhere in the task, the file before or any output.", Toggle, Next),
     s!("environment.change_summary_skip_appends", Environment, "Skip plain appends", "Local: the changed list leaves out a file the command only appended lines to with >> and names.", Toggle, Next),
     s!("environment.command_file", Environment, "Run commands from a file", "Local bash: each command is written to a script file in the temp folder and the shell runs the file, so long commands and backslashes arrive whole.", Toggle, Next),
+    s!("environment.output_code_page", Environment, "Read output in the code page", "Local, Windows: a line of command output that is not UTF-8 is read in the system's ANSI code page, so letters a program printed in that code page reach the model instead of replacement characters.", Toggle, Next),
     s!("environment.allowed_paths", Environment, "Allowed paths", "Folders the workspace guard allows besides the working directory.", List, Next),
     s!("sources.*", Discovery, "Source", "Read the files of this other harness.", Toggle, Next),
     s!("instructions.enabled", Discovery, "Instructions", "Read CLAUDE.md, AGENTS.md and similar files.", Toggle, Next),

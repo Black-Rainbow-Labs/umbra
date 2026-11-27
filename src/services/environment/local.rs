@@ -13,6 +13,7 @@ use wait_timeout::ChildExt;
 use super::Environment;
 use crate::services::change_summary_service::{changes_since, drop_named_appends, new_text_runs, take_snapshot, Snapshot};
 use crate::models::action::Observation;
+use crate::utils::output_text::decode_output;
 use crate::models::config::EnvironmentConfig;
 use crate::utils::interrupt;
 use crate::utils::process::{own_process_group, ProcessJob};
@@ -68,7 +69,7 @@ impl LocalEnvironment {
         process.args(args).current_dir(&self.cwd).envs(&self.config.env).envs(crate::services::control_service::env_vars()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         own_process_group(&mut process);
         match process.spawn() {
-            Ok(child) => wait_for_output(child, Duration::from_secs(seconds.max(1)), label, self.config.max_timeout.max(self.config.timeout)),
+            Ok(child) => wait_for_output(child, Duration::from_secs(seconds.max(1)), label, self.config.max_timeout.max(self.config.timeout), self.config.output_code_page),
             Err(e) => Observation::failed("", format!("An error occurred while executing the command: could not start {}: {e}", self.shell[0])),
         }
     }
@@ -295,10 +296,11 @@ enum Ending {
 /// @param timeout - how long to wait
 /// @param command - the command text, for the timeout message
 /// @param max_timeout - the most seconds a command may ask for, named in the timeout message
-fn wait_for_output(mut child: Child, timeout: Duration, command: &str, max_timeout: u64) -> Observation {
+/// @param code_page - the `environment.output_code_page` setting, for decoding the output
+fn wait_for_output(mut child: Child, timeout: Duration, command: &str, max_timeout: u64, code_page: bool) -> Observation {
     let job = ProcessJob::track(&child);
-    let stdout = spawn_reader(child.stdout.take());
-    let stderr = spawn_reader(child.stderr.take());
+    let stdout = spawn_reader(child.stdout.take(), code_page);
+    let stderr = spawn_reader(child.stderr.take(), code_page);
     let ending = wait_for_exit(&mut child, timeout);
     if !matches!(ending, Ending::Exited(_)) {
         if let Some(job) = &job {
@@ -352,10 +354,11 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> Ending {
 /// a full pipe can never block the command, and a pipe held open by a leftover grandchild
 /// cannot block Umbra.
 /// @param pipe - the child's stdout or stderr
-fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<String> {
+/// @param code_page - decode lines that are not UTF-8 with the Windows ANSI code page (E56)
+fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>, code_page: bool) -> mpsc::Receiver<String> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
-        let text = pipe.map(|pipe| read_bounded(pipe, KEPT_OUTPUT_BYTES)).unwrap_or_default();
+        let text = pipe.map(|pipe| read_bounded(pipe, KEPT_OUTPUT_BYTES, code_page)).unwrap_or_default();
         let _ = sender.send(text);
     });
     receiver
@@ -370,7 +373,8 @@ const KEPT_OUTPUT_BYTES: usize = 1_000_000;
 /// trajectory, while the model is shown 5,000 characters from each end.
 /// @param pipe - the pipe
 /// @param keep - how many bytes to keep at each end
-fn read_bounded<R: Read>(mut pipe: R, keep: usize) -> String {
+/// @param code_page - decode lines that are not UTF-8 with the Windows ANSI code page (E56)
+fn read_bounded<R: Read>(mut pipe: R, keep: usize, code_page: bool) -> String {
     let mut head: Vec<u8> = Vec::new();
     let mut tail: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
     let mut dropped: u64 = 0;
@@ -391,13 +395,13 @@ fn read_bounded<R: Read>(mut pipe: R, keep: usize) -> String {
             dropped += over as u64;
         }
     }
-    let mut text = String::from_utf8_lossy(&head).into_owned();
+    let mut text = decode_output(&head, code_page);
     if dropped > 0 {
         text.push_str(&format!("
 [umbra: {dropped} bytes of output were not kept here]
 "));
     }
-    text.push_str(&String::from_utf8_lossy(tail.make_contiguous()));
+    text.push_str(&decode_output(tail.make_contiguous(), code_page));
     text
 }
 
@@ -421,13 +425,13 @@ mod tests {
     #[test]
     fn output_under_the_limit_is_kept_whole() {
         let text = "line one\nline two\n".repeat(100);
-        assert_eq!(read_bounded(text.as_bytes(), 10_000), text);
+        assert_eq!(read_bounded(text.as_bytes(), 10_000, false), text);
     }
 
     #[test]
     fn output_over_the_limit_keeps_both_ends_and_says_how_much_was_left_out() {
         let text: String = (0..30_000).map(|i| format!("{i:05}\n")).collect();
-        let kept = read_bounded(text.as_bytes(), 1_000);
+        let kept = read_bounded(text.as_bytes(), 1_000, false);
         assert!(kept.starts_with(&text[..1_000]), "the start is kept");
         assert!(kept.ends_with(&text[text.len() - 1_000..]), "the end is kept");
         let left_out = text.len() - 2_000;

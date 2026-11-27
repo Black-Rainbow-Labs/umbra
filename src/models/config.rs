@@ -270,6 +270,11 @@ pub struct EnvironmentConfig {
     /// into one, so a file written with a long heredoc arrived cut off. On by default: on the long
     /// hard tasks no heredoc was cut, and reasoning fell from 12,745 to 11,421 a cell.
     pub command_file: bool,
+    /// Local only: a line of command output that is not valid UTF-8 is decoded with the Windows ANSI code
+    /// page (1252 on an English system) instead of as UTF-8 with U+FFFD for each bad byte (task-2766, E56).
+    /// Python on Windows writes to a pipe in that code page, so every accented letter it printed reached the
+    /// model as U+FFFD. Lines that are valid UTF-8 are not changed. Other systems keep the UTF-8 decode.
+    pub output_code_page: bool,
     pub image: String,
     pub docker_executable: String,
     pub run_args: Vec<String>,
@@ -299,6 +304,7 @@ impl Default for EnvironmentConfig {
             unseen_text_check: true,
             change_summary_skip_appends: true,
             command_file: true,
+            output_code_page: false,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
