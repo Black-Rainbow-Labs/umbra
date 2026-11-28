@@ -604,7 +604,7 @@ fn a_changed_file_entry_names_non_ascii_text_the_session_never_showed() {
 }
 
 #[test]
-fn a_command_that_moves_the_shell_says_where_it_is_now() {
+fn without_a_claude_model_a_command_that_moves_the_shell_adds_no_note() {
     let scratch = Scratch::new("cd-note");
     let work = scratch.path("work");
     std::fs::create_dir_all(work.join("sub")).unwrap();
@@ -619,7 +619,5 @@ fn a_command_that_moves_the_shell_says_where_it_is_now() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let trajectory = read_trajectory(&traj);
     let results: Vec<String> = trajectory["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap().to_string()).collect();
-    assert!(results[0].contains("[The shell is now in ") && results[0].contains("sub, not the working directory."), "{}", results[0]);
-    assert!(!results[1].contains("The shell is"), "no note when the folder did not change: {}", results[1]);
-    assert!(results[2].contains("[The shell is back in the working directory"), "{}", results[2]);
+    assert!(results.iter().all(|r| !r.contains("[The shell is")), "the local model gets the results it was measured with: {results:?}");
 }

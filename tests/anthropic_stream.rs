@@ -363,3 +363,18 @@ fn a_turn_that_wrote_code_gets_no_finish_check_message_from_claude_by_default() 
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     assert_eq!(received.lock().unwrap().len(), 2, "the turn ends at the model's first final reply");
 }
+
+
+#[test]
+fn a_command_that_moves_the_shell_says_where_it_is_now() {
+    let scratch = Scratch::new("anthropic-cd-note");
+    std::fs::create_dir_all(scratch.path("work/sub")).unwrap();
+    let (url, received) = start_server(vec![reply(&[bash("t1", "cd sub")], "tool_use"), reply(&[bash("t2", "echo here")], "tool_use"), reply(&[bash("t3", "cd ..")], "tool_use"), done()]);
+    let output = run_task(&scratch, &url, "claude-haiku-5-5", "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let requests = received.lock().unwrap().clone();
+    let result = |i: usize| last_message(&requests[i])[0]["content"].as_str().unwrap().to_string();
+    assert!(result(1).contains("[The shell is now in ") && result(1).contains("sub, not the working directory."), "{}", result(1));
+    assert!(!result(2).contains("The shell is"), "no note when the folder did not change: {}", result(2));
+    assert!(result(3).contains("[The shell is back in the working directory"), "{}", result(3));
+}

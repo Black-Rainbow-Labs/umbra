@@ -261,8 +261,8 @@ flowchart LR
    cache miss from that message on.
 2. **Summary pass.** When masking leaves the estimate above `target_ratio`, the model is sent the
    history with the `compact_summary` prompt and the same tools, and writes a summary under fixed
-   headings. When the mask pass would free too little to bring the estimate under `target_ratio`,
-   the summary pass runs first, on the history as the last request sent it, so the summary request
+   headings. With a Claude model, when the mask pass would free too little to bring the estimate
+   under `target_ratio`, the summary pass runs first, on the history as the last request sent it, so the summary request
    reads the provider's prompt cache. Masking first would change earlier messages and make that
    request miss the cache. The mask pass runs afterwards only if the summary did not compact.
 

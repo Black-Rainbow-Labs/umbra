@@ -1009,10 +1009,17 @@ impl Agent {
         estimate_request_tokens(&self.messages, self.compaction.tools_tokens, self.compaction.reported)
     }
 
+    /// Returns true when the provider is Anthropic. Some defaults were measured only on Claude
+    /// models and apply only there, so the local model keeps the behavior its numbers came from.
+    fn on_claude(&self) -> bool {
+        self.parts.provider.describe()["provider"] == "anthropic"
+    }
+
     /// Before a model call: past the trigger, masks old outputs, and when that would leave the
-    /// estimate above the target, replaces the middle of the history with a summary. When both
-    /// passes are needed, the summary runs first, on the history as the last request sent it, so
-    /// the summary request reads the prompt cache; masking first would change the prefix.
+    /// estimate above the target, replaces the middle of the history with a summary. For a Claude
+    /// model, when both passes are needed, the summary runs first, on the history as the last
+    /// request sent it, so the summary request reads the prompt cache; masking first would change
+    /// the prefix.
     fn compact_if_needed(&mut self) {
         if !self.parts.config.compaction.enabled {
             return;
@@ -1024,7 +1031,7 @@ impl Agent {
             return;
         }
         let (_, reclaim) = plan_mask(&self.messages, &budget, self.parts.config.compaction.mask_min_chars);
-        if self.request_estimate().saturating_sub(reclaim) > budget.target && self.summary_worth_trying(&budget, window) && self.compact_by_summary_noting_failure() {
+        if self.on_claude() && self.request_estimate().saturating_sub(reclaim) > budget.target && self.summary_worth_trying(&budget, window) && self.compact_by_summary_noting_failure() {
             return;
         }
         self.compact_by_masking(CompactionReason::Threshold);
@@ -1355,7 +1362,7 @@ impl Agent {
                 let before = self.shell_cwd();
                 let mut observation = self.run_guarded(command, *timeout);
                 observation.cwd = self.shell_cwd();
-                if observation.cwd != before {
+                if observation.cwd != before && self.on_claude() {
                     observation.output.push_str(&self.moved_note(observation.cwd.is_some()));
                 }
                 observation

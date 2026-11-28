@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_run_nobody_can_answer_chooses_a_reading_instead_of_asking() {
-        let vars = |unattended: bool| json!({ "task": "x", "finish": "reply", "action_format": "tools", "system": "Linux", "release": "", "version": "", "machine": "x", "cwd": "/w", "shell": "bash", "mcp_tools": [], "instructions": [], "skills": [], "mcp_instructions": [], "unattended": unattended });
+        let vars = |unattended: bool| json!({ "task": "x", "finish": "reply", "action_format": "tools", "system": "Linux", "release": "", "version": "", "machine": "x", "cwd": "/w", "shell": "bash", "mcp_tools": [], "instructions": [], "skills": [], "mcp_instructions": [], "unattended": unattended, "provider_kind": "anthropic" });
         let reply = Templates::resolve(&TemplatesConfig::default(), ActionFormat::Tools, Finish::Reply);
         let ask = "An unclear request: ask one short question instead of guessing.";
         let choose = "nobody can answer a question in this run. Choose the most reasonable reading";
@@ -162,6 +162,10 @@ mod tests {
         assert!(unattended.contains(choose) && !unattended.contains(ask));
         let attended = render(&reply.system, &vars(false)).unwrap();
         assert!(attended.contains(ask) && !attended.contains(choose));
+        let mut local = vars(true);
+        local["provider_kind"] = json!("openai");
+        let local = render(&reply.system, &local).unwrap();
+        assert!(local.contains(ask) && !local.contains(choose), "the local model keeps the wording it was measured with");
     }
 
     #[test]

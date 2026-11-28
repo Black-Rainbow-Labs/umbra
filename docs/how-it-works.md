@@ -59,8 +59,8 @@ flowchart TD
   every command starts fresh and the model writes `cd src && make` in one command). A command's
   result names the folder the shell is in whenever that is a folder below the working directory,
   such as `"cwd": "notes"`, so the model can see that an earlier `cd` is still in effect
-  (`environment.show_cwd`, on by default). The command that moves the shell to another folder
-  also gets a sentence with the folder's full path. A command's result also lists the files it changed, such as
+  (`environment.show_cwd`, on by default). With a Claude model, the command that moves the shell to
+  another folder also gets a sentence with the folder's full path. A command's result also lists the files it changed, such as
   `"M Makefile: 1 line added at line 1744; line endings LF -> CRLF on 1743 lines"`, so an edit
   that touched more than it meant to is visible (`environment.change_summary`, on by default).
   When a command adds non ASCII text that appears nowhere in the file before, the request or
@@ -99,7 +99,7 @@ does depends on your message:
 | A greeting such as "Hello" | A one line reply and no commands |
 | A question about the code | Reads the code it needs, then answers |
 | A request to change something | Makes the change, runs the build or tests that check it, then reports |
-| An unclear request | Asks one short question. In a run that nobody can answer, because stdin is not a terminal and it is not an ACP session, the model chooses the most reasonable reading, does the work and says in its final reply which reading it chose |
+| An unclear request | Asks one short question. With a Claude model, in a run that nobody can answer, because stdin is not a terminal and it is not an ACP session, the model chooses the most reasonable reading, does the work and says in its final reply which reading it chose |
 
 A turn can also end early:
 
