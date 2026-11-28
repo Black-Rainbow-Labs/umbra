@@ -2,17 +2,23 @@
 // same sampling settings to every chat request, and writes one JSON line per request.
 
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import path from "node:path";
 import { applySampling, describeRequest, normalizeUsage, createSseTracker, describeJsonResponse, rewriteContextFields } from "../utils/chatShape.mjs";
+import { describeAnthropicRequest, createAnthropicSseTracker, describeAnthropicJson } from "../utils/anthropicShape.mjs";
 
 /**
  * Starts a proxy on a free local port. The returned state object can be changed while it runs
  * (phase index and context window), and `onChatRequest` is called with the running chat count.
- * @param options - { upstreamHost, upstreamPort, sampling, requestsPath, onChatRequest }
+ * With `api: "anthropic"` (task-3017) the upstream is the Anthropic Messages API over HTTPS, a chat
+ * request is `POST /v1/messages`, no sampling field is changed, and `onChatRequest` is called only
+ * for requests that offer tools, because Claude Code's side requests (titles, quota checks) are
+ * not agent steps.
+ * @param options - { upstreamHost, upstreamPort, upstreamProtocol, api, sampling, requestsPath, onChatRequest }
  */
 export async function startProxy(options) {
-  const state = { phase: 0, contextWindow: null, chatCount: 0, phaseChatCount: 0, inFlight: 0 };
+  const state = { phase: 0, contextWindow: null, chatCount: 0, phaseChatCount: 0, phaseStepCount: 0, inFlight: 0 };
   const log = fs.createWriteStream(options.requestsPath, { flags: "a" });
   const server = http.createServer((req, res) => handleRequest({ req, res, options, state, log }));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -53,20 +59,56 @@ async function handleRequest(ctx) {
   const { req, state } = ctx;
   const started = Date.now();
   let body = await readBody(req);
-  const isChat = req.method === "POST" && /\/chat\/completions$/.test(req.url.split("?")[0]);
+  const isChat = isChatPath(req, ctx.options.api);
   const record = baseRecord(req, state, started, isChat);
   if (isChat) {
     const raw = body;
-    body = prepareChatBody(body, ctx.options.sampling, record);
+    body = ctx.options.api === "anthropic" ? prepareAnthropicBody(body, record) : prepareChatBody(body, ctx.options.sampling, record);
     state.chatCount += 1;
     ctx.chatIndex = state.chatCount;
     dumpBody(ctx.options, state, raw);
     state.phaseChatCount += 1;
     if (state.phaseChatCount === 1) state.phaseFirstChatAt = started;
-    ctx.options.onChatRequest?.(state.phaseChatCount);
+    countStep(ctx.options, state, record);
   }
   state.inFlight += 1;
   forward({ ...ctx, body, record, started, isChat });
+}
+
+/**
+ * Returns true for a chat request: `POST /v1/messages` on the Anthropic API, a path ending in
+ * `/chat/completions` on an OpenAI compatible server.
+ * @param req - the incoming request
+ * @param api - "anthropic" or "openai"
+ */
+function isChatPath(req, api) {
+  const pathname = req.url.split("?")[0];
+  if (req.method !== "POST") return false;
+  return api === "anthropic" ? /\/v1\/messages$/.test(pathname) : /\/chat\/completions$/.test(pathname);
+}
+
+/**
+ * Reports a chat request to the runner's step counter. On the Anthropic API only a request that
+ * offers tools is a step; on a local server every chat request is.
+ * @param options - the proxy options
+ * @param state - proxy state
+ * @param record - the request record
+ */
+function countStep(options, state, record) {
+  if (options.api !== "anthropic") { options.onChatRequest?.(state.phaseChatCount); return; }
+  if (!record.toolCount) return;
+  state.phaseStepCount += 1;
+  options.onChatRequest?.(state.phaseStepCount);
+}
+
+/**
+ * Copies the shape of a Messages API request into the record and returns the body unchanged.
+ * @param raw - the raw request body
+ * @param record - the request record, changed in place
+ */
+function prepareAnthropicBody(raw, record) {
+  try { Object.assign(record, describeAnthropicRequest(JSON.parse(raw.toString("utf8")))); } catch { /* forwarded as sent */ }
+  return raw;
 }
 
 /**
@@ -128,9 +170,10 @@ function dumpBody(options, state, raw) {
  */
 function forward(ctx) {
   const { req, res, options, body } = ctx;
-  const headers = { ...req.headers, host: `${options.upstreamHost}:${options.upstreamPort}`, "content-length": String(body.length) };
+  const secure = options.upstreamProtocol === "https";
+  const headers = { ...req.headers, host: secure ? options.upstreamHost : `${options.upstreamHost}:${options.upstreamPort}`, "content-length": String(body.length) };
   delete headers["accept-encoding"];
-  const upstream = http.request({ host: options.upstreamHost, port: options.upstreamPort, method: req.method, path: req.url, headers }, (up) => relayResponse(ctx, up));
+  const upstream = (secure ? https : http).request({ host: options.upstreamHost, port: options.upstreamPort, method: req.method, path: req.url, headers }, (up) => relayResponse(ctx, up));
   upstream.on("error", (error) => failRequest(ctx, error));
   res.on("close", () => {
     if (res.writableFinished) return;
@@ -185,7 +228,8 @@ function relayResponse(ctx, up) {
  */
 function relayStream(ctx, up) {
   const { res, record, started } = ctx;
-  const tracker = createSseTracker(() => { record.firstContentMs = Date.now() - started; });
+  const onFirst = () => { record.firstContentMs = Date.now() - started; };
+  const tracker = ctx.options.api === "anthropic" ? createAnthropicSseTracker(onFirst) : createSseTracker(onFirst);
   res.writeHead(up.statusCode, up.headers);
   res.flushHeaders?.();
   up.on("data", (part) => {
@@ -195,7 +239,7 @@ function relayStream(ctx, up) {
   });
   up.on("end", () => {
     tracker.push("\n");
-    Object.assign(record, { usage: tracker.state.usage, timings: tracker.state.timings, finishReason: tracker.state.finishReason, hasToolCall: tracker.state.hasToolCall });
+    Object.assign(record, { usage: tracker.state.usage, timings: tracker.state.timings, finishReason: tracker.state.finishReason, hasToolCall: tracker.state.hasToolCall, ...(tracker.state.stopReason ? { stopReason: tracker.state.stopReason } : {}) });
     saveCutReply(ctx, tracker.state.text);
     res.end();
     finishRecord(ctx);
@@ -229,7 +273,7 @@ function finishJsonBody(ctx, raw, headers) {
   let json;
   try { json = JSON.parse(raw.toString("utf8")); } catch { return raw; }
   if (isChat) {
-    const { text, ...facts } = describeJsonResponse(json);
+    const { text, ...facts } = ctx.options.api === "anthropic" ? describeAnthropicJson(json) : describeJsonResponse(json);
     Object.assign(record, facts);
     saveCutReply(ctx, text);
     if (record.firstContentMs === null) record.firstContentMs = record.firstByteMs;

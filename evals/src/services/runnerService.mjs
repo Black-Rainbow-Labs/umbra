@@ -1,6 +1,7 @@
 // Runs a whole eval: every selected task, every repetition, every agent, one cell at a time.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -10,11 +11,12 @@ import { loadAllTasks, selectTasks } from "../repositories/taskRepository.mjs";
 import { cellDir, cellFinished, writeRunMeta, runDir } from "../repositories/runRepository.mjs";
 import { readJson } from "../utils/files.mjs";
 import { acquireRunLock } from "../repositories/runLock.mjs";
-import { DEFAULT_MODEL, DEFAULT_SAMPLING } from "../utils/config.mjs";
+import { DEFAULT_MODEL, DEFAULT_SAMPLING, IS_ANTHROPIC } from "../utils/config.mjs";
 import * as umbraAdapter from "../../agents/umbra.mjs";
 import * as piAdapter from "../../agents/pi.mjs";
+import * as claudeCodeAdapter from "../../agents/claudecode.mjs";
 
-const ADAPTERS = { umbra: umbraAdapter, pi: piAdapter };
+const ADAPTERS = { umbra: umbraAdapter, pi: piAdapter, claudecode: claudeCodeAdapter };
 
 /**
  * Returns the adapter modules for the agent names given on the command line.
@@ -28,11 +30,15 @@ export function adaptersFor(names) {
 }
 
 /**
- * Reads the installed versions of both agents for run.json.
+ * Reads the installed versions of the agents a run uses for run.json. Claude Code is read only
+ * when the run uses it, because starting it costs a second or two.
+ * @param names - the agent names of the run
  */
-function agentVersions() {
+function agentVersions(names = ["umbra", "pi"]) {
   const read = (command, args) => (spawnSync(command, args, { encoding: "utf8", windowsHide: true }).stdout || "").trim();
-  return { umbra: read(umbraAdapter.UMBRA_BIN, ["--version"]), pi: read(process.execPath, [process.env.PI_CLI_JS || "C:/nvm4w/nodejs/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", "--version"]), node: process.version };
+  const versions = { umbra: read(umbraAdapter.UMBRA_BIN, ["--version"]), pi: read(process.execPath, [process.env.PI_CLI_JS || "C:/nvm4w/nodejs/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", "--version"]), node: process.version };
+  if (names.includes("claudecode")) versions.claudecode = read(claudeCodeAdapter.CLAUDE_BIN, ["--version"]);
+  return versions;
 }
 
 /**
@@ -54,7 +60,7 @@ function umbraBuild() {
 function checkVersionsUnchanged(runId, versions) {
   const previous = readJson(path.join(runDir(runId), "run.json"), {}).versions;
   if (!previous) return;
-  const changed = ["umbra", "pi"].filter((agent) => previous[agent] && previous[agent] !== versions[agent]);
+  const changed = ["umbra", "pi", "claudecode"].filter((agent) => previous[agent] && previous[agent] !== versions[agent]);
   if (changed.length) throw new Error(`run ${runId} started with ${changed.map((a) => `${a} "${previous[a]}"`).join(", ")} but now finds ${changed.map((a) => `"${versions[a]}"`).join(", ")}; use a new --run-id or set UMBRA_BIN / PI_CLI_JS to the original build`);
 }
 
@@ -89,10 +95,10 @@ async function runCellOnce(ctx) {
   const dir = cellDir(ctx.runId, ctx.task.id, ctx.adapter.name, ctx.rep);
   const label = `${ctx.task.id} / ${ctx.adapter.name} / rep ${ctx.rep}`;
   if (cellFinished(dir)) { console.log(`skip ${label} (finished)`); return null; }
-  const now = agentVersions()[ctx.adapter.name];
+  const now = agentVersions([ctx.adapter.name])[ctx.adapter.name];
   if (now !== ctx.versions[ctx.adapter.name]) throw new Error(`${ctx.adapter.name} changed from "${ctx.versions[ctx.adapter.name]}" to "${now}" during the run; stopping so the run does not mix builds`);
   await waitForFreeMemory();
-  await waitForIdleServer(ctx.model);
+  if (!IS_ANTHROPIC) await waitForIdleServer(ctx.model);
   console.log(`run  ${label} [${new Date().toISOString()}]`);
   try {
     const result = await runCell({ ...ctx, cellDir: dir });
@@ -107,26 +113,53 @@ async function runCellOnce(ctx) {
 }
 
 /**
- * Runs the eval. Cells run strictly one after another, agents interleaved per task. Takes the
- * machine wide runner lock first, so a second eval run started at the same time stops with an error.
- * @param options - { agents: string[], reps: number, taskIds: string[]|null, category: string|null, runId: string }
+ * Returns the lock file a run takes. A run on the Anthropic API (task-3017) does not use the local
+ * model, so it takes a lock of its own and can run beside a local model eval.
+ */
+function lockFileFor() {
+  if (process.env.EVAL_LOCK_FILE || !IS_ANTHROPIC) return undefined;
+  return path.join(os.homedir(), ".umbra-evals-runner-anthropic.lock");
+}
+
+/**
+ * Runs the cells in order, `parallel` at a time. On the local server parallel is always 1,
+ * because the server has one slot. On the Anthropic API several cells can run at once.
+ * @param jobs - functions that each run one cell
+ * @param parallel - how many run at once
+ */
+async function runJobs(jobs, parallel) {
+  let next = 0;
+  const worker = async () => { while (next < jobs.length) { const job = jobs[next]; next += 1; await job(); } };
+  await Promise.all(Array.from({ length: Math.max(1, parallel) }, worker));
+}
+
+/**
+ * Runs the eval. On the local server cells run strictly one after another, agents interleaved per
+ * task. On the Anthropic API `parallel` cells run at once. Takes the machine wide runner lock
+ * first, so a second eval run started at the same time stops with an error.
+ * @param options - { agents: string[], reps: number, taskIds: string[]|null, category: string|null, runId: string, parallel?: number }
  */
 export async function runEval(options) {
-  acquireRunLock(options.runId);
+  acquireRunLock(options.runId, lockFileFor());
   const adapters = adaptersFor(options.agents);
   const tasks = selectTasks(loadAllTasks(), { taskIds: options.taskIds, category: options.category });
   const model = DEFAULT_MODEL;
   const sampling = DEFAULT_SAMPLING;
-  const versions = agentVersions();
+  const versions = agentVersions(options.agents);
+  const parallel = IS_ANTHROPIC ? Math.max(1, Number(options.parallel || 1)) : 1;
   checkVersionsUnchanged(options.runId, versions);
-  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, versions, ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
+  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, upstream: IS_ANTHROPIC ? "anthropic" : "local", parallel, versions, ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
   console.log(`run ${options.runId}: ${tasks.length} tasks x ${adapters.length} agents x ${options.reps} reps`);
-  const ping = await waitForIdleServer(model);
-  console.log(`server idle (tiny request ${ping.ms} ms)`);
+  if (!IS_ANTHROPIC) {
+    const ping = await waitForIdleServer(model);
+    console.log(`server idle (tiny request ${ping.ms} ms)`);
+  }
+  const jobs = [];
   for (const task of tasks) {
     for (let rep = 1; rep <= options.reps; rep += 1) {
-      for (const adapter of adapters) await runOrSkipCell({ task, adapter, runId: options.runId, rep, sampling, model, versions });
+      for (const adapter of adapters) jobs.push(() => runOrSkipCell({ task, adapter, runId: options.runId, rep, sampling, model, versions }));
     }
   }
+  await runJobs(jobs, parallel);
   writeRunMeta(options.runId, { lastFinishedAt: new Date().toISOString() });
 }

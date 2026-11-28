@@ -255,12 +255,29 @@ function piCommands(stdout) {
     if (!line.startsWith("{")) continue;
     let event;
     try { event = JSON.parse(line); } catch { continue; }
+    if (event.type === "assistant") { out.push(...claudeCodeCommands(event)); continue; }
     if (event.type !== "tool_execution_start") continue;
     const args = event.args || {};
     if (typeof args.command === "string") out.push({ command: args.command, blocked: false, persistent: false });
     else if (typeof args.path === "string") out.push({ path: args.path, blocked: false, persistent: false });
   }
   return out;
+}
+
+/**
+ * Reads the Bash commands and file tool paths of one Claude Code stream JSON assistant event
+ * (task-3017). Claude Code's Bash tool keeps the working folder between calls, so a command is
+ * marked persistent.
+ * @param event - an event of type "assistant"
+ */
+function claudeCodeCommands(event) {
+  const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
+  return blocks.filter((b) => b.type === "tool_use").flatMap((b) => {
+    const input = b.input || {};
+    if (typeof input.command === "string") return [{ command: input.command, blocked: false, persistent: true }];
+    const file = input.file_path ?? input.path ?? input.notebook_path;
+    return typeof file === "string" ? [{ path: file, blocked: false, persistent: false }] : [];
+  });
 }
 
 /**

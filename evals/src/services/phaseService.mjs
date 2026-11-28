@@ -84,7 +84,7 @@ export async function runPhase(ctx) {
   fs.mkdirSync(phaseDir, { recursive: true });
   const proxy = proxyBox.proxy;
   const contextWindow = phase.contextWindow ?? task.contextWindow ?? null;
-  Object.assign(proxy.state, { phase: index, contextWindow, phaseChatCount: 0, phaseFirstChatAt: null });
+  Object.assign(proxy.state, { phase: index, contextWindow, phaseChatCount: 0, phaseStepCount: 0, phaseFirstChatAt: null });
   const resume = resumeTarget(phase, index, ctx.earlier, taskPhases(task));
   if (resume?.missing) return skippedPhase(phase, index, resume, "the phase to resume has no session id");
   const input = { workspaceDir: ctx.workspaceDir, prompt: phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume };

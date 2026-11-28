@@ -65,7 +65,7 @@ function applyIsolationCheck(cell) {
   const result = { ...cell.result, outsidePaths: outside.paths, blockedCommands: outside.blocked, misplacedOutputs: misplacedOutputsForCell(cell.dir, cell.result.taskId) };
   const breached = reachedTaskDefinitions(cell.dir);
   // A cell the runner failed for a path that only a refused command named passes on its verdict.
-  const pass = cell.result.isolationBreach ? cell.result.verifierPass && !cell.result.windowExceededCount : cell.result.pass;
+  const pass = cell.result.isolationBreach ? cell.result.verifierPass && !(cell.result.windowRule !== false && cell.result.windowExceededCount) : cell.result.pass;
   if (!breached) return { ...cell, result: { ...result, pass, isolationBreach: false } };
   return { ...cell, result: { ...result, isolationBreach: true, pass: false, detail: `[read evals/tasks] ${cell.result.detail}` } };
 }
@@ -100,9 +100,14 @@ function pooledUmbraCells(runIds) {
  * the reference run. Only tasks that both agents ran are kept, so totals compare like with like.
  * A list of run ids pools their Umbra cells.
  * @param runId - the run id, or a list of run ids to pool
+ * With `referenceAgent` (task-3017, for example "claudecode"), that agent's cells take the place
+ * pi's cells have, so the same scorecard compares Umbra with it.
+ * @param runId - the run id, or a list of run ids to pool
  * @param referenceRunId - the pi reference run id, or null for the default
+ * @param referenceAgent - the agent compared with Umbra in place of pi, or null for pi
  */
-export function scorecardCells(runId, referenceRunId) {
+export function scorecardCells(runId, referenceRunId, referenceAgent = null) {
+  if (referenceAgent && referenceAgent !== "pi") return referenceAgentCells(runId, referenceAgent);
   const own = Array.isArray(runId) ? pooledUmbraCells(runId) : cellsOf(runId);
   const hasPi = own.some((c) => c.result.agent === "pi");
   const referenceId = referenceRunId || DEFAULT_PI_REFERENCE;
@@ -117,4 +122,28 @@ export function scorecardCells(runId, referenceRunId) {
     cells = cells.filter((c) => umbraTasks.has(c.result.taskId) && piTasks.has(c.result.taskId));
   }
   return { cells: cells.map(applyIsolationCheck), referenceRunId: usesReference ? referenceId : null };
+}
+
+/**
+ * Loads the cells of runs that measured Umbra and another agent, checks them like any other cells,
+ * and then names the other agent's cells "pi", so the scorecard compares the two. The rename comes
+ * after the outside path check, which names the scratch workspace from the real agent name. A list
+ * of run ids pools them, each run's reps numbered after the one before. Only tasks both agents ran
+ * are kept.
+ * @param runId - the run id, or a list of run ids
+ * @param referenceAgent - the agent in pi's place, such as "claudecode"
+ */
+function referenceAgentCells(runId, referenceAgent) {
+  const runIds = Array.isArray(runId) ? runId : [runId];
+  const cells = [];
+  let offset = 0;
+  for (const id of runIds) {
+    const own = cellsOf(id).filter((c) => ["umbra", referenceAgent].includes(c.result.agent)).map(applyIsolationCheck);
+    cells.push(...own.map((c) => ({ ...c, runRep: c.result.rep, result: { ...c.result, rep: c.result.rep + offset, agent: c.result.agent === referenceAgent ? "pi" : c.result.agent, realAgent: c.result.agent } })));
+    offset += Math.max(0, ...own.map((c) => c.result.rep));
+  }
+  const tasksOf = (agent) => new Set(cells.filter((c) => c.result.agent === agent).map((c) => c.result.taskId));
+  const umbraTasks = tasksOf("umbra");
+  const otherTasks = tasksOf("pi");
+  return { cells: cells.filter((c) => umbraTasks.has(c.result.taskId) && otherTasks.has(c.result.taskId)), referenceRunId: null };
 }

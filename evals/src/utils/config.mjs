@@ -3,9 +3,26 @@
 import os from "node:os";
 import path from "node:path";
 
-export const UPSTREAM = { host: "127.0.0.1", port: 8080 };
-export const DEFAULT_MODEL = process.env.EVAL_MODEL || "ninfer-qwen3.8-27b-coletti-v9";
+// EVAL_UPSTREAM=anthropic runs the agents against the Anthropic API instead of the local server
+// (task-3017). The proxy then forwards over HTTPS, reads Messages API usage, and changes no
+// sampling field.
+export const IS_ANTHROPIC = process.env.EVAL_UPSTREAM === "anthropic";
+export const UPSTREAM = IS_ANTHROPIC ? { host: "api.anthropic.com", port: 443, protocol: "https", api: "anthropic" } : { host: "127.0.0.1", port: 8080, protocol: "http", api: "openai" };
+export const DEFAULT_MODEL = process.env.EVAL_MODEL || (IS_ANTHROPIC ? "claude-haiku-5-5" : "ninfer-qwen3.8-27b-coletti-v9");
 // EVAL_THINKING_OVERRIDE=0 leaves enable_thinking to the agent, for the thinking policy arms
 // (task-2617, E12). Those runs are reported apart from the main comparison.
-export const DEFAULT_SAMPLING = { temperature: 0.6, top_p: 0.95, top_k: 20, enableThinking: process.env.EVAL_THINKING_OVERRIDE === "0" ? null : true };
+const LOCAL_SAMPLING = { temperature: 0.6, top_p: 0.95, top_k: 20, enableThinking: process.env.EVAL_THINKING_OVERRIDE === "0" ? null : true };
+export const DEFAULT_SAMPLING = IS_ANTHROPIC ? null : LOCAL_SAMPLING;
+// A cell on a task with a context window fails when a request went over the window. On the Anthropic
+// API the rule is off by default (task-3017): Claude Code's first request alone is about 35,000
+// tokens, over the 16k and 32k windows, so the rule would fail it by construction. The requests over
+// the window are still counted and reported. EVAL_WINDOW_RULE=1 or 0 sets it either way.
+export const WINDOW_RULE = process.env.EVAL_WINDOW_RULE ? process.env.EVAL_WINDOW_RULE !== "0" : !IS_ANTHROPIC;
+// On the Anthropic API both agents compact at about the same prompt size on a task with a context
+// window (task-3017, advice on task-3018). Claude Code compacts at about 67,000 tokens whatever
+// CLAUDE_CODE_AUTO_COMPACT_WINDOW below that says, and Umbra compacts at 80% of its
+// compaction.context_window, so 84,000 puts Umbra at 67,200. The task's own window is still
+// recorded, and requests over it are counted.
+export const CLAUDE_COMPACT_WINDOW = Number(process.env.EVAL_CLAUDE_COMPACT_WINDOW || 32768);
+export const UMBRA_COMPACT_WINDOW = Number(process.env.EVAL_UMBRA_COMPACT_WINDOW || 84000);
 export const WORK_ROOT = process.env.EVAL_WORK_DIR || path.join(os.homedir(), "umbra-evals-work");

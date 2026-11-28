@@ -9,7 +9,7 @@ import { runPhase } from "./phaseService.mjs";
 import { taskPhases, importTaskModule } from "../repositories/taskRepository.mjs";
 import { writeCellResult } from "../repositories/runRepository.mjs";
 import { copyTree, removeCreatedTree, readJsonl } from "../utils/files.mjs";
-import { UPSTREAM, WORK_ROOT } from "../utils/config.mjs";
+import { UPSTREAM, WORK_ROOT, WINDOW_RULE } from "../utils/config.mjs";
 import { reachedTaskDefinitions } from "./scorecardCells.mjs";
 
 /**
@@ -76,7 +76,7 @@ export async function runCell(ctx) {
   const scratch = await prepareWorkspace(task, `${ctx.runId}__${task.id}__${adapter.name}__${ctx.rep}`);
   const requestsPath = path.join(cellDir, "requests.jsonl");
   const proxyBox = { current: null, killer: null };
-  const proxy = await startProxy({ upstreamHost: UPSTREAM.host, upstreamPort: UPSTREAM.port, sampling: ctx.sampling, requestsPath, onChatRequest: (count) => proxyBox.onChat?.(count) });
+  const proxy = await startProxy({ upstreamHost: UPSTREAM.host, upstreamPort: UPSTREAM.port, upstreamProtocol: UPSTREAM.protocol, api: UPSTREAM.api, sampling: ctx.sampling, requestsPath, onChatRequest: (count) => proxyBox.onChat?.(count) });
   proxyBox.proxy = proxy;
   let phases;
   try {
@@ -125,18 +125,19 @@ function saveWorkspace(task, scratch, cellDir) {
 
 /**
  * Combines the verifier verdict, phase results and request records into result.json. A task
- * with a context window fails when any request went over that window.
+ * with a context window fails when any request went over that window, unless the window rule is
+ * off (`WINDOW_RULE`).
  * @param input - { task, adapter, rep, phases, requests, verdict, startedAt }
  */
 function buildCellResult(input) {
   const { task, adapter, phases, requests, verdict } = input;
   const windowExceededCount = requests.filter((r) => r.windowExceeded).length;
   const usesWindow = Boolean(task.contextWindow || taskPhases(task).some((p) => p.contextWindow));
-  const pass = verdict.pass && !(usesWindow && windowExceededCount > 0) && !input.isolationBreach;
+  const pass = verdict.pass && !(WINDOW_RULE && usesWindow && windowExceededCount > 0) && !input.isolationBreach;
   return {
     taskId: task.id, category: task.category, scenario: task.scenario || null, agent: adapter.name, rep: input.rep,
     pass, score: verdict.score, verifierPass: verdict.pass, detail: verdict.detail,
-    windowExceededCount, contextWindow: task.contextWindow || null, isolationBreach: Boolean(input.isolationBreach),
+    windowExceededCount, windowRule: WINDOW_RULE, contextWindow: task.contextWindow || null, isolationBreach: Boolean(input.isolationBreach),
     wallMs: phases.reduce((sum, p) => sum + p.wallMs, 0),
     timedOut: phases.some((p) => p.killReason === "timeout"), stepLimitHit: phases.some((p) => p.killReason === "step-limit" || p.agentExitStatus === "LimitsExceeded"),
     exitCodes: phases.map((p) => p.exitCode), nonzeroExit: phases.some((p) => p.killReason !== "planned-interrupt" && p.exitCode !== 0),

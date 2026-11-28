@@ -68,6 +68,7 @@ export function normalizeUsage(usage) {
     cached_tokens: usage.prompt_tokens_details?.cached_tokens ?? 0,
     completion_tokens: usage.completion_tokens ?? 0,
     reasoning_tokens: usage.completion_tokens_details?.reasoning_tokens ?? 0,
+    ...(usage.cache_write_tokens !== undefined ? { cache_write_tokens: usage.cache_write_tokens } : {}),
   };
 }
 

@@ -37,7 +37,7 @@ async function main(argv) {
   const { command, positional, flags } = parseArgs(argv);
   if (command === "run") {
     const agents = listFlag(flags.agents) || ["umbra", "pi"];
-    await runEval({ agents, reps: Number(flags.reps || 1), taskIds: listFlag(flags.tasks), category: flags.category || null, runId: flags["run-id"] || defaultRunId() });
+    await runEval({ agents, reps: Number(flags.reps || 1), taskIds: listFlag(flags.tasks), category: flags.category || null, runId: flags["run-id"] || defaultRunId(), parallel: Number(flags.parallel || 1) });
     return 0;
   }
   if (command === "selftest") return (await runSelftest({ taskIds: listFlag(flags.tasks), category: flags.category || null })) ? 0 : 1;
@@ -56,7 +56,7 @@ async function main(argv) {
   }
   if (command === "proxycheck") return (await runProxyCheck(flags.run || null)) ? 0 : 1;
   if (command === "report" && (positional[0] || listFlag(flags.pool))) {
-    console.log(writeReport(listFlag(flags.pool) || positional[0], flags.compare || null, flags.ref || null, flags["zero-band-ref"] || null));
+    console.log(writeReport(listFlag(flags.pool) || positional[0], flags.compare || null, flags.ref || null, flags["zero-band-ref"] || null, flags["reference-agent"] || null));
     return 0;
   }
   console.error(USAGE);

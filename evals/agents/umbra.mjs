@@ -4,6 +4,8 @@ import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { readJson } from "../src/utils/files.mjs";
+import { IS_ANTHROPIC, UMBRA_COMPACT_WINDOW } from "../src/utils/config.mjs";
+import { readAccessToken, cleanChildEnv } from "../src/utils/anthropicAuth.mjs";
 
 export const name = "umbra";
 const PROVIDER = "evalproxy";
@@ -25,9 +27,10 @@ export function armSettings() {
  * Provider settings such as `thinking` cannot be given as top level dotted keys, because the
  * provider table is defined after them. When the variable is not set, the eval's own provider
  * settings for this server are used (`PROVIDER_DEFAULTS`); set it to an empty string for none.
+ * On the Anthropic API (task-3017) the default is none.
  */
 export function armProviderSettings() {
-  const value = process.env.UMBRA_EVAL_PROVIDER_CONFIG ?? PROVIDER_DEFAULTS.join(";");
+  const value = process.env.UMBRA_EVAL_PROVIDER_CONFIG ?? (IS_ANTHROPIC ? "" : PROVIDER_DEFAULTS.join(";"));
   return value.split(";").map((line) => line.trim()).filter(Boolean);
 }
 
@@ -42,8 +45,31 @@ const PROVIDER_DEFAULTS = ["reasoning_budget = 8000"];
 function writeHomeConfig(input) {
   const dir = path.join(input.homeDir, ".umbra");
   fs.mkdirSync(dir, { recursive: true });
-  const toml = [`model = "${PROVIDER}/${input.model}"`, ...armSettings(), "", `[providers.${PROVIDER}]`, `kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings(), ""].join("\n");
+  const windowLine = IS_ANTHROPIC && input.contextWindow ? [`compaction.context_window = ${UMBRA_COMPACT_WINDOW}`] : [];
+  const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...armSettings(), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), ""].join("\n");
   fs.writeFileSync(path.join(dir, "config.toml"), toml);
+}
+
+/**
+ * Returns the eval provider's lines on the Anthropic API (task-3017): the Anthropic kind, the
+ * proxy as the base URL (Umbra adds `/v1/messages`), the Claude Code login handed over as
+ * `ANTHROPIC_AUTH_TOKEN`. On a task with a context window the top level
+ * `compaction.context_window` is set to `UMBRA_COMPACT_WINDOW`, so Umbra compacts at the prompt size
+ * Claude Code compacts at (the Anthropic provider reads its window from a built in table). `UMBRA_EVAL_PROVIDER_CONFIG` adds lines; the local server's defaults are not used.
+ * @param input - the AdapterInput
+ */
+function anthropicProviderLines(input) {
+  return [`kind = "anthropic"`, `base_url = "${input.proxyBaseUrl}"`, ...armProviderSettings()];
+}
+
+/**
+ * Returns the environment of one Umbra phase. On the Anthropic API the outer Claude Code
+ * session's variables are removed and the access token is set.
+ */
+function launchEnv() {
+  const base = { UMBRA_BANNER: "0", UMBRA_STATUS_BAR: "0", UMBRA_FULLSCREEN: "0" };
+  if (!IS_ANTHROPIC) return { ...process.env, ...base };
+  return { ...cleanChildEnv(), ...base, ANTHROPIC_AUTH_TOKEN: readAccessToken() };
 }
 
 /**
@@ -61,7 +87,7 @@ export function buildLaunch(input) {
   if (input.resume?.mode === "branch") args.push("--at", String(branchIndex(input.resume)), "--fork");
   if (input.resume?.mode === "fork") args.push("--fork");
   args.push("-t", input.prompt);
-  const env = { ...process.env, UMBRA_HOME_OVERRIDE: input.homeDir, UMBRA_BANNER: "0", UMBRA_STATUS_BAR: "0", UMBRA_FULLSCREEN: "0" };
+  const env = { ...launchEnv(), UMBRA_HOME_OVERRIDE: input.homeDir };
   return { command: UMBRA_BIN, args, env, cwd: input.workspaceDir, artifacts: { trajectoryPath, homeDir: input.homeDir, startedAt: Date.now() } };
 }
 

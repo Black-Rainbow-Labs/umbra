@@ -9,6 +9,10 @@ import { signTest, mean } from "../utils/stats.mjs";
 import { scorecardCells } from "./scorecardCells.mjs";
 import { renderMarkdown } from "./scorecardMarkdown.mjs";
 import { verdictOf, BEHIND_VERDICTS, perTaskDifferences, pairedBootstrap } from "./scorecardVerdict.mjs";
+import { anthropicSections } from "./anthropicReport.mjs";
+
+// The names the report prints for an agent compared with Umbra in place of pi (task-3017).
+const AGENT_LABELS = { claudecode: "Claude Code" };
 
 // Each head to head metric: where it lives, its label, whether higher is better, and, for a row
 // that is only reported, `true` in the fourth place: a reported row never goes on the list.
@@ -212,14 +216,15 @@ export function headToHeadRowsFor(cells, extraPi = []) {
  * @param runId - the run id, or a list of run ids to pool
  * @param referenceRunId - the pi reference run id, or null for the default
  * @param zeroBandRunId - a run of more pi reps for the category rows where pi's band is 0, or null
+ * @param referenceAgent - the agent compared with Umbra in place of pi, or null for pi
  */
-export function buildScorecard(runId, referenceRunId = null, zeroBandRunId = null) {
+export function buildScorecard(runId, referenceRunId = null, zeroBandRunId = null, referenceAgent = null) {
   const pooled = Array.isArray(runId);
-  const { cells, referenceRunId: reference } = scorecardCells(pooled && runId.length === 1 ? runId[0] : runId, referenceRunId);
+  const { cells, referenceRunId: reference } = scorecardCells(pooled && runId.length === 1 ? runId[0] : runId, referenceRunId, referenceAgent);
   const meta = readJson(path.join(runDir(pooled ? runId[0] : runId), "run.json"), {});
   const referenceMeta = reference ? readJson(path.join(runDir(reference), "run.json"), {}) : null;
   const agents = [...new Set(cells.map((c) => c.result.agent))].sort();
-  const extraPi = agents.includes("umbra") && agents.includes("pi") ? extraPiCells(zeroBandRunId, cells) : [];
+  const extraPi = !referenceAgent && agents.includes("umbra") && agents.includes("pi") ? extraPiCells(zeroBandRunId, cells) : [];
   const { cards, rows } = headToHeadRowsFor(cells, extraPi);
   const both = cards.umbra && cards.pi;
   const reps = Object.fromEntries(agents.map((agent) => [agent, new Set(cells.filter((c) => c.result.agent === agent).map((c) => c.result.rep)).size]));
@@ -230,6 +235,7 @@ export function buildScorecard(runId, referenceRunId = null, zeroBandRunId = nul
     signTest: multiRep ? pairedSignTest(cells) : null, hardSignTest: multiRep && hardCells.length ? pairedSignTest(hardCells) : null,
     bootstrap: both && multiRep ? bootstrapIntervals(cells) : null,
     umbraBehind: rows.filter((row) => row.behind).map((row) => row.label), failed: failedCells(cells),
+    referenceAgent, cellsForSections: referenceAgent ? cells : null,
   };
 }
 
@@ -242,14 +248,31 @@ export function buildScorecard(runId, referenceRunId = null, zeroBandRunId = nul
  * @param compareRunId - another run id, or null
  * @param referenceRunId - the pi reference run id, or null for the default
  * @param zeroBandRunId - a run of more pi reps for the category rows where pi's band is 0, or null
+ * @param referenceAgent - the agent compared with Umbra in place of pi (task-3017), or null for pi.
+ *   Its cells are scored in pi's place, the markdown names it where it would name pi, and the cost,
+ *   window task and per task sections are added.
  */
-export function writeReport(runId, compareRunId, referenceRunId = null, zeroBandRunId = null) {
-  const scorecard = buildScorecard(runId, referenceRunId, zeroBandRunId);
-  const comparison = compareRunId ? buildScorecard(compareRunId, referenceRunId, zeroBandRunId) : null;
-  const markdown = renderMarkdown(scorecard, comparison);
+export function writeReport(runId, compareRunId, referenceRunId = null, zeroBandRunId = null, referenceAgent = null) {
+  const { cellsForSections, ...scorecard } = buildScorecard(runId, referenceRunId, zeroBandRunId, referenceAgent);
+  const comparison = compareRunId ? buildScorecard(compareRunId, referenceRunId, zeroBandRunId, referenceAgent) : null;
+  if (comparison) delete comparison.cellsForSections;
+  const rendered = renderMarkdown(scorecard, comparison);
+  const markdown = referenceAgent ? withReferenceAgent(rendered, cellsForSections, scorecard.meta.model, referenceAgent) : rendered;
   const folder = runDir(Array.isArray(runId) ? `pool-${runId.join("+")}` : runId);
   fs.mkdirSync(folder, { recursive: true });
   writeJson(path.join(folder, "scorecard.json"), comparison ? { ...scorecard, comparedWith: comparison } : scorecard);
   fs.writeFileSync(path.join(folder, "scorecard.md"), markdown);
   return markdown;
+}
+
+/**
+ * Renames pi to the reference agent in a rendered scorecard and appends the Anthropic sections.
+ * @param markdown - the scorecard markdown
+ * @param cells - the scorecard's cells
+ * @param model - the run's model id
+ * @param referenceAgent - the agent in pi's place
+ */
+function withReferenceAgent(markdown, cells, model, referenceAgent) {
+  const label = AGENT_LABELS[referenceAgent] || referenceAgent;
+  return `${markdown.replace(/\bpi\b/g, label)}\n\n${anthropicSections(cells, model, label)}`;
 }

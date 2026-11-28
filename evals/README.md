@@ -258,6 +258,51 @@ and in the pool of two such runs.
   `UMBRA_EVAL_PROVIDER_CONFIG` (lines inside the eval provider's table, for example
   `thinking = "off"`). Both are recorded in run.json.
 
+## Umbra against Claude Code on the Anthropic API
+
+`EVAL_UPSTREAM=anthropic` runs the suite against the Anthropic API instead of the local server, and
+adds a third agent, `claudecode` (Claude Code, `claude` on PATH or `CLAUDE_CODE_BIN`). The model is
+`claude-haiku-5-5` unless `EVAL_MODEL` names another.
+
+```
+EVAL_UPSTREAM=anthropic node evals/run.mjs run --agents umbra,claudecode --reps 3 --parallel 6 --run-id <name>
+EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent claudecode
+```
+
+- Both agents use the Claude Code login saved in `~/.claude/.credentials.json`. The access token is
+  read before every phase and handed over as `ANTHROPIC_AUTH_TOKEN` (Umbra) and
+  `CLAUDE_CODE_OAUTH_TOKEN` (Claude Code). The refresh token is never handed over. A token that
+  expires within two minutes stops the cell with a runner error, and a resume of the run tries it
+  again.
+- Claude Code runs as `claude -p --model <model> --output-format stream-json --verbose
+  --dangerously-skip-permissions --strict-mcp-config`, with `CLAUDE_CONFIG_DIR=<cell>/home`, so it
+  reads none of the person's `CLAUDE.md`, hooks, skills, plugins, memory or MCP servers, and
+  `ANTHROPIC_BASE_URL` set to the proxy. Resume is `--resume <id>`, fork adds `--fork-session`, and
+  a branch adds `--resume-session-at <entry>` with the entry before the branched prompt. The
+  variables of an outer Claude Code session (`CLAUDECODE`, `CLAUDE_CODE_*`) are removed from both
+  agents' environment.
+- Umbra gets a provider with `kind = "anthropic"` and the proxy as `base_url`.
+- The proxy forwards over HTTPS and changes nothing in the request. It reads usage from the
+  Messages API: prompt tokens are input plus cache reads plus cache writes, cached tokens are the
+  cache reads, and `cache_write_tokens` is recorded apart. The API counts thinking inside the output
+  tokens, so reasoning tokens are 0. A stop at `max_tokens` counts as a reply cut at the output
+  limit. Message hashes ignore `cache_control` fields. The step limit counts only requests that
+  offer tools.
+- The runner skips the local server check, takes the lock `~/.umbra-evals-runner-anthropic.lock`,
+  and runs `--parallel` cells at once.
+- The window rule is off (`EVAL_WINDOW_RULE=1` turns it on). Claude Code's first request is about
+  35,000 tokens, more than the 16,384 and 32,768 windows, and Claude Code compacts at about 67,000
+  tokens whatever smaller window it is given. So on a task with a window both agents are set to
+  compact at about the same prompt size: Claude Code gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=32768`
+  (`EVAL_CLAUDE_COMPACT_WINDOW`) and Umbra `compaction.context_window = 84000`
+  (`EVAL_UMBRA_COMPACT_WINDOW`), which Umbra compacts at 80% of. Requests over the task's window are
+  still counted.
+- `report --reference-agent claudecode` scores Claude Code where the pi report scores pi, names it
+  in the tables, and adds the cost at the model's rates, output tokens per task, side requests, the
+  compactions and peak prompt of each window task, and a per task pass table.
+- Each agent runs as shipped. Claude Code asks Haiku 5.5 for adaptive thinking at effort medium with
+  `max_tokens` 128000. Umbra asks for no thinking with `max_tokens` 16000.
+
 ## The tasks
 
 | Category | Tasks | What they test |
