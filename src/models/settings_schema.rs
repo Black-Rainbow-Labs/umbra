@@ -121,12 +121,12 @@ const COMPACTION_AND_MCP: &[SettingSpec] = &[
     s!("compaction.context_window", Compaction, "Context window", "Tokens. 0 asks the provider, then a built in table.", Integer { min: 0, max: 100_000_000 }, Now),
     s!("compaction.trigger_ratio", Compaction, "Trigger", "Compact when the request passes this share of the window.", Percent, Now),
     s!("compaction.target_ratio", Compaction, "Target", "A mask pass that leaves more than this share is followed by a summary.", Percent, Now),
-    s!("compaction.protect_recent_ratio", Compaction, "Protect recent", "The newest outputs worth this share of the window are never masked.", Percent, Now),
+    s!("compaction.protect_recent_ratio", Compaction, "Protect recent", "The newest outputs worth this share of the window are never masked. Empty is 10% for the Anthropic provider and 20% for the others.", Percent, Now),
     s!("compaction.protect_recent_max", Compaction, "Protect recent max", "Tokens. The protected outputs are never more than this.", Integer { min: 0, max: 100_000_000 }, Now),
     s!("compaction.min_reclaim_ratio", Compaction, "Minimum reclaim", "A mask pass must free this share of the window or it masks nothing.", Percent, Now),
     s!("compaction.min_reclaim_max", Compaction, "Minimum reclaim max", "Tokens. The minimum to free is never more than this.", Integer { min: 0, max: 100_000_000 }, Now),
     s!("compaction.keep_recent_ratio", Compaction, "Keep recent", "The newest turns worth this share of the window are kept word for word.", Percent, Now),
-    s!("compaction.keep_first_ratio", Compaction, "Keep first", "A mask pass never changes the first part of the history worth this share of the window, so the request after it reads that part from the prompt cache. 0 is off.", Percent, Now),
+    s!("compaction.keep_first_ratio", Compaction, "Keep first", "A mask pass and the summary after it never change the first part of the history worth this share of the window, so the request after them reads that part from the prompt cache. 0 is off. Empty is 28% for the Anthropic provider and off for the others.", Percent, Now),
     s!("compaction.keep_first_max", Compaction, "Keep first max", "Tokens. The kept first part is never more than this.", Integer { min: 0, max: 100_000_000 }, Now),
     s!("compaction.mask_min_chars", Compaction, "Mask minimum", "Outputs shorter than this many characters are never masked.", Integer { min: 0, max: 10_000_000 }, Now),
     s!("compaction.max_context_tokens", Compaction, "Working window cap", "Tokens. Compact as if the window were at most this size, so a long session stays fast. 0 is no cap.", Integer { min: 0, max: 100_000_000 }, Now),
@@ -267,7 +267,11 @@ mod tests {
 
     /// Returns every leaf path of the default config.
     fn default_paths() -> Vec<String> {
-        let value = toml::Value::try_from(UmbraConfig::default()).unwrap();
+        let mut config = UmbraConfig::default();
+        // Settings that are unset by default, and chosen by provider kind, still have a key.
+        config.compaction.keep_first_ratio = Some(0.0);
+        config.compaction.protect_recent_ratio = Some(0.0);
+        let value = toml::Value::try_from(config).unwrap();
         let mut paths = Vec::new();
         leaf_paths("", &value, &mut paths);
         paths

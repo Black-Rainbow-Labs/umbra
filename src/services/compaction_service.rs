@@ -43,10 +43,10 @@ pub fn budget_for(config: &CompactionConfig, window: u64) -> Budget {
         window,
         trigger: share(config.trigger_ratio),
         target: share(config.target_ratio.min(config.trigger_ratio)),
-        protect_recent: share(config.protect_recent_ratio).min(config.protect_recent_max),
+        protect_recent: share(config.protect_recent_ratio.unwrap_or(0.2)).min(config.protect_recent_max),
         min_reclaim: share(config.min_reclaim_ratio).min(config.min_reclaim_max),
         keep_recent: share(config.keep_recent_ratio),
-        keep_first: share(config.keep_first_ratio).min(config.keep_first_max),
+        keep_first: share(config.keep_first_ratio.unwrap_or(0.0)).min(config.keep_first_max),
     }
 }
 
@@ -277,13 +277,17 @@ pub struct Cut {
 }
 
 /// Finds the cut. The head is everything up to and including the first user message (the system
-/// prompt and the task). The tail is the newest turns worth at most `keep_recent` tokens, and it
-/// always starts at an assistant message, so every tool result in it follows its tool call.
+/// prompt and the task), and also the kept first part when one is marked
+/// (`compaction.keep_first_ratio`), so the request after a summary reads that part from the
+/// prompt cache. The tail is the newest turns worth at most `keep_recent` tokens, and it always
+/// starts at an assistant message, so every tool result in it follows its tool call.
 /// Returns None when there is nothing between the two to summarize.
 /// @param messages - the whole history
 /// @param keep_recent - the most tokens the tail may hold
 pub fn find_cut(messages: &[Message], keep_recent: u64) -> Option<Cut> {
-    let head_end = messages.iter().position(|m| m.role == Role::User)? + 1;
+    let task_end = messages.iter().position(|m| m.role == Role::User)? + 1;
+    let kept_end = messages.iter().position(|m| m.extra.get(KEPT_FIRST_END_KEY).and_then(Value::as_bool).unwrap_or(false)).map(|i| i + 1);
+    let head_end = kept_end.filter(|&end| end > task_end && messages.get(end).is_some_and(|m| m.role == Role::Assistant)).unwrap_or(task_end);
     let mut tail_start = messages.len();
     let mut tokens = 0;
     for index in (head_end..messages.len()).rev() {
@@ -439,6 +443,16 @@ mod tests {
 
     fn test_budget(protect: u64, min_reclaim: u64) -> Budget {
         Budget { window: 10_000, trigger: 8_000, target: 6_000, protect_recent: protect, min_reclaim, keep_recent: 1_000, keep_first: 0 }
+    }
+
+    #[test]
+    fn a_summary_keeps_the_kept_first_part_in_its_head() {
+        let mut messages = history(8, 4_000);
+        let budget = Budget { keep_first: 2_200, ..test_budget(2_000, 100) };
+        mark_kept_first(&mut messages, &budget);
+        let cut = find_cut(&messages, 1_500).unwrap();
+        assert_eq!(cut.head_end, 6, "the head runs through the kept part, ending before an assistant message");
+        assert_eq!(find_cut(&history(8, 4_000), 1_500).unwrap().head_end, 2, "without a kept part the head is the system prompt and the task");
     }
 
     #[test]

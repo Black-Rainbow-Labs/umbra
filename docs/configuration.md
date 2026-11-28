@@ -134,12 +134,12 @@ enabled = true                         # --no-compact turns it off for one run
 context_window = 0                     # tokens; 0 asks the server, then a table, then 128000
 trigger_ratio = 0.8                    # compact when the request estimate passes this
 target_ratio = 0.6                     # a mask pass that leaves more than this is followed by a summary
-protect_recent_ratio = 0.2             # the newest seen outputs worth this are never masked
+protect_recent_ratio = 0.2             # the newest seen outputs worth this are never masked; unset: 0.1 for Anthropic, 0.2 otherwise
 protect_recent_max = 40000             # ...and never more than this many tokens
 min_reclaim_ratio = 0.1                # a mask pass must free at least this
 min_reclaim_max = 20000                # ...capped at this many tokens
 keep_recent_ratio = 0.1                # the newest turns kept word for word after a summary
-keep_first_ratio = 0.0                 # a mask pass never changes the first part worth this; 0 is off
+keep_first_ratio = 0.0                 # the first part worth this is never masked or summarized; unset: 0.28 for Anthropic, 0 otherwise
 keep_first_max = 60000                 # ...and the kept first part is never more than this many tokens
 mask_min_chars = 400                   # shorter outputs are never masked
 

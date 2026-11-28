@@ -176,6 +176,19 @@ pub fn resolve_requirement_check(setting: &str, provider_kind: &str) -> String {
     }
 }
 
+/// Fills the compaction settings that are chosen by provider kind when the config leaves them
+/// unset. On Claude Haiku 5.5, a kept first part of 0.28 of the window with 0.1 protected raised
+/// the cache hit rate of the 5 requests after a compaction from 80.4% to 90.7% and the compaction
+/// pass rate from 94.4% to 98.1% (task-3026). The local model keeps the values its numbers were
+/// measured with.
+/// @param compaction - the compaction settings
+/// @param provider_kind - `anthropic`, `openai` or `replay`
+pub fn resolve_compaction(compaction: &mut CompactionConfig, provider_kind: &str) {
+    let anthropic = provider_kind == "anthropic";
+    compaction.keep_first_ratio.get_or_insert(if anthropic { 0.28 } else { 0.0 });
+    compaction.protect_recent_ratio.get_or_insert(if anthropic { 0.1 } else { 0.2 });
+}
+
 impl Default for UmbraConfig {
     /// The settings used when no config file says otherwise.
     fn default() -> Self {
@@ -558,8 +571,9 @@ pub struct CompactionConfig {
     pub trigger_ratio: f64,
     /// A mask pass that leaves the estimate above this share is followed by a summary.
     pub target_ratio: f64,
-    /// The newest command outputs worth this share of the window are never masked.
-    pub protect_recent_ratio: f64,
+    /// The newest command outputs worth this share of the window are never masked. Unset, it is
+    /// chosen by provider kind: 0.1 for the Anthropic provider, 0.2 for the others.
+    pub protect_recent_ratio: Option<f64>,
     /// The protected newest outputs are never more than this many tokens.
     pub protect_recent_max: u64,
     /// A mask pass must free at least this share of the window, or it masks nothing.
@@ -568,9 +582,11 @@ pub struct CompactionConfig {
     pub min_reclaim_max: u64,
     /// The newest turns worth this share of the window are kept word for word by a summary.
     pub keep_recent_ratio: f64,
-    /// A mask pass never changes the first part of the history worth this share of the window,
-    /// so the request after the pass reads that part from the provider's prompt cache. 0 is off.
-    pub keep_first_ratio: f64,
+    /// A mask pass, and the summary after it, never change the first part of the history worth
+    /// this share of the window, so the request after them reads that part from the provider's
+    /// prompt cache. 0 is off. Unset, it is chosen by provider kind: 0.28 for the Anthropic
+    /// provider, 0 for the others.
+    pub keep_first_ratio: Option<f64>,
     /// The kept first part is never more than this many tokens.
     pub keep_first_max: u64,
     /// Command outputs shorter than this many characters are never masked.
@@ -589,12 +605,12 @@ impl Default for CompactionConfig {
             context_window: 0,
             trigger_ratio: 0.8,
             target_ratio: 0.6,
-            protect_recent_ratio: 0.2,
+            protect_recent_ratio: None,
             protect_recent_max: 40_000,
             min_reclaim_ratio: 0.1,
             min_reclaim_max: 20_000,
             keep_recent_ratio: 0.1,
-            keep_first_ratio: 0.0,
+            keep_first_ratio: None,
             keep_first_max: 60_000,
             mask_min_chars: 400,
             max_context_tokens: 0,

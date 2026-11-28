@@ -223,6 +223,7 @@ impl Agent {
     pub fn new(mut parts: AgentParts) -> Self {
         let kind = parts.provider.describe()["provider"].as_str().unwrap_or("").to_string();
         parts.config.requirement_check = crate::models::config::resolve_requirement_check(&parts.config.requirement_check, &kind);
+        crate::models::config::resolve_compaction(&mut parts.config.compaction, &kind);
         let templates = Templates::resolve(&parts.config.templates, parts.config.action_format, parts.config.finish);
         let mcp_tools = parts.mcp.ready_tools();
         let mcp_version = parts.mcp.version();
@@ -1906,6 +1907,15 @@ mod tests {
         assert_eq!(crate::models::config::resolve_requirement_check("auto", "anthropic"), "off");
         assert_eq!(crate::models::config::resolve_requirement_check("auto", "openai"), "short");
         assert_eq!(crate::models::config::resolve_requirement_check("short", "anthropic"), "short", "a value the user set wins");
+        let mut claude = crate::models::config::CompactionConfig::default();
+        crate::models::config::resolve_compaction(&mut claude, "anthropic");
+        assert_eq!((claude.keep_first_ratio, claude.protect_recent_ratio), (Some(0.28), Some(0.1)));
+        let mut local = crate::models::config::CompactionConfig::default();
+        crate::models::config::resolve_compaction(&mut local, "openai");
+        assert_eq!((local.keep_first_ratio, local.protect_recent_ratio), (Some(0.0), Some(0.2)));
+        let mut set = crate::models::config::CompactionConfig { protect_recent_ratio: Some(0.3), ..Default::default() };
+        crate::models::config::resolve_compaction(&mut set, "anthropic");
+        assert_eq!(set.protect_recent_ratio, Some(0.3), "a value the user set wins");
         assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
         assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
         assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");
