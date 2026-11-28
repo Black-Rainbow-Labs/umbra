@@ -484,7 +484,28 @@ fn candidates(word: &Word) -> Vec<Candidate> {
         return word.text.split('=').filter(|p| !p.is_empty()).map(|p| Candidate { text: p.to_string(), relative_allowed: !word.code }).collect();
     }
     let separators = |c: char| c.is_whitespace() || "'\"`(),;=[]{}".contains(c);
-    word.text.split(separators).filter(|p| looks_absolute(p) && !p.starts_with("//") && *p != "/").map(|p| Candidate { text: p.to_string(), relative_allowed: false }).collect()
+    without_match_operators(&word.text).split(separators).filter(|p| looks_absolute(p) && !p.starts_with("//") && *p != "/").map(|p| Candidate { text: p.to_string(), relative_allowed: false }).collect()
+}
+
+/// Removes the `~` of the match operators `=~` and `!~` (Perl, Ruby, awk, bash `[[ ]]`) from a
+/// script, so `$line =~ s/a/b/` is not read as the home folder. A `~` followed by a slash, as in
+/// `PATH=~/bin`, is kept.
+/// @param text - the script text
+fn without_match_operators(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        out.push(ch);
+        if (ch == '=' || ch == '!') && chars.peek() == Some(&'~') {
+            let mut ahead = chars.clone();
+            ahead.next();
+            if !matches!(ahead.peek(), Some('/') | Some('\\')) {
+                chars.next();
+                out.push(' ');
+            }
+        }
+    }
+    out
 }
 
 /// Returns true when a word starts the way an absolute path does.
@@ -519,6 +540,15 @@ mod tests {
         assert_eq!(g.outside_paths("cd .. && ls", &root), vec![".."]);
         assert_eq!(g.outside_paths("find / -name a", &root), vec!["/"]);
         assert_eq!(g.outside_paths("ls $HOME", &root), vec!["$HOME"]);
+    }
+
+    #[test]
+    fn a_match_operator_in_a_script_is_not_the_home_folder() {
+        let g = guard();
+        let root = g.root_display.clone();
+        assert!(g.outside_paths("perl -e 'my @l = <STDIN>; $l[0] =~ s/a/b/; print @l' < in.txt", &root).is_empty());
+        assert!(g.outside_paths("awk '$1 !~ /x/' in.txt", &root).is_empty());
+        assert_eq!(g.outside_paths("bash -c 'PATH=~/bin:$PATH ls'", &root), vec!["~/bin:$PATH"]);
     }
 
     #[cfg(unix)]
