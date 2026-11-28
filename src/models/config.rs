@@ -62,14 +62,54 @@ pub struct UmbraConfig {
     /// and compare the result with the request. Once per turn. Off by default: in task-2617 (E3) it
     /// did not raise the hard tier pass rate by more than the noise band and cost 30% more tokens.
     pub finish_check: bool,
-    /// How the model is asked to check each stated requirement before its final reply. `off`
-    /// (default); `prompt`, one line in the system prompt; `message`, one short message, once per
+    /// How the model is asked to check each stated requirement before its final reply. `off`;
+    /// `prompt`, one line in the system prompt; `message`, one short message, once per
     /// turn, when the model ends a turn in which it changed files and the request has a list of
-    /// five or more items.
+    /// five or more items; `short`, one short message, once per turn, when the model ends a turn
+    /// that changed files within `requirement_check_max_requests` model calls (task-2766, E42), the default.
     pub requirement_check: String,
+    /// With `requirement_check = "short"`: the most model calls a turn may have used for the
+    /// message to be sent. 10 by default.
+    pub requirement_check_max_requests: usize,
+    /// With `requirement_check = "short"`: the wording of the message. `probe` asks
+    /// for inputs the examples do not show; `nearest` asks for one command that runs them and says
+    /// to treat an input the rules do not settle like the nearest one they name (task-2766, E46);
+    /// `unrun` asks the same for inputs the model has not run yet (E51); `mirror` also asks for each invalid input the request names, repeated in every other part of the input (E52); `count` also asks for at least five invalid inputs the request does not name (E52);
+    /// `count_new` sends the `count` text when the turn created a source file and `nearest` otherwise (E52b);
+    /// `changed_only` sends `nearest` when the turn created a source file and otherwise the `nearest` text with a fix
+    /// allowed only in a file the turn already changed (E54). `changed_only` is the default: config-default passed 24 of
+    /// 24 with it after a check that led to an edit of a forbidden file failed a full run. `changed_names` is `changed_only`
+    /// with one more sentence in a turn that created no source file, asking to compare every name the request spells out (E55).
+    /// `changed_listed` is `changed_only` followed, when the turn added test definitions, by the list of those names (E57).
+    pub requirement_check_wording: String,
+    /// With `requirement_check = "short"`: how the replies after the message think. `on`;
+    /// `first_off` (default), the reply right after it with thinking off (task-2766, E42b); `off`, every reply
+    /// until the turn ends with thinking off (E42c).
+    pub requirement_check_thinking: String,
+    /// With `requirement_check = "short"`: send the message only when the turn changed a source
+    /// code file, such as `.js`, `.py` or `.rs` (task-2766, E42d). True by default.
+    pub requirement_check_code_only: bool,
     /// Offer the `edit` tool beside `bash` in tool mode: an exact text replacement that keeps the
-    /// file's line endings and encoding.
+    /// file's line endings and encoding. On by default (task-2766, E5b): with it, edit-precision
+    /// failed 2 cells in 300 against 10 with `bash` alone.
     pub edit_tool: bool,
+    /// The `edit` tool's description also says to add lines at the end of a file with bash
+    /// (task-2766, E43). Off by default.
+    pub edit_tool_append_hint: bool,
+    /// A command result with return code 0 and no output is sent as one short line,
+    /// `{"returncode": 0, "output": ""}`, with no line breaks or indentation (task-2766, E44b).
+    /// On by default.
+    pub compact_empty_result: bool,
+    /// In tool mode, a reply with no tool call whose text holds tool call markup (`<tool_call>` and
+    /// `<function=`) is sent back as a format error instead of ending the turn (task-2766, E49).
+    /// On by default: such replies ended the turn in 2 of 5,681 eval cells, and both cells failed.
+    pub text_tool_call_check: bool,
+    /// When this many replies in a row in a turn each run the same short command (equal once digits
+    /// are replaced, return code 0, at most 200 characters of output), the last result gets one line
+    /// saying independent commands can go in one reply as several tool calls; once per turn
+    /// (task-2766, E50). 3 by default: long-300-resume then ran under 100 requests in 11 of 12 cells,
+    /// against 5 of 15 without it. 0 turns it off.
+    pub repeat_notice_after: usize,
     /// Add a line to the system prompt in tool mode asking the model to send commands that do not
     /// depend on each other, such as reading three files, as several tool calls in one reply.
     pub batch_commands: bool,
@@ -134,8 +174,16 @@ impl Default for UmbraConfig {
             wall_time_limit_seconds: 0,
             max_consecutive_format_errors: 3,
             finish_check: false,
-            requirement_check: "off".into(),
-            edit_tool: false,
+            requirement_check: "short".into(),
+            requirement_check_max_requests: 10,
+            requirement_check_wording: "changed_only".into(),
+            requirement_check_thinking: "first_off".into(),
+            requirement_check_code_only: true,
+            edit_tool: true,
+            edit_tool_append_hint: false,
+            compact_empty_result: true,
+            text_tool_call_check: true,
+            repeat_notice_after: 3,
             batch_commands: false,
             output_spill: false,
             confirm_exit: true,
@@ -198,6 +246,36 @@ pub struct EnvironmentConfig {
     /// The most characters of a command's output the model is shown, half from the start and half
     /// from the end (task-2712, E30). At 20,000 or more the system prompt asks for whole file reads.
     pub output_limit_chars: usize,
+    /// Local only: a command result names the shell's directory, as a path from the working
+    /// directory, whenever the shell is in a folder below it (task-2766, E34). At the working
+    /// directory itself the field is left out. On by default.
+    pub show_cwd: bool,
+    /// Local only: a command result lists the files the command changed in the working directory,
+    /// with the lines changed and any change of line endings, byte order mark or final newline
+    /// (task-2766, E35 and E35b). On by default. Off for a session whose working directory has more
+    /// than 5,000 files.
+    pub change_summary: bool,
+    /// Local only, with `change_summary`: when a command adds a run of non ASCII characters to a
+    /// changed file, and that run appears nowhere in the file before, the task, or any output so
+    /// far, the file's entry says so and names the code points, with the closest text in the
+    /// person's messages (task-2766, E38 and E38b). On by default: with it, unicode-locale-entry
+    /// passed 96 of 96 against 11 failures in 240 cells before.
+    pub unseen_text_check: bool,
+    /// Local only, with `change_summary`: the list leaves out a file the command only appended
+    /// whole lines to with `>>` and names, in the file's own line ending (task-2766, E44). On by
+    /// default: long-300-resume fell from 5.30M to 4.02M prompt tokens a cell with no pass lost.
+    pub change_summary_skip_appends: bool,
+    /// Local posix shells only: each command is written to a script file in the temp folder and the
+    /// shell runs the file, instead of taking the text after `-c` (task-2766, E53). Git bash on
+    /// Windows cuts a `-c` argument at about 8,170 characters and turns two backslashes in a row
+    /// into one, so a file written with a long heredoc arrived cut off. On by default: on the long
+    /// hard tasks no heredoc was cut, and reasoning fell from 12,745 to 11,421 a cell.
+    pub command_file: bool,
+    /// Local only: a line of command output that is not valid UTF-8 is decoded with the Windows ANSI code
+    /// page (1252 on an English system) instead of as UTF-8 with U+FFFD for each bad byte (task-2766, E56).
+    /// Python on Windows writes to a pipe in that code page, so every accented letter it printed reached the
+    /// model as U+FFFD. Lines that are valid UTF-8 are not changed. Other systems keep the UTF-8 decode.
+    pub output_code_page: bool,
     pub image: String,
     pub docker_executable: String,
     pub run_args: Vec<String>,
@@ -222,6 +300,12 @@ impl Default for EnvironmentConfig {
             workspace_guard: "block".into(),
             allowed_paths: Vec::new(),
             output_limit_chars: 10_000,
+            show_cwd: true,
+            change_summary: true,
+            unseen_text_check: true,
+            change_summary_skip_appends: true,
+            command_file: true,
+            output_code_page: false,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
@@ -265,6 +349,27 @@ pub struct ProviderConfig {
     /// server, exactly as it was streamed. A server that renders thinking into the prompt can then
     /// reuse its prompt cache for the whole history. On unless set to false.
     pub send_reasoning: Option<bool>,
+    /// OpenAI compatible servers only, with `send_reasoning`: only the last N assistant replies of
+    /// the history are sent with their reasoning text; older replies are sent without it
+    /// (task-2766, E45). The session keeps every reply's reasoning. Unset sends it for every reply.
+    pub reasoning_history: Option<usize>,
+    /// OpenAI compatible servers only, with `send_reasoning`: replies before a floor are sent
+    /// without their reasoning text. The floor moves to the last `reasoning_floor_keep` replies
+    /// only when the reasoning between it and them reaches this many tokens and
+    /// `reasoning_floor_share` of the last prompt, so the requests between two moves extend each
+    /// other and the server's prompt cache holds (task-2766, E47). The floor is worked out again
+    /// from the history on every request, so a resumed session sends the same requests. Unset
+    /// means 2,000 unless `reasoning_history` is set; 0 sends every reply's reasoning.
+    pub reasoning_floor_tokens: Option<u64>,
+    /// With `reasoning_floor_tokens`: the share of the last prompt the reasoning must reach (default 0.15).
+    pub reasoning_floor_share: Option<f64>,
+    /// With `reasoning_floor_tokens`: the last replies that always keep their reasoning (default 2).
+    pub reasoning_floor_keep: Option<usize>,
+    /// With `reasoning_floor_tokens`: in replies before the floor, a tool call argument text longer
+    /// than this many characters keeps its first line and a note in place of the rest (task-2766,
+    /// E47b). It changes only requests after a floor move, which already miss the cache. Unset sends
+    /// every argument whole.
+    pub reasoning_floor_elide_chars: Option<usize>,
     /// OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true`, so a
     /// Qwen style chat template keeps the reasoning of earlier turns. Defaults to on for a server
     /// on this machine and off for any other server.
@@ -283,6 +388,18 @@ pub struct ProviderConfig {
     /// How the reply after a cut is asked for: `thinking_off` (the default) sends
     /// `chat_template_kwargs.enable_thinking: false`, `thinking_on` leaves thinking on.
     pub reply_limit_resend: Option<String>,
+    /// OpenAI compatible servers: the most reasoning tokens one agent reply may spend (task-2766,
+    /// E33). The server ends the thinking at this many tokens inside the same reply, and the model
+    /// answers from what it has thought. Sent as `reasoning_budget_field`. Not sent on compaction
+    /// summaries, session titles, or a request with thinking off. Unset or 0 sends nothing.
+    pub reasoning_budget: Option<u32>,
+    /// The budget used in place of `reasoning_budget` once the current turn has changed a file: a
+    /// successful `edit`, or a command whose result lists changed files (task-2766, Fable advice
+    /// task-2788). Unset or 0 keeps `reasoning_budget` for the whole turn.
+    pub reasoning_budget_after_change: Option<u32>,
+    /// The request field that carries `reasoning_budget`: `thinking_budget` (NInfer, the default)
+    /// or `thinking_token_budget` (vLLM).
+    pub reasoning_budget_field: Option<String>,
 }
 
 /// Which other harnesses' files Umbra reads. All are on by default.

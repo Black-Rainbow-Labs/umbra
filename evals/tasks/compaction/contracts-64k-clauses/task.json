@@ -1,5 +1,6 @@
 {
   "id": "contracts-64k-clauses",
+  "outputs": ["report.txt"],
   "contextWindow": 65536,
   "stepLimit": 110,
   "timeoutSeconds": 2700,

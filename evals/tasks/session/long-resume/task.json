@@ -1,5 +1,6 @@
 {
   "id": "long-resume",
+  "outputs": ["markers.txt", "summary.json"],
   "scenario": "long-resume",
   "timeoutSeconds": 1800,
   "stepLimit": 100,

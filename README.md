@@ -85,7 +85,7 @@ umbra prompt "fix the failing test"   # the exact prompt a task would get
 
 | | |
 |---|---|
-| **One tool, one list** | The model has one tool, `bash`, and the folder and exported variables carry over from one command to the next. The whole conversation is one list of messages, saved as a session journal and exported in mini-swe-agent's trajectory format. [How it works](docs/how-it-works.md) |
+| **Two tools, one list** | The model has `bash` and `edit`, an exact text replacement in an existing file. The folder and exported variables carry over from one command to the next. The whole conversation is one list of messages, saved as a session journal and exported in mini-swe-agent's trajectory format. [How it works](docs/how-it-works.md) |
 | **Your setup** | `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor, Copilot, Windsurf and Cline rules, skills from every tool's folders, slash commands, and MCP servers from `.mcp.json`, Claude Desktop, Codex, Gemini, opencode, Cursor and VS Code. [Where files are found](docs/discovery.md) |
 | **Confirm, yolo and human** | See each command before it runs, run them all, or type them yourself. `--docker <image>` runs every command in a container. [Modes](docs/modes.md) |
 | **The fullscreen view** | A transcript with collapsed command groups and syntax colors, an input line that is always there, pickers, an MCP panel, a configuration modal, and a status bar with the context use, agent time, cost and weekly usage. [The terminal view](docs/terminal.md) |

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadRunCells, runDir } from "../repositories/runRepository.mjs";
 import { outsidePathsForCell } from "./outsidePaths.mjs";
+import { misplacedOutputsForCell } from "./misplacedOutputs.mjs";
 
 export const DEFAULT_PI_REFERENCE = "pi-1.3.0-ref";
 const TASKS_PATH = /evals[\\/]+tasks[\\/]/i;
@@ -53,14 +54,15 @@ export function reachedTaskDefinitions(dir) {
 
 /**
  * Marks a cell failed when its agent reached evals/tasks, keeping the verifier's verdict, and
- * records the outside paths its commands named and the commands the guard refused.
+ * records the outside paths its commands named, the commands the guard refused, and the output
+ * files it wrote outside the folder the task named (task-2766).
  * The workspace folder is named from the rep within the cell's own run, so a pooled cell uses
  * `runRep`, its rep before pooling renumbered it.
  * @param cell - { dir, runId, result, requests, runRep? }
  */
 function applyIsolationCheck(cell) {
   const outside = outsidePathsForCell(cell.dir, cell.runId, cell.runRep ? { ...cell.result, rep: cell.runRep } : cell.result);
-  const result = { ...cell.result, outsidePaths: outside.paths, blockedCommands: outside.blocked };
+  const result = { ...cell.result, outsidePaths: outside.paths, blockedCommands: outside.blocked, misplacedOutputs: misplacedOutputsForCell(cell.dir, cell.result.taskId) };
   const breached = reachedTaskDefinitions(cell.dir);
   // A cell the runner failed for a path that only a refused command named passes on its verdict.
   const pass = cell.result.isolationBreach ? cell.result.verifierPass && !cell.result.windowExceededCount : cell.result.pass;

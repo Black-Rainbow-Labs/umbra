@@ -1,5 +1,6 @@
 {
   "id": "inventory-64k-reconcile",
+  "outputs": ["reconcile.json"],
   "contextWindow": 65536,
   "stepLimit": 120,
   "timeoutSeconds": 2700,

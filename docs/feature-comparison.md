@@ -10,7 +10,7 @@ what the suite in `evals/` measured, and says `not measured` for every other row
 | Native tool calling | yes | yes | yes | yes | yes | not measured |
 | Text actions for models without tool calling | yes (`--text`) | yes | no | no | no | not measured |
 | The shell keeps its folder and variables between commands | yes, by default (`environment.persistent_shell`) | no | yes | yes | yes | not measured |
-| Dedicated file read and edit tools | no, the model uses bash | no | yes | yes | yes | not measured |
+| Dedicated file read and edit tools | an `edit` tool (`edit_tool`); files are read with bash | no | yes | yes | yes | not measured |
 | Run commands in Docker | yes (`--docker`) | yes | sandboxing | sandboxing | no | not measured |
 | Confirm before each command | yes | yes | yes | yes | yes | not measured |
 | Human mode (you type the commands) | yes | yes | no | no | no | not measured |
@@ -55,7 +55,7 @@ browser.
 
 | Left out | What to use instead |
 |---|---|
-| Dedicated file read and edit tools | The model reads with `cat` and `sed -n`, and edits with `sed` or a heredoc. Each edit is a command you can read and run again |
+| A dedicated file read tool | The model reads with `cat` and `sed -n`. Each read is a command you can read and run again |
 | Subagents | Run a second Umbra in another terminal, or have the agent run `umbra -q -t "<task>" --exit-immediately` as a command |
 | Hooks | `whitelist_actions` for commands that may run without asking, and confirm mode for the rest |
 | Plan mode and a todo list tool | Ask for a plan in the task. The model writes it in its reply and the turn ends, so you can answer it |

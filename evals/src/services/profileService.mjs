@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { scorecardCells } from "./scorecardCells.mjs";
+import { replyBands, budgetCounts } from "./replyStats.mjs";
 
 const THRESHOLDS = [1000, 2000, 3000, 4000];
 const LIMITS = [2000, 3000, 4000, 6000, 8000];
@@ -88,6 +89,7 @@ export function agentProfile(cells) {
   return {
     reps, cells: cells.length, requests: all.length, reasoningPerRep: total / reps,
     percentiles: Object.fromEntries([50, 90, 95, 99, 100].map((p) => [p, percentile(sorted, p)])), above, byPosition, replyLimits,
+    bands: replyBands(cells, reps), budget: budgetCounts(cells),
     byCategory: perRepByKey(cells, (c) => c.result.category, reps), byTask: perRepByKey(cells, (c) => c.result.taskId, reps),
     toolCalls: { replies: replies.length, withTools: toolReplies.length, multi: toolReplies.filter((n) => n > 1).length, mean: toolReplies.length ? toolReplies.reduce((a, b) => a + b, 0) / toolReplies.length : 0 },
   };
@@ -102,6 +104,20 @@ function n0(n) {
 }
 
 /**
+ * Renders the reply size table and the reasoning budget counts of one agent (task-2766).
+ * @param p - the profile
+ */
+function renderBands(p) {
+  const lines = ["| Reasoning tokens in one reply | Replies per rep | Reasoning tokens per rep |", "|---|---|---|"];
+  lines.push(...p.bands.map((b) => `| ${b.label} | ${b.replies.toFixed(2)} | ${n0(b.reasoning)} |`), "");
+  const b = p.budget;
+  if (!b.requestsWithBudget) return [...lines, "No request sent a reasoning budget.", ""];
+  const hit = b.cacheHitAfter === null ? "n/a" : `${(b.cacheHitAfter * 100).toFixed(1)}%`;
+  lines.push(`Reasoning budget: ${b.requestsWithBudget} requests sent one; ${b.reached} replies reached it; ${b.acted} of those (${b.reached ? ((b.acted / b.reached) * 100).toFixed(1) : 0}%) have a tool call or end the turn with text; cache hit rate of the ${b.followers} requests that follow them: ${hit}.`, "");
+  return lines;
+}
+
+/**
  * Renders the tables of one agent's profile as markdown lines.
  * @param agent - the agent name
  * @param p - the profile
@@ -111,6 +127,7 @@ function renderAgent(agent, p, topTasks) {
   const lines = [`## ${agent}`, "", `${p.cells} cells, ${p.reps} reps, ${n0(p.requests)} requests, ${n0(p.reasoningPerRep)} reasoning tokens per rep.`, ""];
   lines.push(`Reasoning tokens per request: median ${n0(p.percentiles[50])}, 90th ${n0(p.percentiles[90])}, 95th ${n0(p.percentiles[95])}, 99th ${n0(p.percentiles[99])}, largest ${n0(p.percentiles[100])}.`, "");
   lines.push("| Requests above | Requests | Share of reasoning tokens |", "|---|---|---|", ...p.above.map((a) => `| ${n0(a.threshold)} | ${a.requests} | ${(a.share * 100).toFixed(1)}% |`), "");
+  lines.push(...renderBands(p));
   lines.push("| Reply limit | Reasoning above the limit, per rep | Replies still thinking at the limit | Replies cut after thinking ended |", "|---|---|---|---|", ...p.replyLimits.map((r) => `| ${n0(r.limit)} | ${n0(r.savedPerRep)} | ${r.cutWhileThinking} | ${r.cutAfterThinking} (${((r.cutAfterThinking / Math.max(1, r.replies)) * 100).toFixed(1)}%) |`), "");
   lines.push("| Request position in the cell | Reasoning tokens per rep |", "|---|---|", ...p.byPosition.map((b) => `| ${b.label} | ${n0(b.reasoning)} |`), "");
   lines.push("| Category | Reasoning per rep | Requests per passed cell | Passed |", "|---|---|---|---|");
@@ -125,7 +142,7 @@ function renderAgent(agent, p, topTasks) {
 /**
  * Builds and prints the profile of a run, comparing with the pi reference when the run is Umbra
  * only, and writes profile.md and profile.json into the run folder.
- * @param runId - the run id
+ * @param runId - the run id, or a list of run ids whose Umbra cells are pooled
  * @param referenceRunId - the pi reference, or null for the default
  * @param runFolder - the run folder to write into
  */
@@ -133,7 +150,8 @@ export function writeProfile(runId, referenceRunId, runFolder) {
   const { cells } = scorecardCells(runId, referenceRunId);
   const agents = [...new Set(cells.map((c) => c.result.agent))].sort();
   const profiles = Object.fromEntries(agents.map((agent) => [agent, agentProfile(cells.filter((c) => c.result.agent === agent))]));
-  const lines = [`# Reasoning profile: ${runId}`, "", ...agents.flatMap((agent) => renderAgent(agent, profiles[agent], 15))];
+  const lines = [`# Reasoning profile: ${Array.isArray(runId) ? `pool of ${runId.join(", ")}` : runId}`, "", ...agents.flatMap((agent) => renderAgent(agent, profiles[agent], 15))];
+  fs.mkdirSync(runFolder, { recursive: true });
   fs.writeFileSync(path.join(runFolder, "profile.json"), JSON.stringify(profiles, null, 2));
   fs.writeFileSync(path.join(runFolder, "profile.md"), lines.join("\n"));
   return lines.join("\n");

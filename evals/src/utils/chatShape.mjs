@@ -76,7 +76,7 @@ export function normalizeUsage(usage) {
  * @param onFirstContent - called once when the first content, reasoning or tool call delta arrives
  */
 export function createSseTracker(onFirstContent) {
-  const state = { buffer: "", usage: null, timings: null, finishReason: null, hasToolCall: false, sawContent: false, chunks: 0 };
+  const state = { buffer: "", usage: null, timings: null, finishReason: null, hasToolCall: false, sawContent: false, chunks: 0, text: { content: "", reasoning: "", toolCalls: [] } };
   const push = (text) => {
     state.buffer += text;
     let index = state.buffer.indexOf("\n");
@@ -107,8 +107,27 @@ function readSseData(state, data, onFirstContent) {
     const delta = choice.delta || {};
     if (choice.finish_reason) state.finishReason = choice.finish_reason;
     if (Array.isArray(delta.tool_calls) && delta.tool_calls.length) state.hasToolCall = true;
+    collectReplyText(state.text, delta);
     const hasText = Boolean(delta.content || delta.reasoning_content || delta.reasoning || state.hasToolCall);
     if (hasText && !state.sawContent) { state.sawContent = true; onFirstContent(); }
+  }
+}
+
+/**
+ * Appends one stream delta's text to the reply text kept for a reply cut at the output limit
+ * (task-2766): content, reasoning and each tool call's name and arguments.
+ * @param text - { content, reasoning, toolCalls }, changed in place
+ * @param delta - the choice delta
+ */
+function collectReplyText(text, delta) {
+  if (typeof delta.content === "string") text.content += delta.content;
+  const reasoning = delta.reasoning_content ?? delta.reasoning;
+  if (typeof reasoning === "string") text.reasoning += reasoning;
+  for (const call of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+    const index = Number.isInteger(call.index) ? call.index : text.toolCalls.length;
+    const entry = (text.toolCalls[index] ||= { name: "", arguments: "" });
+    if (call.function?.name) entry.name += call.function.name;
+    if (call.function?.arguments) entry.arguments += call.function.arguments;
   }
 }
 
@@ -124,6 +143,7 @@ export function describeJsonResponse(json) {
     timings: json?.timings || null,
     finishReason: choice.finish_reason || null,
     hasToolCall: Array.isArray(toolCalls) && toolCalls.length > 0,
+    text: { content: choice.message?.content || "", reasoning: choice.message?.reasoning_content || choice.message?.reasoning || "", toolCalls: (toolCalls || []).map((c) => ({ name: c.function?.name || "", arguments: c.function?.arguments || "" })) },
   };
 }
 

@@ -1,5 +1,6 @@
 {
   "id": "facts-report",
+  "outputs": ["keywords.txt", "report.json"],
   "contextWindow": 32768,
   "stepLimit": 150,
   "timeoutSeconds": 2400,

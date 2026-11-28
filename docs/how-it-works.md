@@ -49,12 +49,22 @@ flowchart TD
 
 ## A few rules shape everything else
 
-- **The model has one tool: `bash`.** It reads files with `cat`, edits them with `sed` or a
-  heredoc, and runs tests the way you would. MCP tools are added next to it.
+- **The model has two tools: `bash` and `edit`.** It reads files with `cat`, writes new files
+  with a heredoc, changes an existing file with `edit`, an exact replacement that must match once,
+  and runs tests the way you would (`edit_tool`, on by default; off, it edits with `sed`). MCP
+  tools are added next to them.
 - **Every command runs in a new shell process, and the shell state carries over.** A command starts
   in the folder and with the exported variables the previous command ended with, as if one shell
   were kept for the session (`environment.persistent_shell`, on by default since task-2643; off,
-  every command starts fresh and the model writes `cd src && make` in one command).
+  every command starts fresh and the model writes `cd src && make` in one command). A command's
+  result names the folder the shell is in whenever that is a folder below the working directory,
+  such as `"cwd": "notes"`, so the model can see that an earlier `cd` is still in effect
+  (`environment.show_cwd`, on by default). A command's result also lists the files it changed, such as
+  `"M Makefile: 1 line added at line 1744; line endings LF -> CRLF on 1743 lines"`, so an edit
+  that touched more than it meant to is visible (`environment.change_summary`, on by default).
+  When a command adds non ASCII text that appears nowhere in the file before, the request or
+  any output, the entry names it with its code points and the closest text in the request, so a
+  miscopied character can be checked (`environment.unseen_text_check`, on by default).
 - **Commands stay in the working directory.** A command whose text names a path outside it, such
   as `find ~ -name x` or `cat ../../other/file`, is not run, and the model is told to work inside
   the working directory (`environment.workspace_guard`, `block` by default). A path you typed in a

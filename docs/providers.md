@@ -131,6 +131,36 @@ extra_body = { chat_template_kwargs = { enable_thinking = false } }
 
 `extra_body` fields are added to every request, which is how to pass server specific options.
 
+### A reasoning budget for one reply
+
+A thinking model can spend a whole reply on reasoning and reach `max_tokens` before it writes a
+command. `reasoning_budget` asks the server to stop the thinking earlier. At the budget the server
+adds a closing sentence and the end of the thinking to the same reply, and the model writes its
+answer from what it has thought. There is no second request and the prompt does not change, so the
+prompt cache still matches.
+
+```toml
+[providers.local]
+kind = "openai"
+base_url = "http://127.0.0.1:8080/v1"
+reasoning_budget = 8000
+```
+
+- Umbra sends the budget on the requests of the agent loop only. A compaction summary and a session
+  title never carry it, and neither does a request with thinking off.
+- The budget must be below `max_tokens` (16,000 for a server on this machine when `max_tokens` is
+  not set). A larger budget stops Umbra at startup with a message that names both values.
+- When `reply_limit` is set below the budget, the budget is not sent on those requests.
+- `reasoning_budget_after_change` sets a second budget for the rest of a turn once the turn has
+  changed a file: an `edit` that succeeded, or a command whose result lists changed files
+  (`environment.change_summary`). The next message you send starts again with
+  `reasoning_budget`. It also must be below `max_tokens`, and it has no effect without
+  `reasoning_budget`.
+- The field name differs by server. NInfer reads `thinking_budget` on `/v1/chat/completions` and
+  needs at least 1,024. vLLM reads `thinking_token_budget`. A llama.cpp server sets its budget with
+  its own `--reasoning-budget` flag instead. A server that does not know the field may reject the
+  request, so the setting is unset by default.
+
 ### Reasoning and the prompt cache
 
 A local model such as Qwen streams its reasoning before its answer, in a field named
@@ -143,6 +173,9 @@ which asks a Qwen style chat template to keep the reasoning of earlier turns.
 | Setting | Default | What it does |
 |---|---|---|
 | `send_reasoning` | true | Send each assistant message's reasoning back to the server |
+| `reasoning_floor_tokens` | 2000 | Replies before a floor are sent without their reasoning. The floor moves to the last `reasoning_floor_keep` replies (default 2) only when that would remove at least this many reasoning tokens and at least `reasoning_floor_share` (default 0.15) of the last prompt, so the requests between two moves share their beginning and the server's prompt cache holds. 0 sends the reasoning with every reply. When only `reasoning_history` is set, it is used instead |
+| `reasoning_floor_elide_chars` | unset | With `reasoning_floor_tokens`: in replies before the floor, a tool call argument longer than this many characters is sent as its first line and a note giving how many characters were left out. The argument text that would be cut counts toward the floor at 4 characters a token, so a session that writes large files and reasons little also moves it. The session keeps the whole argument |
+| `reasoning_history` | unset | Send the reasoning back with only the last N assistant messages; older messages are sent without it. The session keeps all of it |
 | `preserve_thinking` | true for a server on this machine, false for any other | Send `chat_template_kwargs.preserve_thinking: true` |
 
 Each assistant message in the trajectory keeps a timing record in `extra.timing`: the total time,
@@ -168,9 +201,13 @@ rate can be read from the file.
 | `max_retries` | Retries after the first attempt (default 9) |
 | `stream` | OpenAI compatible servers only: stream replies (default true). Set it to false for a server that rejects `stream` or `stream_options`. |
 | `send_reasoning` | OpenAI compatible servers only: send the streamed reasoning back with each assistant message (default true) |
+| `reasoning_history` | OpenAI compatible servers only, with `send_reasoning`: send the reasoning back with only the last N assistant messages of the history (default unset, every message). A long turn then carries less text in each request, and the server's prompt cache starts again from the oldest message that changed |
 | `preserve_thinking` | OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true` (default true for a server on this machine) |
 | `reply_limit` | OpenAI compatible servers only: the `max_tokens` of an ordinary reply, below `max_tokens`. A reply cut at this limit while the model was still thinking is kept in the history with its reasoning and without its text or tool calls, the model is told "Your thinking reached the limit for one reply. Act now: send the next command, or the final answer if you are finished.", and the next request has the normal `max_tokens`. Compaction summaries always have the normal `max_tokens`. Unset or `0` means no reply limit, and `thinking = "off"` turns it off. On the local Qwen model the eval suite uses, a limit of 4,000 lowered reasoning tokens by about 15% and the hard tier pass rate by about 7 points, so it is not on by default. After a cut reply with no reasoning in it, the limit is not sent again for the rest of the session, because a model that does not think gains nothing from it. |
 | `reply_limit_resend` | `thinking_off` (the default) asks the reply after a cut with `chat_template_kwargs.enable_thinking: false`, so it acts on the thinking it already did. `thinking_on` leaves thinking on. |
+| `reasoning_budget` | OpenAI compatible servers only: the most reasoning tokens one reply may spend. Umbra sends it in the field named by `reasoning_budget_field`, and a server that supports it ends the thinking at that many tokens inside the same reply. See [a reasoning budget for one reply](#a-reasoning-budget-for-one-reply). Unset or `0` sends nothing. |
+| `reasoning_budget_after_change` | The reasoning budget once the current turn has changed a file, in place of `reasoning_budget`. Unset or `0` keeps `reasoning_budget` for the whole turn |
+| `reasoning_budget_field` | The request field that carries `reasoning_budget`: `thinking_budget` (the default, NInfer) or `thinking_token_budget` (vLLM) |
 | `replay_file` | Replay only: the script file |
 
 ## Testing a provider

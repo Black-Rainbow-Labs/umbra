@@ -11,7 +11,9 @@ use serde_json::{json, Value};
 use wait_timeout::ChildExt;
 
 use super::Environment;
+use crate::services::change_summary_service::{added_test_names, changes_since, drop_named_appends, new_text_runs, take_snapshot, Snapshot};
 use crate::models::action::Observation;
+use crate::utils::output_text::decode_output;
 use crate::models::config::EnvironmentConfig;
 use crate::utils::interrupt;
 use crate::utils::process::{own_process_group, ProcessJob};
@@ -24,6 +26,18 @@ pub struct LocalEnvironment {
     /// With `persistent_shell`: the file each command saves its working directory and exported
     /// variables to, and the next command reads them from (task-2617, E10).
     state_file: Option<PathBuf>,
+    /// With `change_summary`: the working directory as the last command left it (E35).
+    changes: ChangeState,
+}
+
+/// Where the change summary is in a session.
+enum ChangeState {
+    /// Not taken yet: the first command takes it.
+    NotTaken,
+    /// The working directory after the last command.
+    Taken(Snapshot),
+    /// The setting is off, or the working directory has too many files.
+    Off,
 }
 
 impl LocalEnvironment {
@@ -34,7 +48,8 @@ impl LocalEnvironment {
         let cwd = if config.cwd.is_empty() { default_cwd.to_path_buf() } else { PathBuf::from(&config.cwd) };
         let shell = if config.shell.is_empty() { find_default_shell() } else { config.shell.clone() };
         let state_file = (config.persistent_shell && is_posix_shell(&shell)).then(new_state_file);
-        LocalEnvironment { config, cwd, shell, state_file }
+        let changes = if config.change_summary { ChangeState::NotTaken } else { ChangeState::Off };
+        LocalEnvironment { config, cwd, shell, state_file, changes }
     }
 
     /// Runs the first shell entry as a program with the given arguments, with the timeout and
@@ -54,8 +69,41 @@ impl LocalEnvironment {
         process.args(args).current_dir(&self.cwd).envs(&self.config.env).envs(crate::services::control_service::env_vars()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         own_process_group(&mut process);
         match process.spawn() {
-            Ok(child) => wait_for_output(child, Duration::from_secs(seconds.max(1)), label, self.config.max_timeout.max(self.config.timeout)),
+            Ok(child) => wait_for_output(child, Duration::from_secs(seconds.max(1)), label, self.config.max_timeout.max(self.config.timeout), self.config.output_code_page),
             Err(e) => Observation::failed("", format!("An error occurred while executing the command: could not start {}: {e}", self.shell[0])),
+        }
+    }
+}
+
+impl LocalEnvironment {
+    /// Takes the working directory's snapshot before the first command when the change summary
+    /// is on. A directory with too many files turns it off for the session.
+    fn snapshot_before(&mut self) {
+        if matches!(self.changes, ChangeState::NotTaken) {
+            self.changes = take_snapshot(&self.cwd).map_or(ChangeState::Off, ChangeState::Taken);
+        }
+    }
+
+    /// Compares the working directory with the snapshot, keeps the new snapshot, and returns the
+    /// entries for the files the command changed, with the new non ASCII runs on their added lines
+    /// when `unseen_text_check` is on (E38). With `change_summary_skip_appends`, the entry of a
+    /// file the command only appended to with `>>` is left out (E44).
+    /// The test names defined on added lines of the changed code files come back as well (E57).
+    /// @param command - the command text the model sent
+    fn changes_after(&mut self, command: &str) -> (Vec<String>, Vec<(usize, String)>, Vec<String>) {
+        let ChangeState::Taken(old) = &self.changes else { return (Vec::new(), Vec::new(), Vec::new()) };
+        match changes_since(&self.cwd, old) {
+            Some((new, entries)) => {
+                let names = added_test_names(old, &new, &entries);
+                let runs = if self.config.unseen_text_check { new_text_runs(old, &new, &entries) } else { Vec::new() };
+                let (entries, runs) = if self.config.change_summary_skip_appends { drop_named_appends(old, &new, entries, runs, command) } else { (entries, runs) };
+                self.changes = ChangeState::Taken(new);
+                (entries, runs, names)
+            }
+            None => {
+                self.changes = ChangeState::Off;
+                (Vec::new(), Vec::new(), Vec::new())
+            }
         }
     }
 }
@@ -77,9 +125,20 @@ impl Environment for LocalEnvironment {
             Some(state) => with_saved_state(command, state),
             None => command.to_string(),
         };
-        args.push(wrap_command(&self.shell, &command_text));
+        let text = wrap_command(&self.shell, &command_text);
+        let script = if self.config.command_file && is_posix_shell(&self.shell) { write_command_file(&text) } else { None };
+        match &script {
+            Some(path) => args = script_args(&self.shell, path),
+            None => args.push(text),
+        }
         let seconds = timeout.map_or(self.config.timeout, |asked| asked.clamp(1, self.config.max_timeout.max(self.config.timeout)));
-        self.execute_args_for(&args, command, seconds)
+        self.snapshot_before();
+        let mut observation = self.execute_args_for(&args, command, seconds);
+        if let Some(path) = script {
+            let _ = std::fs::remove_file(path);
+        }
+        (observation.changed, observation.new_text, observation.added_test_names) = self.changes_after(command);
+        observation
     }
 
     /// Values the prompt templates can use: the platform, the working folder, the timeout, and the
@@ -154,6 +213,36 @@ fn new_state_file() -> PathBuf {
     std::env::temp_dir().join(format!("umbra-shell-{}-{nanos}.sh", std::process::id()))
 }
 
+/// Writes a command's text to a new script file in the system temp folder, as UTF-8 with the
+/// text's own line ends, and returns its path, or None when the file cannot be written. Git bash on
+/// Windows cuts a `-c` argument at about 8,170 characters and turns two backslashes in a row into
+/// one, so with `command_file` the shell reads the command from this file instead (E53).
+/// @param text - the full command text the shell runs
+fn write_command_file(text: &str) -> Option<PathBuf> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("umbra-command-{}-{nanos}.sh", std::process::id()));
+    std::fs::write(&path, text.as_bytes()).ok().map(|_| path)
+}
+
+/// The shell's arguments for running a script file: its flags without the `-c` that would take
+/// the command text (`-lc` keeps `-l`), then the file's path with forward slashes.
+/// @param shell - the shell program and flags
+/// @param script - the script file
+fn script_args(shell: &[String], script: &Path) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    for flag in &shell[1..] {
+        if flag == "-c" {
+            continue;
+        }
+        match flag.strip_suffix('c') {
+            Some(rest) if flag.starts_with('-') && !flag.starts_with("--") && rest.len() > 1 => args.push(rest.to_string()),
+            _ => args.push(flag.clone()),
+        }
+    }
+    args.push(script.to_string_lossy().replace('\\', "/"));
+    args
+}
+
 /// Wraps a command so it starts in the working directory and with the exported variables the
 /// previous command ended with, and saves its own for the next one. The command's exit code is
 /// kept. A command that calls `exit` itself saves nothing, so the next one starts as this one did.
@@ -209,10 +298,11 @@ enum Ending {
 /// @param timeout - how long to wait
 /// @param command - the command text, for the timeout message
 /// @param max_timeout - the most seconds a command may ask for, named in the timeout message
-fn wait_for_output(mut child: Child, timeout: Duration, command: &str, max_timeout: u64) -> Observation {
+/// @param code_page - the `environment.output_code_page` setting, for decoding the output
+fn wait_for_output(mut child: Child, timeout: Duration, command: &str, max_timeout: u64, code_page: bool) -> Observation {
     let job = ProcessJob::track(&child);
-    let stdout = spawn_reader(child.stdout.take());
-    let stderr = spawn_reader(child.stderr.take());
+    let stdout = spawn_reader(child.stdout.take(), code_page);
+    let stderr = spawn_reader(child.stderr.take(), code_page);
     let ending = wait_for_exit(&mut child, timeout);
     if !matches!(ending, Ending::Exited(_)) {
         if let Some(job) = &job {
@@ -266,10 +356,11 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> Ending {
 /// a full pipe can never block the command, and a pipe held open by a leftover grandchild
 /// cannot block Umbra.
 /// @param pipe - the child's stdout or stderr
-fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<String> {
+/// @param code_page - decode lines that are not UTF-8 with the Windows ANSI code page (E56)
+fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>, code_page: bool) -> mpsc::Receiver<String> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
-        let text = pipe.map(|pipe| read_bounded(pipe, KEPT_OUTPUT_BYTES)).unwrap_or_default();
+        let text = pipe.map(|pipe| read_bounded(pipe, KEPT_OUTPUT_BYTES, code_page)).unwrap_or_default();
         let _ = sender.send(text);
     });
     receiver
@@ -284,7 +375,8 @@ const KEPT_OUTPUT_BYTES: usize = 1_000_000;
 /// trajectory, while the model is shown 5,000 characters from each end.
 /// @param pipe - the pipe
 /// @param keep - how many bytes to keep at each end
-fn read_bounded<R: Read>(mut pipe: R, keep: usize) -> String {
+/// @param code_page - decode lines that are not UTF-8 with the Windows ANSI code page (E56)
+fn read_bounded<R: Read>(mut pipe: R, keep: usize, code_page: bool) -> String {
     let mut head: Vec<u8> = Vec::new();
     let mut tail: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
     let mut dropped: u64 = 0;
@@ -305,13 +397,13 @@ fn read_bounded<R: Read>(mut pipe: R, keep: usize) -> String {
             dropped += over as u64;
         }
     }
-    let mut text = String::from_utf8_lossy(&head).into_owned();
+    let mut text = decode_output(&head, code_page);
     if dropped > 0 {
         text.push_str(&format!("
 [umbra: {dropped} bytes of output were not kept here]
 "));
     }
-    text.push_str(&String::from_utf8_lossy(tail.make_contiguous()));
+    text.push_str(&decode_output(tail.make_contiguous(), code_page));
     text
 }
 
@@ -335,13 +427,13 @@ mod tests {
     #[test]
     fn output_under_the_limit_is_kept_whole() {
         let text = "line one\nline two\n".repeat(100);
-        assert_eq!(read_bounded(text.as_bytes(), 10_000), text);
+        assert_eq!(read_bounded(text.as_bytes(), 10_000, false), text);
     }
 
     #[test]
     fn output_over_the_limit_keeps_both_ends_and_says_how_much_was_left_out() {
         let text: String = (0..30_000).map(|i| format!("{i:05}\n")).collect();
-        let kept = read_bounded(text.as_bytes(), 1_000);
+        let kept = read_bounded(text.as_bytes(), 1_000, false);
         assert!(kept.starts_with(&text[..1_000]), "the start is kept");
         assert!(kept.ends_with(&text[text.len() - 1_000..]), "the end is kept");
         let left_out = text.len() - 2_000;

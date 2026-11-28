@@ -66,7 +66,9 @@ const FINISHES: &[&str] = &["reply", "submit"];
 const DEFER: &[&str] = &["auto", "always", "never"];
 const ENV_KINDS: &[&str] = &["local", "docker"];
 const GUARD_MODES: &[&str] = &["block", "ask", "off"];
-const REQUIREMENT_CHECKS: &[&str] = &["off", "prompt", "message"];
+const REQUIREMENT_CHECKS: &[&str] = &["off", "prompt", "message", "short"];
+const CHECK_THINKING: &[&str] = &["on", "first_off", "off"];
+const CHECK_WORDING: &[&str] = &["probe", "nearest", "unrun", "mirror", "count", "count_new", "changed_only", "changed_names", "changed_listed"];
 const KINDS: &[&str] = &["anthropic", "openai", "replay"];
 const AUTHS: &[&str] = &["auto", "api_key", "claude_code"];
 const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
@@ -101,9 +103,16 @@ const MODELS_AND_PROVIDERS: &[SettingSpec] = &[
     s!("providers.*.context_window", Providers, "Context window", "Tokens. The model's window, used instead of asking the server.", Integer { min: 0, max: 100_000_000 }, Call),
     s!("providers.*.stream", Providers, "Stream", "OpenAI compatible servers: stream the reply so Ctrl+C stops generation.", Toggle, Call),
     s!("providers.*.send_reasoning", Providers, "Send reasoning back", "OpenAI compatible servers: send each reply's reasoning text back, so the server's prompt cache covers the whole history.", Toggle, Call),
+    s!("providers.*.reasoning_history", Providers, "Reasoning history", "OpenAI compatible servers: send reasoning text back with only the last N replies. Empty sends it with every reply.", Integer { min: 0, max: 100_000 }, Call),
+    s!("providers.*.reasoning_floor_tokens", Providers, "Reasoning floor", "OpenAI compatible servers: older replies lose their reasoning text in batches, once this many tokens of it can go. Empty sends it with every reply.", Integer { min: 0, max: 10_000_000 }, Call),
+    s!("providers.*.reasoning_floor_keep", Providers, "Reasoning floor keeps", "With the reasoning floor: the last replies that always keep their reasoning (default 2).", Integer { min: 0, max: 1000 }, Call),
+    s!("providers.*.reasoning_floor_elide_chars", Providers, "Shorten old calls", "With the reasoning floor: a tool call argument longer than this many characters, in a reply before the floor, keeps only its first line. Empty sends it whole.", Integer { min: 0, max: 10_000_000 }, Call),
     s!("providers.*.thinking", Providers, "Thinking", "Qwen style templates: on, off, or first (think only on the first request of a turn). Empty leaves it to the server.", Text, Call),
     s!("providers.*.reply_limit", Providers, "Reply limit", "OpenAI compatible servers: max_tokens for an ordinary reply. A reply cut at it is asked again once with the normal limit. Empty or 0 means no reply limit. Off when thinking is off.", Integer { min: 0, max: 1_000_000 }, Call),
     s!("providers.*.reply_limit_resend", Providers, "Reply limit resend", "thinking_off (the default) or thinking_on: how the reply after a cut is asked for.", Text, Call),
+    s!("providers.*.reasoning_budget", Providers, "Reasoning budget", "OpenAI compatible servers: the most reasoning tokens one reply may spend. The server ends the thinking at it inside the same reply. Must be below max_tokens. Empty or 0 sends nothing.", Integer { min: 0, max: 1_000_000 }, Call),
+    s!("providers.*.reasoning_budget_after_change", Providers, "Reasoning budget after a change", "The reasoning budget once the current turn has changed a file, in place of the reasoning budget. Must be below max_tokens. Empty or 0 keeps the reasoning budget.", Integer { min: 0, max: 1_000_000 }, Call),
+    s!("providers.*.reasoning_budget_field", Providers, "Reasoning budget field", "The request field that carries the reasoning budget: thinking_budget (NInfer, the default) or thinking_token_budget (vLLM).", Text, Call),
     s!("providers.*.preserve_thinking", Providers, "Preserve thinking", "OpenAI compatible servers: ask the chat template to keep earlier turns' reasoning. On by default for a server on this machine.", Toggle, Call),
 ];
 
@@ -135,10 +144,18 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("wall_time_limit_seconds", Behavior, "Time limit", "Stop after this many seconds. 0 means no limit.", Integer { min: 0, max: 31_536_000 }, Now),
     s!("max_consecutive_format_errors", Behavior, "Format error limit", "Stop after this many replies in a row that cannot be parsed.", Integer { min: 1, max: 1000 }, Now),
     s!("edit_tool", Behavior, "Edit tool", "Offer an edit tool beside bash: an exact text replacement that keeps line endings and encoding.", Toggle, Next),
+    s!("edit_tool_append_hint", Behavior, "Edit tool append hint", "The edit tool description also says to add lines at the end of a file with bash.", Toggle, Next),
+    s!("compact_empty_result", Behavior, "Short empty results", "A command result with return code 0 and no output is sent as one short line.", Toggle, Next),
+    s!("text_tool_call_check", Behavior, "Resend written tool calls", "A reply whose text holds a tool call written as markup is sent back instead of ending the turn.", Toggle, Next),
+    s!("repeat_notice_after", Behavior, "Repeat notice", "After this many replies in a row run the same short command, the result says independent commands can go in one reply. 0 is off.", Integer { min: 0, max: 1000 }, Next),
     s!("batch_commands", Behavior, "Several commands per reply", "Ask the model to send commands that do not depend on each other in one reply.", Toggle, Next),
     s!("output_spill", Behavior, "Save long output", "Save a command output over 10,000 characters to a file and show the model where it is.", Toggle, Next),
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),
-    s!("requirement_check", Behavior, "Requirement check", "off, prompt (one line in the system prompt) or message (one short message before the final reply to a request with a list of five or more requirements).", Choice(REQUIREMENT_CHECKS), Next),
+    s!("requirement_check", Behavior, "Requirement check", "off, prompt (one line in the system prompt), message (one short message before the final reply to a request with a list of five or more requirements) or short (one short message before the final reply of a short turn that changed files).", Choice(REQUIREMENT_CHECKS), Next),
+    s!("requirement_check_max_requests", Behavior, "Short turn size", "With requirement_check = short: the most model calls a turn may use for the message to be sent.", Integer { min: 1, max: 1000 }, Next),
+    s!("requirement_check_wording", Behavior, "Short turn check wording", "With requirement_check = short: probe asks for inputs the examples do not show; nearest asks for one command that runs them and to treat an unsettled input like the nearest named one; unrun asks the same for inputs not run yet; mirror also asks for each named invalid input repeated in every other part of the input; count also asks for five invalid inputs the request does not name; count_new sends count when the turn created a source file and nearest otherwise; changed_only sends nearest when the turn created a source file and otherwise allows a fix only in a file the turn already changed; changed_names is changed_only and also asks to compare every name the request spells out; changed_listed is changed_only followed by the test names the turn added, when it added any.", Choice(CHECK_WORDING), Next),
+    s!("requirement_check_thinking", Behavior, "Think after the short turn check", "With requirement_check = short: on, first_off (the reply right after the message without thinking) or off (every reply until the turn ends without thinking).", Choice(CHECK_THINKING), Next),
+    s!("requirement_check_code_only", Behavior, "Short turn check on code only", "With requirement_check = short: send the message only when the turn changed a source code file.", Toggle, Next),
     s!("confirm_exit", Behavior, "Confirm exit", "Ask for a follow up task when the agent submits.", Toggle, Now),
     s!("keep_open", Behavior, "Keep open", "An empty line at a prompt asks again instead of ending the run.", Toggle, Now),
     s!("whitelist_actions", Behavior, "Whitelist", "Regexes. A command that starts with a match runs without asking.", List, Now),
@@ -170,6 +187,12 @@ const ENVIRONMENT_AND_DISCOVERY: &[SettingSpec] = &[
     s!("environment.persistent_shell", Environment, "Persistent shell", "Local bash: the working directory and exported variables carry over from one command to the next.", Toggle, Next),
     s!("environment.workspace_guard", Environment, "Workspace guard", "A command naming a path outside the working directory: block does not run it, ask asks in confirm mode, off runs it.", Choice(GUARD_MODES), Next),
     s!("environment.output_limit_chars", Environment, "Output limit", "The most characters of a command's output the model sees, half from each end.", Integer { min: 1_000, max: 1_000_000 }, Next),
+    s!("environment.show_cwd", Environment, "Show the shell directory", "Local: a command result names the shell's folder when it is below the working directory.", Toggle, Next),
+    s!("environment.change_summary", Environment, "List changed files", "Local: a command result lists the files the command changed, with lines changed and line ending changes.", Toggle, Next),
+    s!("environment.unseen_text_check", Environment, "Flag unseen non ASCII text", "Local: a changed file's entry names new non ASCII text that appears nowhere in the task, the file before or any output.", Toggle, Next),
+    s!("environment.change_summary_skip_appends", Environment, "Skip plain appends", "Local: the changed list leaves out a file the command only appended lines to with >> and names.", Toggle, Next),
+    s!("environment.command_file", Environment, "Run commands from a file", "Local bash: each command is written to a script file in the temp folder and the shell runs the file, so long commands and backslashes arrive whole.", Toggle, Next),
+    s!("environment.output_code_page", Environment, "Read output in the code page", "Local, Windows: a line of command output that is not UTF-8 is read in the system's ANSI code page, so letters a program printed in that code page reach the model instead of replacement characters.", Toggle, Next),
     s!("environment.allowed_paths", Environment, "Allowed paths", "Folders the workspace guard allows besides the working directory.", List, Next),
     s!("sources.*", Discovery, "Source", "Read the files of this other harness.", Toggle, Next),
     s!("instructions.enabled", Discovery, "Instructions", "Read CLAUDE.md, AGENTS.md and similar files.", Toggle, Next),

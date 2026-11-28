@@ -133,7 +133,7 @@ fn restore_tool_part(message: &mut Value, code: &str, carry: &Carry) -> Option<(
     match code {
         "cw" | "cl" => {
             let line_end = if code == "cw" { "\r\n" } else { "\n" };
-            let content = short_observation(&message["extra"]["returncode"], message["extra"]["raw_output"].as_str()?, line_end)?;
+            let content = short_observation(&message["extra"], line_end)?;
             message.as_object_mut()?.insert("content".into(), json!(content));
         }
         "rw" | "rc" => {
@@ -154,16 +154,32 @@ fn restore_tool_part(message: &mut Value, code: &str, carry: &Carry) -> Option<(
 }
 
 /// The observation template's short form for an output under 10,000 characters with no
-/// exception and no saved output file. minijinja's `tojson` escapes the HTML characters.
-/// @param returncode - the return code JSON
-/// @param output - the output text
+/// exception and no saved output file, with the shell's directory and the changed files when the
+/// result named them (task-2766, E34 and E35).
+/// @param extra - the tool result's `extra`, with `returncode`, `raw_output` and maybe `cwd` and
+/// `changed`
 /// @param line_end - the template's line end
-fn short_observation(returncode: &Value, output: &str, line_end: &str) -> Option<String> {
+fn short_observation(extra: &Value, line_end: &str) -> Option<String> {
+    let returncode = &extra["returncode"];
     if !returncode.is_number() {
         return None;
     }
-    let shown = serde_json::to_string(output).ok()?.replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026").replace('\'', "\\u0027");
-    Some(format!("{{{line_end}  \"returncode\": {returncode},{line_end}  \"output\": {shown}{line_end}}}"))
+    let shown = template_json(extra["raw_output"].as_str()?)?;
+    let cwd = match extra.get("cwd").and_then(Value::as_str) {
+        Some(dir) => format!(",{line_end}  \"cwd\": {}", template_json(dir)?),
+        None => String::new(),
+    };
+    let changed = match extra.get("changed").and_then(Value::as_array) {
+        Some(list) if !list.is_empty() => format!(",{line_end}  \"changed\": [{}]", list.iter().map(|v| template_json(v.as_str()?)).collect::<Option<Vec<_>>>()?.join(",")),
+        _ => String::new(),
+    };
+    Some(format!("{{{line_end}  \"returncode\": {returncode},{line_end}  \"output\": {shown}{cwd}{changed}{line_end}}}"))
+}
+
+/// A string as minijinja's `tojson` writes it, which escapes the HTML characters.
+/// @param text - the string
+fn template_json(text: &str) -> Option<String> {
+    Some(serde_json::to_string(text).ok()?.replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026").replace('\'', "\\u0027"))
 }
 
 /// Puts one left out part of an assistant message back. The reply JSON parts come first in the
@@ -420,6 +436,16 @@ mod tests {
         let codes: Vec<&str> = record["o"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
         assert!(!codes.contains(&"tc"), "spaced arguments are kept as sent");
         assert!(!codes.contains(&"mo"), "a carry that does not match keeps the model");
+        assert_eq!(expand(&record, &Carry::default()).unwrap(), message);
+    }
+
+    #[test]
+    fn a_tool_result_with_the_shell_directory_rebuilds_exactly() {
+        let message = json!({ "role": "tool", "tool_call_id": "call_1", "content": "{\n  \"returncode\": 0,\n  \"output\": \"a\\u003cb\\n\",\n  \"cwd\": \"notes/sub\"\n}", "extra": { "raw_output": "a<b\n", "returncode": 0, "exception_info": "", "timestamp": 2.0, "cwd": "notes/sub" } });
+        let record = compact(&message, &Carry::default()).unwrap();
+        let codes: Vec<&str> = record["o"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(codes.contains(&"cl"), "the content with cwd is rebuilt from extra: {codes:?}");
+        assert_eq!(record["m"]["extra"]["cwd"], "notes/sub", "the directory stays in the record");
         assert_eq!(expand(&record, &Carry::default()).unwrap(), message);
     }
 

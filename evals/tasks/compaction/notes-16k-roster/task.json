@@ -1,5 +1,6 @@
 {
   "id": "notes-16k-roster",
+  "outputs": ["roster.txt", "summary.json"],
   "contextWindow": 16384,
   "stepLimit": 80,
   "timeoutSeconds": 2700,

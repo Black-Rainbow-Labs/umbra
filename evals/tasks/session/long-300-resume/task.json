@@ -1,5 +1,6 @@
 {
   "id": "long-300-resume",
+  "outputs": ["log.txt", "answer.txt"],
   "scenario": "long-resume-300",
   "timeoutSeconds": 3600,
   "stepLimit": 340,

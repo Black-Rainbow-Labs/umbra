@@ -337,3 +337,25 @@ fn a_run_without_output_writes_only_the_journal_and_export_writes_the_json() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     assert!(with_o.is_file(), "-o still writes the trajectory JSON");
 }
+
+#[test]
+fn a_resumed_session_sends_the_shell_directory_it_showed() {
+    let setup = Setup::new("resume-cwd");
+    std::fs::create_dir_all(setup.work.join("sub")).unwrap();
+    setup.scratch.write("home/.umbra/config.toml", "[environment]\nshow_cwd = true\nchange_summary = true\n");
+    let first = setup.first_run("one.json", json!([call("cd sub"), call("echo x > f.txt"), submit("first")]), "write in sub");
+    let before = setup.requests().last().unwrap().clone();
+    let id = session_id(&first);
+    let model = replay_model(&setup.scratch, "two.json", &json!([submit("second")]));
+    let output = setup.umbra(&["-m", &model, "--resume", &id, "again"], "", false);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let after = setup.requests().last().unwrap().clone();
+    let shown = before["messages"].as_array().unwrap();
+    assert!(shown[3]["content"].as_str().unwrap().contains("\"cwd\": \"sub\""), "{}", shown[3]);
+    assert!(shown[5]["content"].as_str().unwrap().contains("\"changed\": [\"A sub/f.txt\"]"), "{}", shown[5]);
+    assert_eq!(&after["messages"].as_array().unwrap()[..shown.len()], &shown[..], "the resumed request repeats the old history byte for byte");
+    let journals: Vec<_> = std::fs::read_dir(setup.scratch.path("home/.umbra/trajectories")).unwrap().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with(".journal.jsonl")).collect();
+    let journal = std::fs::read_to_string(&journals[0]).unwrap();
+    let results: Vec<Value> = journal.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|r| r["t"] == "r").collect();
+    assert!(results.len() >= 3 && results.iter().all(|r| r["o"].as_array().unwrap().iter().any(|c| c == "cl" || c == "cw")), "every tool result is rebuilt from extra: {results:?}");
+}

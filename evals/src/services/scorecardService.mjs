@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { runDir } from "../repositories/runRepository.mjs";
+import { runDir, loadRunCells } from "../repositories/runRepository.mjs";
 import { readJson, writeJson } from "../utils/files.mjs";
 import { agentScorecard } from "./scorecardMetrics.mjs";
 import { signTest, mean } from "../utils/stats.mjs";
@@ -29,6 +29,8 @@ export const HEAD_TO_HEAD = [
   ["compaction.cacheHitRateAfterCompaction", "Cache hit rate, 5 requests after a compaction", true], ["compaction.peakPromptTokensWithWindow", "Peak prompt tokens on window tasks", false],
   ["overall.isolationBreaches", "Runs that reached evals/tasks", false], ["overall.outsidePathRuns", "Runs that named a path outside the workspace (reported)", false, true],
   ["overall.thinkingOffRequests", "Requests the agent sent with thinking off (reported)", false, true],
+  ["overall.outputLimitReplies", "Replies that reached the output limit (reported)", false, true],
+  ["overall.misplacedOutputRuns", "Cells whose last written file is outside the workspace root (reported)", false, true],
   ["hard.passRate", "Hard tier pass rate", true], ["hard.meanScore", "Hard tier mean score", true],
 ];
 
@@ -111,6 +113,40 @@ function sessionRows(cards, repCards) {
 }
 
 /**
+ * Judges a category row again with more pi reps (task-2766). A category where pi passed every
+ * cell of its reference reps has a band of 0, so one failed Umbra cell lists it. Such a row is
+ * judged against the reference reps plus the pi reps of `zeroBandRunId`, numbered after them, when
+ * that run holds every task of the category. Other rows are returned unchanged.
+ * @param row - a head to head row
+ * @param cells - every cell of the scorecard
+ * @param repCards - { umbra, pi } scorecards per rep
+ * @param extraPi - the pi cells of the extra run, renumbered
+ */
+function withExtraPiReps(row, cells, repCards, extraPi) {
+  const category = row.key.match(/^perCategory\.(.+)\.passRate$/)?.[1];
+  if (!category || row.noise !== 0 || row.pi !== 1 || !extraPi.length) return row;
+  const tasks = new Set(cells.filter((c) => c.result.agent === "pi" && c.result.category === category).map((c) => c.result.taskId));
+  const extraTasks = new Set(extraPi.filter((c) => c.result.category === category).map((c) => c.result.taskId));
+  if (!tasks.size || [...tasks].some((t) => !extraTasks.has(t))) return row;
+  const piCells = [...cells.filter((c) => c.result.agent === "pi" && tasks.has(c.result.taskId)), ...extraPi.filter((c) => tasks.has(c.result.taskId))];
+  const reps = [...new Set(piCells.map((c) => c.result.rep))].sort((a, b) => a - b);
+  const pi = reps.map((rep) => agentScorecard(piCells.filter((c) => c.result.rep === rep)));
+  const judged = headToHeadRow({ umbra: repCards.umbra, pi }, [row.key, `${row.label} (judged against ${reps.length} pi reps)`, true]);
+  return { ...judged, piReps: reps.length };
+}
+
+/**
+ * Loads the pi cells of an extra run, with their reps numbered after the reference's.
+ * @param runId - the extra run id, or null
+ * @param cells - the scorecard's cells, for the reference's highest rep
+ */
+export function extraPiCells(runId, cells) {
+  if (!runId) return [];
+  const offset = Math.max(0, ...cells.filter((c) => c.result.agent === "pi").map((c) => c.result.rep));
+  return loadRunCells(runId).filter((c) => c.result.agent === "pi").map((c) => ({ ...c, result: { ...c.result, rep: c.result.rep + offset } }));
+}
+
+/**
  * Builds each agent's scorecard once per rep.
  * @param cells - every cell
  * @param agents - the agent names
@@ -155,26 +191,42 @@ function failedCells(cells) {
 }
 
 /**
+ * Builds each agent's scorecard and the head to head rows for a set of cells: the metric rows,
+ * one pass rate row per category (judged against the extra pi reps where pi's band is 0), and the
+ * session rows. The prediction command calls it on drawn cells (task-2766).
+ * @param cells - the Umbra and pi cells of one run or pool
+ * @param extraPi - the pi cells of the extra run, renumbered, or an empty list
+ */
+export function headToHeadRowsFor(cells, extraPi = []) {
+  const agents = [...new Set(cells.map((c) => c.result.agent))].sort();
+  const cards = Object.fromEntries(agents.map((agent) => [agent, agentScorecard(cells.filter((c) => c.result.agent === agent))]));
+  const repCards = scorecardsPerRep(cells, agents);
+  if (!(cards.umbra && cards.pi)) return { cards, rows: [] };
+  const rows = [...HEAD_TO_HEAD.map((metric) => headToHeadRow(repCards, metric)), ...categoryRows(cards, repCards).map((row) => withExtraPiReps(row, cells, repCards, extraPi)), ...sessionRows(cards, repCards)];
+  return { cards, rows };
+}
+
+/**
  * Computes the scorecard object of a run. A run that measured Umbra only is compared with pi's
  * cells from the reference run. A list of run ids pools their Umbra cells as one run.
  * @param runId - the run id, or a list of run ids to pool
  * @param referenceRunId - the pi reference run id, or null for the default
+ * @param zeroBandRunId - a run of more pi reps for the category rows where pi's band is 0, or null
  */
-export function buildScorecard(runId, referenceRunId = null) {
+export function buildScorecard(runId, referenceRunId = null, zeroBandRunId = null) {
   const pooled = Array.isArray(runId);
   const { cells, referenceRunId: reference } = scorecardCells(pooled && runId.length === 1 ? runId[0] : runId, referenceRunId);
   const meta = readJson(path.join(runDir(pooled ? runId[0] : runId), "run.json"), {});
   const referenceMeta = reference ? readJson(path.join(runDir(reference), "run.json"), {}) : null;
   const agents = [...new Set(cells.map((c) => c.result.agent))].sort();
-  const cards = Object.fromEntries(agents.map((agent) => [agent, agentScorecard(cells.filter((c) => c.result.agent === agent))]));
-  const repCards = scorecardsPerRep(cells, agents);
+  const extraPi = agents.includes("umbra") && agents.includes("pi") ? extraPiCells(zeroBandRunId, cells) : [];
+  const { cards, rows } = headToHeadRowsFor(cells, extraPi);
   const both = cards.umbra && cards.pi;
-  const rows = both ? [...HEAD_TO_HEAD.map((metric) => headToHeadRow(repCards, metric)), ...categoryRows(cards, repCards), ...sessionRows(cards, repCards)] : [];
   const reps = Object.fromEntries(agents.map((agent) => [agent, new Set(cells.filter((c) => c.result.agent === agent).map((c) => c.result.rep)).size]));
   const multiRep = Math.max(0, ...Object.values(reps)) > 1;
   const hardCells = cells.filter((c) => c.result.category === "hard");
   return {
-    runId: pooled ? `pool of ${runId.join(", ")}` : runId, pooledRuns: pooled ? runId : null, meta, referenceRunId: reference, referenceMeta, cellCount: cells.length, agents, reps, cards, headToHead: rows,
+    runId: pooled ? `pool of ${runId.join(", ")}` : runId, pooledRuns: pooled ? runId : null, meta, referenceRunId: reference, referenceMeta, zeroBandRunId: extraPi.length ? zeroBandRunId : null, cellCount: cells.length, agents, reps, cards, headToHead: rows,
     signTest: multiRep ? pairedSignTest(cells) : null, hardSignTest: multiRep && hardCells.length ? pairedSignTest(hardCells) : null,
     bootstrap: both && multiRep ? bootstrapIntervals(cells) : null,
     umbraBehind: rows.filter((row) => row.behind).map((row) => row.label), failed: failedCells(cells),
@@ -189,10 +241,11 @@ export function buildScorecard(runId, referenceRunId = null) {
  * @param runId - the run id, or a list of run ids to pool
  * @param compareRunId - another run id, or null
  * @param referenceRunId - the pi reference run id, or null for the default
+ * @param zeroBandRunId - a run of more pi reps for the category rows where pi's band is 0, or null
  */
-export function writeReport(runId, compareRunId, referenceRunId = null) {
-  const scorecard = buildScorecard(runId, referenceRunId);
-  const comparison = compareRunId ? buildScorecard(compareRunId, referenceRunId) : null;
+export function writeReport(runId, compareRunId, referenceRunId = null, zeroBandRunId = null) {
+  const scorecard = buildScorecard(runId, referenceRunId, zeroBandRunId);
+  const comparison = compareRunId ? buildScorecard(compareRunId, referenceRunId, zeroBandRunId) : null;
   const markdown = renderMarkdown(scorecard, comparison);
   const folder = runDir(Array.isArray(runId) ? `pool-${runId.join("+")}` : runId);
   fs.mkdirSync(folder, { recursive: true });

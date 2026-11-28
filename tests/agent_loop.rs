@@ -198,6 +198,7 @@ fn a_reply_right_after_a_file_change_gets_one_finish_check() {
     std::fs::create_dir_all(&work).unwrap();
     std::fs::create_dir_all(scratch.path("home/.umbra")).unwrap();
     std::fs::write(scratch.path("home/.umbra/config.toml"), "finish_check = true
+requirement_check = \"off\"
 ").unwrap();
     let model = script(&scratch, json!([
         { "content": "Writing the file.", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo hello > out.txt" } }] },
@@ -213,6 +214,62 @@ fn a_reply_right_after_a_file_change_gets_one_finish_check() {
     assert_eq!(checks, 1, "exactly one finish check");
     assert_eq!(trajectory["info"]["exit_status"], "Replied");
     assert_eq!(trajectory["info"]["submission"], "Still done.");
+}
+
+#[test]
+fn the_same_short_command_three_replies_in_a_row_gets_one_repeat_notice() {
+    let scratch = Scratch::new("repeat-notice");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(scratch.path("home/.umbra")).unwrap();
+    std::fs::write(scratch.path("home/.umbra/config.toml"), "repeat_notice_after = 3
+requirement_check = \"off\"
+").unwrap();
+    let step = |n: u32| json!({ "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": format!("echo step {n} >> log.txt") } }] });
+    let model = script(&scratch, json!([step(1), step(2), step(3), step(4), step(5), "All five steps are written."]));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "write five steps"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let trajectory = read_trajectory(&traj);
+    let results: Vec<&str> = trajectory["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap()).collect();
+    let notice = "If the next commands do not depend on each other's output, send them as several tool calls in one reply.";
+    assert_eq!(results.len(), 5);
+    assert!(!results[1].contains(notice), "two replies are not enough");
+    assert!(results[2].ends_with(notice), "the third result ends with the notice: {}", results[2]);
+    assert_eq!(results.iter().filter(|r| r.contains(notice)).count(), 1, "once per turn");
+}
+
+#[test]
+fn a_tool_call_written_as_text_is_sent_back_instead_of_ending_the_turn() {
+    let scratch = Scratch::new("text-tool-call");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(scratch.path("home/.umbra")).unwrap();
+    std::fs::write(scratch.path("home/.umbra/config.toml"), "text_tool_call_check = true
+requirement_check = \"off\"
+").unwrap();
+    let written = "Fixing both:
+
+<tool_call>
+<function=edit>>
+<parameter=path>
+out.txt
+</parameter>
+</function>
+</tool_call>";
+    let model = script(&scratch, json!([
+        written,
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo hello > out.txt" } }] },
+        "Done, the file is written."
+    ]));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "write a file"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let trajectory = read_trajectory(&traj);
+    let messages = trajectory["messages"].as_array().unwrap();
+    assert_eq!(messages.iter().filter(|m| m["extra"]["interrupt_type"] == "FormatError").count(), 1, "the written call is sent back once");
+    assert!(work.join("out.txt").exists(), "the call sent again runs");
+    assert_eq!(trajectory["info"]["submission"], "Done, the file is written.");
 }
 
 #[test]
@@ -316,6 +373,63 @@ fn with_persistent_shell_cd_and_export_carry_over_and_the_exit_code_is_kept() {
     assert_eq!(second["returncode"], 1, "the command's own exit code is kept");
 }
 
+#[test]
+fn with_command_file_a_long_heredoc_and_doubled_backslashes_arrive_whole() {
+    let scratch = Scratch::new("command-file");
+    std::fs::create_dir_all(scratch.path("work/sub")).unwrap();
+    std::fs::create_dir_all(scratch.path("tmp")).unwrap();
+    scratch.write("shell.toml", "[environment]\npersistent_shell = true\ncommand_file = true\n");
+    let mut body: String = (0..400).map(|i| format!("line {i:04} of the long file, written by one heredoc command\n")).collect();
+    body.push_str("pattern a\\\\|b and x\\\\ny stay doubled\n");
+    assert!(body.len() > 20_000);
+    let call = |c: String, t: Option<u64>| json!({ "content": "", "tool_calls": [{ "name": "bash", "arguments": match t { Some(t) => json!({ "command": c, "timeout": t }), None => json!({ "command": c }) } }] });
+    let first = format!("cd sub && export UMBRA_X=kept\ncat > big.txt <<'EOF'\n{body}EOF");
+    let model = script(&scratch, json!([call(first, None), call("pwd; echo $UMBRA_X; false".into(), None), call("sleep 20".into(), Some(2)), "Done."]));
+    let traj = scratch.path("run.traj.json");
+    let tmp = slash(&scratch.path("tmp"));
+    let args = ["-m", model.as_str(), "-y", "--no-mcp", "--exit-immediately", "-c", &slash(&scratch.path("shell.toml")), "--cwd", &slash(&scratch.path("work")), "-o", &slash(&traj), "task"];
+    let output = run_umbra_with(&scratch.path("home"), &args, &[("TMP", tmp.as_str()), ("TEMP", tmp.as_str()), ("TMPDIR", tmp.as_str())], "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(std::fs::read_to_string(scratch.path("work/sub/big.txt")).unwrap(), body, "the file has exactly the bytes sent");
+    let messages = read_trajectory(&traj)["messages"].as_array().unwrap().clone();
+    let tools: Vec<&serde_json::Value> = messages.iter().filter(|m| m["role"] == "tool").collect();
+    let printed = tools[1]["extra"]["raw_output"].as_str().unwrap();
+    assert!(printed.trim_end().ends_with("kept") && printed.contains("/sub"), "the shell state carries over: {printed}");
+    assert_eq!(tools[1]["extra"]["returncode"], 1, "the command's own exit code is kept");
+    assert!(tools[2]["extra"]["exception_info"].as_str().unwrap_or("").contains("timed out after 2 seconds"), "the timeout still stops the command: {}", tools[2]);
+    let left: Vec<String> = std::fs::read_dir(scratch.path("tmp")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("umbra-command-")).collect();
+    assert!(left.is_empty(), "no script file is left in the temp folder: {left:?}");
+}
+
+/// Runs one command that prints the byte E9 (e acute in code page 1252) with the given
+/// `environment.output_code_page` value and returns what the model was shown.
+/// @param name - the test's name
+/// @param code_page - the setting's value
+fn printed_ansi_letter(name: &str, code_page: bool) -> String {
+    let scratch = Scratch::new(name);
+    std::fs::create_dir_all(scratch.path("work")).unwrap();
+    scratch.write("page.toml", &format!("[environment]\noutput_code_page = {code_page}\n"));
+    let call = json!({ "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf '# R\\351glages\\n'; echo 'Réglages'" } }] });
+    let model = script(&scratch, json!([call, "Done."]));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "-c", &slash(&scratch.path("page.toml")), "--cwd", &slash(&scratch.path("work")), "-o", &slash(&traj), "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let messages = read_trajectory(&traj)["messages"].as_array().unwrap().clone();
+    messages.iter().find(|m| m["role"] == "tool").unwrap()["extra"]["raw_output"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn with_output_code_page_a_letter_printed_in_the_ansi_code_page_reaches_the_model() {
+    let off = printed_ansi_letter("code-page-off", false);
+    assert!(off.contains("# R\u{FFFD}glages") && off.contains("Réglages"), "without the setting the byte is a replacement character: {off}");
+    let on = printed_ansi_letter("code-page-on", true);
+    if cfg!(windows) {
+        assert!(on.contains("# Réglages\n") && on.contains("Réglages"), "the ANSI line and the UTF-8 line both read right: {on}");
+    } else {
+        assert_eq!(on, off, "other systems keep the UTF-8 decode");
+    }
+}
+
 /// Runs four commands that leave the working directory and one that stays, with the given
 /// workspace guard setting, and returns the tool messages of the trajectory.
 /// @param name - the test's name
@@ -398,4 +512,93 @@ fn a_reply_cut_at_the_reply_limit_is_kept_and_asked_again_once() {
     assert!(messages[limit]["content"].as_str().unwrap().starts_with("Your thinking reached the limit"));
     assert!(messages.iter().all(|m| m["extra"]["interrupt_type"] != "FormatError"), "not a format error");
     assert_eq!(read_trajectory(&traj)["info"]["exit_status"], "Replied");
+}
+
+/// Runs `cd sub`, a write in it, and `cd ..` with `environment.show_cwd` set, and returns the
+/// three tool results as the model saw them and the resumed session's first request.
+/// @param show - the value of `environment.show_cwd`
+fn shell_directory_results(show: bool) -> (Vec<serde_json::Value>, serde_json::Value) {
+    let scratch = Scratch::new(if show { "show-cwd" } else { "hide-cwd" });
+    let work = scratch.path("work");
+    std::fs::create_dir_all(work.join("sub")).unwrap();
+    let model = script(&scratch, json!([
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "cd sub" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo x > f.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "cd .." } }] },
+        "Done."
+    ]));
+    scratch.write("home/.umbra/config.toml", &format!("[environment]\nshow_cwd = {show}\n"));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(work.join("sub/f.txt").exists(), "the shell kept its directory");
+    let trajectory = read_trajectory(&traj);
+    let tools: Vec<_> = trajectory["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").cloned().collect();
+    (tools, trajectory)
+}
+
+#[test]
+fn a_command_result_names_the_shell_directory_below_the_working_directory() {
+    let (tools, _) = shell_directory_results(true);
+    let shown: Vec<serde_json::Value> = tools.iter().map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
+    assert_eq!(shown[0]["cwd"], "sub");
+    assert_eq!(shown[1]["cwd"], "sub");
+    assert!(shown[2].get("cwd").is_none(), "back at the working directory: {:?}", shown[2]);
+    assert_eq!(tools[0]["extra"]["cwd"], "sub", "the directory is kept for the journal");
+}
+
+#[test]
+fn no_shell_directory_when_show_cwd_is_off() {
+    let (tools, _) = shell_directory_results(false);
+    assert!(tools.iter().all(|m| !m["content"].as_str().unwrap().contains("\"cwd\"") && m["extra"].get("cwd").is_none()), "{tools:?}");
+}
+
+#[test]
+fn a_command_result_lists_the_files_the_command_changed() {
+    let scratch = Scratch::new("change-summary");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let rows: String = (1..=50).map(|i| format!("row {i}\n")).chain((1..=10).map(|i| format!("keep {i}\n"))).collect();
+    std::fs::write(work.join("rows.txt"), rows).unwrap();
+    std::fs::write(work.join("Makefile"), "all:\n\techo hi\n").unwrap();
+    std::fs::write(work.join("bom.txt"), b"\xEF\xBB\xBFkey=1\n").unwrap();
+    std::fs::write(work.join("old.txt"), "x\n").unwrap();
+    let model = script(&scratch, json!([
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "{ for i in $(seq 1 50); do echo \"ROW $i\"; done; for i in $(seq 1 10); do echo \"keep $i\"; done; } > rows.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf 'all:\\r\\n\\techo hi\\r\\n' > Makefile" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf 'key=1\\n' > bom.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo new > new.txt && rm old.txt" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "cat rows.txt > /dev/null" } }] },
+        "Done."
+    ]));
+    scratch.write("home/.umbra/config.toml", "[environment]\nchange_summary = true\n");
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let tools: Vec<serde_json::Value> = read_trajectory(&traj)["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
+    assert_eq!(tools[0]["changed"], json!(["M rows.txt: 50 lines changed at lines 1-50"]));
+    assert_eq!(tools[1]["changed"], json!(["M Makefile: line endings LF -> CRLF on 2 lines"]), "{tools:?}");
+    assert_eq!(tools[2]["changed"], json!(["M bom.txt: byte order mark removed"]));
+    assert_eq!(tools[3]["changed"], json!(["A new.txt", "D old.txt"]));
+    assert!(tools[4].get("changed").is_none(), "a command that changes nothing: {:?}", tools[4]);
+}
+
+#[test]
+fn a_changed_file_entry_names_non_ascii_text_the_session_never_showed() {
+    let scratch = Scratch::new("unseen-text");
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("locales.json"), "{\n  \"ja\": \"言語\"\n}\n").unwrap();
+    let model = script(&scratch, json!([
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf '{\\n  \"ja\": \"言語と地域\"\\n}\\n' > locales.json" } }] },
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "printf '{\\n  \"ja\": \"語誀と地域\"\\n}\\n' > locales.json" } }] },
+        "Done."
+    ]));
+    scratch.write("home/.umbra/config.toml", "[environment]\nunseen_text_check = true\n");
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "Change ja to 言語と地域"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let tools: Vec<serde_json::Value> = read_trajectory(&traj)["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
+    assert_eq!(tools[0]["changed"], json!(["M locales.json: 1 line changed at line 2"]), "text from the task is not flagged: {tools:?}");
+    assert_eq!(tools[1]["changed"], json!(["M locales.json: 1 line changed at line 2; the file's bytes have new text \"語誀と地域\" (U+8A9E U+8A80 U+3068 U+5730 U+57DF), which appears nowhere in the task, the file before or any output so far; the closest text in the task is \"言語と地域\" (U+8A00 U+8A9E U+3068 U+5730 U+57DF)"]), "{tools:?}");
 }

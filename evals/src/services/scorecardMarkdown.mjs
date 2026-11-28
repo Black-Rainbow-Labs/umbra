@@ -109,6 +109,16 @@ function outsidePathTable(scorecard) {
 }
 
 /**
+ * Renders the cells that wrote an output file the task names into another folder (task-2766).
+ * @param scorecard - the scorecard
+ */
+function misplacedTable(scorecard) {
+  const rows = scorecard.agents.flatMap((agent) => scorecard.cards[agent].misplacedCells || []);
+  if (!rows.length) return "No cell wrote an output file the task names into another folder.";
+  return ["| Task | Agent | Rep | Passed | Expected -> found |", "|---|---|---|---|---|", ...rows.map((r) => `| ${r.taskId} | ${r.agent} | ${r.rep} | ${r.pass ? "yes" : "no"} | ${r.files.join("; ").replace(/\|/g, "\\|").slice(0, 300)} |`)].join("\n");
+}
+
+/**
  * Renders the whole scorecard as markdown.
  * @param scorecard - the scorecard
  * @param comparison - another run's scorecard, or null
@@ -117,7 +127,8 @@ export function renderMarkdown(scorecard, comparison) {
   const meta = scorecard.meta || {};
   const sign = scorecard.signTest;
   const hardSign = scorecard.hardSignTest;
-  const reference = scorecard.referenceRunId ? `pi cells come from the reference run ${scorecard.referenceRunId} (pi ${scorecard.referenceMeta?.versions?.pi || "?"}). ` : "";
+  const zeroBand = scorecard.zeroBandRunId ? `Category rows where pi passed every reference cell (band 0) are judged against the reference reps plus the pi reps of ${scorecard.zeroBandRunId}. ` : "";
+  const reference = scorecard.referenceRunId ? `pi cells come from the reference run ${scorecard.referenceRunId} (pi ${scorecard.referenceMeta?.versions?.pi || "?"}). ${zeroBand}` : "";
   const reps = Object.entries(scorecard.reps || {}).map(([agent, n]) => `${agent} ${n}`).join(", ");
   const build = meta.umbraBuild ? `Umbra build: ${meta.umbraBuild.bin}, commit ${meta.umbraBuild.commit}${meta.umbraBuild.dirty ? " with uncommitted changes" : ""}${meta.umbraBuild.settings?.length ? `, settings: ${meta.umbraBuild.settings.join("; ")}` : ""}. ` : "";
   const signLine = (label, s) => s ? `${label}: Umbra better on ${s.umbraBetterTasks}, pi better on ${s.piBetterTasks}, tied on ${s.tiedTasks}, two sided p = ${s.pValue.toFixed(3)}.\n` : "";
@@ -132,6 +143,7 @@ export function renderMarkdown(scorecard, comparison) {
     "## Rows where Umbra is behind pi", "", "A row is listed when its verdict is `pi` (worse beyond pi's band) or `tie, pi ahead` (inside the band with pi's mean better). Rows marked (reported) are never listed.", "",
     scorecard.umbraBehind.length ? scorecard.umbraBehind.map((label) => `- ${label}`).join("\n") : "None.", "",
     "## Runs that named a path outside the workspace", "", outsidePathTable(scorecard), "",
+    "## Cells whose output file is in another folder", "", misplacedTable(scorecard), "",
     "## Per category", "", categoryTable(scorecard), "",
     "## Compaction and sessions", "", compactionAndSessions(scorecard), "",
     "## Failed cells", "", failedTable(scorecard), "",

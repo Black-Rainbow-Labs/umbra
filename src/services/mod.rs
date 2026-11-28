@@ -4,6 +4,7 @@ pub mod acp;
 pub mod action_parser;
 pub mod agent_events;
 pub mod agent_service;
+pub mod change_summary_service;
 pub mod cli_service;
 pub mod command_service;
 pub mod compaction_service;

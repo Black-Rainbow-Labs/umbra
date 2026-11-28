@@ -2,6 +2,7 @@
 // number comes from requests.jsonl, never from an agent's own accounting.
 
 import { sum, mean, ratio } from "../utils/stats.mjs";
+import { reachedOutputLimit } from "./replyStats.mjs";
 
 /**
  * Returns the chat requests of a cell that got a usage record.
@@ -112,6 +113,8 @@ function reliabilityMetrics(cells) {
     isolationBreaches: cells.filter((c) => c.result.isolationBreach).length,
     outsidePathRuns: cells.filter((c) => c.result.outsidePaths?.length).length,
     blockedCommands: sum(cells.map((c) => c.result.blockedCommands || 0)),
+    outputLimitReplies: chats.filter(reachedOutputLimit).length,
+    misplacedOutputRuns: cells.filter((c) => c.result.misplacedOutputs?.length).length,
   };
 }
 
@@ -205,5 +208,6 @@ export function agentScorecard(cells) {
   const perCategory = Object.fromEntries(categories.map((category) => [category, metricsFor(cells.filter((c) => c.result.category === category))]));
   const hardCells = cells.filter((c) => c.result.category === "hard");
   const outsideCells = cells.filter((c) => c.result.outsidePaths?.length).map((c) => ({ taskId: c.result.taskId, agent: c.result.agent, rep: c.result.rep, paths: c.result.outsidePaths }));
-  return { overall: metricsFor(cells), perCategory, compaction: compactionMetrics(cells), sessions: sessionMetrics(cells), sessionCost: sessionCostMetrics(cells), hard: hardCells.length ? metricsFor(hardCells) : {}, outsideCells };
+  const misplacedCells = cells.filter((c) => c.result.misplacedOutputs?.length).map((c) => ({ taskId: c.result.taskId, agent: c.result.agent, rep: c.result.rep, pass: c.result.pass, files: c.result.misplacedOutputs }));
+  return { overall: metricsFor(cells), perCategory, compaction: compactionMetrics(cells), sessions: sessionMetrics(cells), sessionCost: sessionCostMetrics(cells), hard: hardCells.length ? metricsFor(hardCells) : {}, outsideCells, misplacedCells };
 }

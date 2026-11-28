@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::change_summary_service::test_definitions_added;
 use super::providers::ToolSpec;
 use super::tool_search_service::BUILTIN_SERVER;
 use crate::models::action::Observation;
@@ -39,11 +40,19 @@ pub fn is_edit(server: &str, tool: &str) -> bool {
     server == BUILTIN_SERVER && tool == EDIT_TOOL_NAME
 }
 
+/// The `edit` tool's description.
+const EDIT_DESCRIPTION: &str = "Replace text in an existing file. old_text must match the file exactly, including indentation, and match only once unless replace_all is true. The file keeps its line endings and encoding, and nothing outside the match changes. Use this for changes to existing files; create new files with bash.";
+
+/// The description with `edit_tool_append_hint` (task-2766, E43): adding lines at the end of a file
+/// is done with bash, so a request to append is not done by replacing a line in the middle.
+const EDIT_DESCRIPTION_APPEND: &str = "Replace text in an existing file. old_text must match the file exactly, including indentation, and match only once unless replace_all is true. The file keeps its line endings and encoding, and nothing outside the match changes. Use this for changes to existing files; create new files, or add lines at the end of a file, with bash.";
+
 /// The `edit` tool definition sent to the model.
-pub fn edit_spec() -> ToolSpec {
+/// @param append_hint - the `edit_tool_append_hint` setting
+pub fn edit_spec(append_hint: bool) -> ToolSpec {
     ToolSpec {
         name: EDIT_TOOL_NAME.into(),
-        description: "Replace text in an existing file. old_text must match the file exactly, including indentation, and match only once unless replace_all is true. The file keeps its line endings and encoding, and nothing outside the match changes. Use this for changes to existing files; create new files with bash.".into(),
+        description: if append_hint { EDIT_DESCRIPTION_APPEND } else { EDIT_DESCRIPTION }.into(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -66,8 +75,14 @@ pub fn run_edit(cwd: &Path, arguments: &Value) -> Observation {
         return Observation::failed("", "edit needs path, old_text and new_text, all strings");
     };
     let replace_all = arguments.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
-    match edit_file(&resolve_path(cwd, path), old_text, new_text, replace_all) {
-        Ok(report) => Observation { output: report, returncode: 0, ..Default::default() },
+    let file = resolve_path(cwd, path);
+    let before = std::fs::read(&file).unwrap_or_default();
+    match edit_file(&file, old_text, new_text, replace_all) {
+        Ok(report) => {
+            let after = std::fs::read(&file).unwrap_or_default();
+            let added_test_names = test_definitions_added(&path.replace('\\', "/"), &before, &after);
+            Observation { output: report, returncode: 0, added_test_names, ..Default::default() }
+        }
         Err(error) => Observation::failed("", error),
     }
 }
@@ -213,6 +228,12 @@ mod tests {
     }
 
     #[test]
+    fn the_append_hint_adds_one_clause_to_the_description() {
+        assert!(!edit_spec(false).description.contains("end of a file"));
+        assert!(edit_spec(true).description.contains("create new files, or add lines at the end of a file, with bash"));
+    }
+
+    #[test]
     fn edits_an_lf_file_and_changes_only_the_match() {
         let (dir, path) = file_with("lf", b"a = 1\nb = 2\nc = 3\n");
         let out = run_edit(&dir, &json!({ "path": "f.txt", "old_text": "b = 2", "new_text": "b = 20\nb2 = 21" }));
@@ -250,5 +271,23 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"let total = 1;\nlet total = 1;\nlet other = 2;\n", "a failed edit changes nothing");
         assert_eq!(run_edit(&dir, &json!({ "path": "f.txt", "old_text": "let total = 1;", "new_text": "t", "replace_all": true })).returncode, 0);
         assert_eq!(std::fs::read(&path).unwrap(), b"t\nt\nlet other = 2;\n");
+    }
+
+    #[test]
+    fn reports_the_test_names_an_edit_adds_to_a_code_file() {
+        let (dir, _) = file_with("names", b"");
+        std::fs::write(dir.join("run_tests.py"), b"def test_a():
+    pass
+").unwrap();
+        let out = run_edit(&dir, &json!({ "path": "run_tests.py", "old_text": "    pass
+", "new_text": "    pass
+
+def test_low_stock_includes():
+    pass
+" }));
+        assert_eq!(out.returncode, 0, "{}", out.exception_info);
+        assert_eq!(out.added_test_names, ["test_low_stock_includes"]);
+        let text = run_edit(&dir, &json!({ "path": "f.txt", "old_text": "x", "new_text": "def test_b():" }));
+        assert!(text.added_test_names.is_empty(), "f.txt is not a code file");
     }
 }

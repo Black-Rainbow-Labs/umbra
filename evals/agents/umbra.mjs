@@ -23,11 +23,16 @@ export function armSettings() {
  * Returns the lines an experiment arm puts inside the eval provider's table, from
  * `UMBRA_EVAL_PROVIDER_CONFIG` (TOML lines separated by `;`, for example `thinking = "off"`).
  * Provider settings such as `thinking` cannot be given as top level dotted keys, because the
- * provider table is defined after them.
+ * provider table is defined after them. When the variable is not set, the eval's own provider
+ * settings for this server are used (`PROVIDER_DEFAULTS`); set it to an empty string for none.
  */
 export function armProviderSettings() {
-  return (process.env.UMBRA_EVAL_PROVIDER_CONFIG || "").split(";").map((line) => line.trim()).filter(Boolean);
+  const value = process.env.UMBRA_EVAL_PROVIDER_CONFIG ?? PROVIDER_DEFAULTS.join(";");
+  return value.split(";").map((line) => line.trim()).filter(Boolean);
 }
+
+/** The eval's provider settings for the NInfer server: the reasoning budget kept in E33. */
+const PROVIDER_DEFAULTS = ["reasoning_budget = 8000"];
 
 /**
  * Writes `<home>/.umbra/config.toml` with a provider that points at the measuring proxy.

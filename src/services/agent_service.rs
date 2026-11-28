@@ -20,14 +20,15 @@ use super::context_service::RunContext;
 use super::session_title_service::{initial_title, request_title, summary_from_compaction};
 use super::{usage_service, work_clock};
 use super::compaction_service::{apply_mask, budget_for, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
+use super::change_summary_service::non_ascii_runs;
 use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
 use super::environment::{submission_from, Environment};
-use super::finish_check_service::FinishCheck;
+use super::finish_check_service::{is_code_path, FinishCheck};
 use super::output_spill_service::{outputs_dir, spill_long_output};
 use super::image_service::images_in_text;
 use super::interaction_service::{show_assistant, show_event, show_observation, show_reply_text, show_turn_end, show_user_text, Comment, Decision, HumanInput, Interaction, Tone, TurnSummary};
 use super::session_service::ResumedSession;
-use super::workspace_guard_service::{GuardMode, GuardState};
+use super::workspace_guard_service::{GuardMode, GuardState, WorkspaceGuard};
 use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool};
 use super::mcp::McpManager;
 use super::prompt_service::{render, render_format_error, render_observation, Templates};
@@ -182,9 +183,18 @@ pub struct Agent {
     trajectory_written: Cell<Option<u64>>,
     /// The workspace guard, unless it is off or commands do not run on this machine (task-2712).
     guard: Option<GuardState>,
+    /// Maps the shell's directory to a path from the working directory, when
+    /// `environment.show_cwd` is on and commands run on this machine (E34).
+    dir_paths: Option<WorkspaceGuard>,
     /// Set when a reply was cut at the provider's reply limit: the next request is the resend
     /// (task-2712, E29).
     cut_resend: bool,
+    /// True once the current turn has changed a file: a successful `edit`, or a command whose
+    /// result lists changed files. Sent to the provider for `reasoning_budget_after_change`.
+    changed_in_turn: bool,
+    /// How many of the next requests after the short turn check message are sent with thinking
+    /// off: none, the first one (E42b), or every one until the turn ends (E42c).
+    after_check: AfterCheck,
 }
 
 /// What the agent tracks for compaction.
@@ -220,10 +230,13 @@ impl Agent {
         let deferred = !mcp_tools.is_empty() && should_defer(mcp.defer_tools, mcp_tokens, window, mcp.defer_ratio);
         let compaction = CompactionState { window: Some(window), ..Default::default() };
         let requirements = parts.config.requirement_check == "message";
-        let finish_check = FinishCheck::new((parts.config.finish_check || requirements) && parts.config.finish == Finish::Reply && parts.config.environment.kind == "local", requirements);
+        let short_turn = parts.config.requirement_check == "short";
+        let local_reply = parts.config.finish == Finish::Reply && parts.config.environment.kind == "local";
+        let finish_check = if short_turn { FinishCheck::short_turn(local_reply, parts.config.requirement_check_max_requests, parts.config.requirement_check_code_only).with_wording(&parts.config.requirement_check_wording) } else { FinishCheck::new((parts.config.finish_check || requirements) && local_reply, requirements) };
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, cut_resend: false };
+        let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None };
         agent.rebuild_tools();
         agent
     }
@@ -242,7 +255,7 @@ impl Agent {
             tool_specs(&self.mcp_tools)
         };
         if self.edit_tool_on() {
-            self.tools.insert(1, edit_spec());
+            self.tools.insert(1, edit_spec(self.parts.config.edit_tool_append_hint));
         }
         self.compaction.tools_tokens = estimate_tools_tokens(&self.tools);
     }
@@ -524,6 +537,8 @@ impl Agent {
         let prompt = self.messages.iter().find_map(|m| m.extra["user_text"].as_str().map(String::from)).unwrap_or_default();
         let reply = if end.submission.is_empty() { self.messages.iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.content.clone()).unwrap_or_default() } else { end.submission.clone() };
         let Ok(mut provider) = super::providers::create_provider(&self.parts.config, &self.parts.config.model) else { return };
+        // The title is a short reply with no reasoning budget or reply limit (E33).
+        provider.set_reply_kind(ReplyKind::Summary);
         self.title_job = Some(std::thread::spawn(move || request_title(provider.as_mut(), &prompt, &reply)));
     }
 
@@ -602,6 +617,8 @@ impl Agent {
         }
         self.messages.push(new_task_message(task, typed, self.parts.config.finish).with_images(images));
         self.finish_check.start_turn(task);
+        self.changed_in_turn = false;
+        self.after_check = AfterCheck::None;
     }
 
     /// Makes the step, cost and time limits count from now, for a front end that runs one turn
@@ -950,8 +967,19 @@ impl Agent {
     /// Calls the model once and keeps the request size it reports, for the next estimate.
     fn call_model_once(&mut self) -> Result<ModelResponse, ProviderError> {
         let sent = self.messages.len();
-        let kind = if std::mem::take(&mut self.cut_resend) { ReplyKind::ResendAfterCut } else { ReplyKind::Normal };
+        let kind = if std::mem::take(&mut self.cut_resend) {
+            ReplyKind::ResendAfterCut
+        } else if self.after_check != AfterCheck::None {
+            if self.after_check == AfterCheck::Once {
+                self.after_check = AfterCheck::None;
+            }
+            ReplyKind::AfterCheck
+        } else {
+            ReplyKind::Normal
+        };
         self.parts.provider.set_reply_kind(kind);
+        self.parts.provider.set_files_changed(self.changed_in_turn);
+        self.finish_check.count_request();
         let response = self.parts.provider.complete(&self.messages, &self.tools)?;
         let usage = &response.usage;
         let tokens = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
@@ -1174,7 +1202,10 @@ impl Agent {
         let finish = self.parts.config.finish;
         let tools = self.callable_tools();
         match self.parts.config.action_format {
-            ActionFormat::Tools => parse_tool_reply(response, &tools, finish),
+            ActionFormat::Tools => match parse_tool_reply(response, &tools, finish) {
+                Ok(Parsed::Reply) if self.parts.config.text_tool_call_check && has_text_tool_call(&response.content) => Err(TEXT_TOOL_CALL_ERROR.into()),
+                other => other,
+            },
             ActionFormat::Text => parse_text_reply(response, &self.templates.action_regex, &tools, finish),
         }
     }
@@ -1189,6 +1220,7 @@ impl Agent {
         self.parts.events.reply(&response.content, &[]);
         if self.finish_check.should_ask() {
             self.messages.push(Message::user(self.finish_check.message()).with_extra(json!({ "interrupt_type": "FinishCheck" })));
+            self.after_check = after_check_mode(&self.parts.config.requirement_check, &self.parts.config.requirement_check_thinking);
             return Step::Continue;
         }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
@@ -1292,7 +1324,11 @@ impl Agent {
     /// @param action - the action
     fn execute_untimed(&mut self, action: &Action) -> Observation {
         match action {
-            Action::Bash { command, timeout, .. } => self.run_guarded(command, *timeout),
+            Action::Bash { command, timeout, .. } => {
+                let mut observation = self.run_guarded(command, *timeout);
+                observation.cwd = self.shell_cwd();
+                observation
+            }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
@@ -1303,6 +1339,13 @@ impl Agent {
                 observation
             }
         }
+    }
+
+    /// The shell's directory as a path from the working directory, when `environment.show_cwd` is
+    /// on and the shell is in a folder below the working directory (E34).
+    fn shell_cwd(&self) -> Option<String> {
+        let paths = self.dir_paths.as_ref()?;
+        paths.relative_dir(&self.parts.environment.shell_dir()?)
     }
 
     /// Runs a bash command unless it names a path outside the working directory and the workspace
@@ -1337,7 +1380,7 @@ impl Agent {
     fn push_observations(&mut self, actions: &[Action], outputs: &[Observation], reason: Option<&str>) -> Result<()> {
         let vars = self.template_vars("");
         for (index, action) in actions.iter().enumerate() {
-            let observation = match outputs.get(index) {
+            let mut observation = match outputs.get(index) {
                 Some(observation) if self.parts.config.output_spill => spill_long_output(observation.clone(), &outputs_dir(&self.parts.trajectory_path), self.messages.len() as u32),
                 Some(observation) => observation.clone(),
                 None => {
@@ -1346,7 +1389,11 @@ impl Agent {
                     Observation::failed("", reason)
                 }
             };
+            note_unseen_text(&mut observation, &self.messages);
             let content = render_observation(&self.templates.observation, &vars, &observation)?;
+            let content = if self.parts.config.compact_empty_result { compact_empty(content) } else { content };
+            let content = if actions.len() == 1 && repeat_notice_due(&self.messages, action, &observation, self.parts.config.repeat_notice_after) { format!("{content}
+{REPEAT_NOTICE}") } else { content };
             let message = match action.tool_call_id() {
                 Some(id) => Message::tool(id, content),
                 None => Message::user(content),
@@ -1358,6 +1405,22 @@ impl Agent {
             if let Some(path) = &observation.blocked_path {
                 extra["blocked_path"] = json!(path);
             }
+            if let Some(cwd) = &observation.cwd {
+                extra["cwd"] = json!(cwd);
+            }
+            if !observation.changed.is_empty() {
+                extra["changed"] = json!(observation.changed);
+            }
+            if !observation.changed.is_empty() || (is_edit_action(action) && observation.returncode == 0) {
+                self.changed_in_turn = true;
+            }
+            if changes_code(action, &observation) {
+                self.finish_check.note_code_change();
+            }
+            if creates_code(&observation) {
+                self.finish_check.note_code_created();
+            }
+            self.finish_check.note_test_names(&observation.added_test_names);
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
         Ok(())
@@ -1601,4 +1664,220 @@ fn trajectory_hash(trajectory: &Trajectory) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(trajectory).unwrap_or_default().hash(&mut hasher);
     hasher.finish()
+}
+
+/// True for a call to the built in `edit` tool.
+/// @param action - the action
+fn is_edit_action(action: &Action) -> bool {
+    matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool))
+}
+
+/// The line added to a command result after the same short command in several replies in a row (E50).
+const REPEAT_NOTICE: &str = "If the next commands do not depend on each other's output, send them as several tool calls in one reply.";
+
+/// The longest output a result may have and still count toward the repeat notice.
+const REPEAT_NOTICE_MAX_OUTPUT: usize = 200;
+
+/// True when the repeat notice goes on this result (task-2766, E50): this reply and the `after` minus
+/// 1 replies before it in the turn each hold exactly one `bash` call, the commands are equal once
+/// every run of digits is replaced, every one of those results has return code 0 and at most 200
+/// characters of output, and no result of the turn has the notice yet. It reads only the history,
+/// so a resumed session builds the same text. `after` 0 turns it off.
+/// @param messages - the history, ending with the reply whose result this is
+/// @param action - the reply's one action
+/// @param observation - its result
+/// @param after - how many replies in a row the notice needs
+fn repeat_notice_due(messages: &[Message], action: &Action, observation: &Observation, after: usize) -> bool {
+    let Action::Bash { command, .. } = action else { return false };
+    if after == 0 || !short_success(observation.returncode, &observation.output) {
+        return false;
+    }
+    let form = digit_free(command);
+    let mut replies = 0;
+    for (index, message) in messages.iter().enumerate().rev() {
+        match message.role {
+            Role::User if message.extra["interrupt_type"].is_null() => break,
+            Role::Tool if message.content.ends_with(REPEAT_NOTICE) => return false,
+            Role::Assistant if replies < after => {
+                let [call] = message.tool_calls.as_slice() else { return false };
+                if call.name != "bash" || digit_free(call.arguments["command"].as_str().unwrap_or("")) != form {
+                    return false;
+                }
+                let result = messages.get(index + 1);
+                if replies > 0 && !result.is_some_and(|r| r.role == Role::Tool && short_success(r.extra["returncode"].as_i64().unwrap_or(-1) as i32, r.extra["raw_output"].as_str().unwrap_or(""))) {
+                    return false;
+                }
+                replies += 1;
+            }
+            _ => {}
+        }
+    }
+    replies == after
+}
+
+/// True for a result with return code 0 and at most `REPEAT_NOTICE_MAX_OUTPUT` characters of output.
+/// @param returncode - the return code
+/// @param output - the output
+fn short_success(returncode: i32, output: &str) -> bool {
+    returncode == 0 && output.chars().count() <= REPEAT_NOTICE_MAX_OUTPUT
+}
+
+/// A command with every run of digits replaced by `N`, so `echo step 3` and `echo step 14` match.
+/// @param command - the command
+fn digit_free(command: &str) -> String {
+    let mut out = String::new();
+    let mut in_digits = false;
+    for ch in command.chars() {
+        if !ch.is_ascii_digit() {
+            out.push(ch);
+        } else if !in_digits {
+            out.push('N');
+        }
+        in_digits = ch.is_ascii_digit();
+    }
+    out
+}
+
+/// The format error for a reply whose text holds a tool call written out as markup.
+const TEXT_TOOL_CALL_ERROR: &str = "Your reply has a tool call written as text (<tool_call>), so nothing ran. Send the call again as a tool call.";
+
+/// True when a reply's text holds tool call markup of the `<tool_call>` and `<function=...>`
+/// kind, which the server did not turn into a tool call (task-2766, E49).
+/// @param content - the reply text
+fn has_text_tool_call(content: &str) -> bool {
+    content.contains("<tool_call>") && content.contains("<function=")
+}
+
+/// The shortest form of a result that holds only return code 0 and empty output (E44b): the
+/// rendered result with its line breaks and indentation removed. Any other result is unchanged.
+/// @param content - the rendered result
+fn compact_empty(content: String) -> String {
+    let bare: String = content.chars().filter(|c| !c.is_whitespace()).collect();
+    if bare == r#"{"returncode":0,"output":""}"# { r#"{"returncode": 0, "output": ""}"#.to_string() } else { content }
+}
+
+/// True when an action changed a source code file: a successful `edit` of one, or a command whose
+/// change list names one (E42d).
+/// @param action - the action
+/// @param observation - its result
+fn changes_code(action: &Action, observation: &Observation) -> bool {
+    let edited = match action {
+        Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) && observation.returncode == 0 => arguments.get("path").and_then(Value::as_str).is_some_and(is_code_path),
+        _ => false,
+    };
+    edited || observation.changed.iter().any(|entry| entry.get(2..).map(|rest| rest.split(": ").next().unwrap_or(rest)).is_some_and(is_code_path))
+}
+
+/// True when a command's changed file list has a new source code file (`A path`), for
+/// `requirement_check_wording = "count_new"` (E52b).
+/// @param observation - the command's result
+fn creates_code(observation: &Observation) -> bool {
+    observation.changed.iter().any(|entry| entry.strip_prefix("A ").is_some_and(|rest| is_code_path(rest.split(": ").next().unwrap_or(rest).trim())))
+}
+
+/// Which replies after the short turn check message are sent with thinking off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterCheck {
+    None,
+    /// The reply right after the message (`requirement_check_thinking = "first_off"`).
+    Once,
+    /// Every reply until the turn ends (`requirement_check_thinking = "off"`).
+    Turn,
+}
+
+/// Picks how the replies after the requirement check message think, from the settings.
+/// @param check - the `requirement_check` setting
+/// @param thinking - the `requirement_check_thinking` setting: `on`, `first_off` or `off`
+fn after_check_mode(check: &str, thinking: &str) -> AfterCheck {
+    match (check, thinking) {
+        ("short", "first_off") => AfterCheck::Once,
+        ("short", "off") => AfterCheck::Turn,
+        _ => AfterCheck::None,
+    }
+}
+
+/// Adds to a changed file's entry each new non ASCII run the command wrote that the session has
+/// never shown: not in any message from the person and not in any tool result so far (E38). The
+/// entry names the run's code points as read from the file, and the closest run in the person's
+/// messages with its code points (E38b), so a miscopied character can be checked against the task.
+/// @param observation - the command's result, with the runs the environment found
+/// @param messages - the conversation before this result
+fn note_unseen_text(observation: &mut Observation, messages: &[Message]) {
+    if observation.new_text.is_empty() {
+        return;
+    }
+    let shown: Vec<&str> = messages.iter().filter(|m| matches!(m.role, Role::User | Role::Tool)).flat_map(|m| [m.content.as_str(), m.extra.get("raw_output").and_then(Value::as_str).unwrap_or("")]).collect();
+    let asked: Vec<String> = messages.iter().filter(|m| m.role == Role::User).flat_map(|m| non_ascii_runs(&m.content)).collect();
+    for (index, run) in std::mem::take(&mut observation.new_text) {
+        if shown.iter().any(|text| text.contains(&run)) {
+            continue;
+        }
+        if let Some(entry) = observation.changed.get_mut(index) {
+            entry.push_str(&format!("; the file's bytes have new text \"{run}\" ({}), which appears nowhere in the task, the file before or any output so far", code_points(&run)));
+            if let Some(near) = closest_run(&run, &asked) {
+                entry.push_str(&format!("; the closest text in the task is \"{near}\" ({})", code_points(near)));
+            }
+        }
+    }
+}
+
+/// Writes a text's characters as code points, such as "U+8A00 U+8A9E".
+/// @param text - the text
+fn code_points(text: &str) -> String {
+    text.chars().map(|c| format!("U+{:04X}", c as u32)).collect::<Vec<_>>().join(" ")
+}
+
+/// Returns the run from the task that shares the most characters with a written run, when it
+/// shares at least half of them and is no more than one character longer or shorter.
+/// @param run - the run the command wrote
+/// @param asked - the non ASCII runs of the person's messages
+fn closest_run<'a>(run: &str, asked: &'a [String]) -> Option<&'a str> {
+    let length = run.chars().count();
+    let shared = |other: &str| {
+        let mut left: Vec<char> = other.chars().collect();
+        run.chars().filter(|c| left.iter().position(|o| o == c).map(|i| left.swap_remove(i)).is_some()).count()
+    };
+    asked.iter().filter(|other| other.chars().count().abs_diff(length) <= 1).map(|other| (shared(other), other)).filter(|(count, _)| 2 * count >= length).max_by_key(|(count, _)| *count).map(|(_, other)| other.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_replies_after_the_short_turn_check_think_as_the_setting_says() {
+        assert_eq!(after_check_mode("short", "first_off"), AfterCheck::Once);
+        assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
+        assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
+        assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");
+    }
+
+    #[test]
+    fn commands_that_differ_only_in_their_numbers_have_the_same_digit_free_form() {
+        assert_eq!(digit_free("echo step 7 >> log.txt"), digit_free("echo step 143 >> log.txt"));
+        assert_eq!(digit_free("sed -n 10,20p a.txt"), "sed -n N,Np a.txt");
+        assert_ne!(digit_free("echo a >> log.txt"), digit_free("echo b >> log.txt"));
+    }
+
+    #[test]
+    fn only_reply_text_with_both_tool_call_tags_counts_as_a_text_tool_call() {
+        assert!(has_text_tool_call("Fixing both:
+
+<tool_call>
+<function=edit>>
+<parameter=path>
+x.py
+</parameter>"));
+        assert!(!has_text_tool_call("The model may write <tool_call> in a sentence."));
+        assert!(!has_text_tool_call("Done, both tests pass."));
+    }
+
+    #[test]
+    fn only_an_empty_successful_result_is_sent_in_its_short_form() {
+        assert_eq!(compact_empty("{\r\n  \"returncode\": 0,\r\n  \"output\": \"\"\r\n}".into()), r#"{"returncode": 0, "output": ""}"#);
+        let changed = "{\r\n  \"returncode\": 0,\r\n  \"output\": \"\",\r\n  \"changed\": [\"A x\"]\r\n}";
+        assert_eq!(compact_empty(changed.into()), changed);
+        let failed = "{\n  \"returncode\": 1,\n  \"output\": \"\"\n}";
+        assert_eq!(compact_empty(failed.into()), failed);
+    }
 }

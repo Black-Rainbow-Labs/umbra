@@ -27,6 +27,8 @@ pub struct OpenAiProvider {
     /// True after a cut reply that had no reasoning: the model does not think, so the limit only
     /// costs requests, and it is not sent again this session.
     limit_dropped: bool,
+    /// True once the current turn has changed a file, for `reasoning_budget_after_change`.
+    changed: bool,
 }
 
 impl OpenAiProvider {
@@ -34,14 +36,38 @@ impl OpenAiProvider {
     /// @param config - the provider settings, including `base_url`
     /// @param model - the model id the server expects
     pub fn new(config: ProviderConfig, model: &str) -> Self {
-        OpenAiProvider { config, model: model.to_string(), agent: http_agent(1800), kind: ReplyKind::Normal, limited: false, limit_dropped: false }
+        OpenAiProvider { config, model: model.to_string(), agent: http_agent(1800), kind: ReplyKind::Normal, limited: false, limit_dropped: false, changed: false }
+    }
+
+    /// How many of the last assistant replies keep their reasoning: from the batch floor of
+    /// `reasoning_floor_tokens` (E47), else `reasoning_history` when only that is set, else the
+    /// floor at `DEFAULT_REASONING_FLOOR_TOKENS`. A floor of 0 keeps every reply's reasoning (None).
+    /// With `reasoning_floor_elide_chars` (E47b), the argument text a floor move would cut counts
+    /// toward the floor too, at 4 characters a token.
+    /// @param messages - the conversation
+    fn kept_reasoning(&self, messages: &[Message]) -> Option<usize> {
+        let tokens = match (self.config.reasoning_floor_tokens, self.config.reasoning_history) {
+            (Some(tokens), _) => tokens,
+            (None, Some(keep)) => return Some(keep),
+            (None, None) => DEFAULT_REASONING_FLOOR_TOKENS,
+        };
+        if tokens == 0 {
+            return None;
+        }
+        let elide = self.config.reasoning_floor_elide_chars;
+        let replies: Vec<(u64, u64)> = messages.iter().filter(|m| m.role == Role::Assistant).map(|m| {
+            let (reasoning, prompt) = reply_usage(m);
+            (reasoning + elide.map_or(0, |limit| long_argument_chars(m, limit) as u64 / 4), prompt)
+        }).collect();
+        let floor = reasoning_floor(&replies, tokens, self.config.reasoning_floor_share.unwrap_or(0.15), self.config.reasoning_floor_keep.unwrap_or(2));
+        Some(replies.len() - floor)
     }
 
     /// Builds the request body.
     /// @param messages - the conversation
     /// @param tools - the tools offered to the model
     fn request_body(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
-        let mut body = json!({ "model": self.model, "messages": convert_messages(messages, self.config.send_reasoning.unwrap_or(true)) });
+        let mut body = json!({ "model": self.model, "messages": convert_messages_floor(messages, self.config.send_reasoning.unwrap_or(true), self.kept_reasoning(messages), self.config.reasoning_floor_tokens.and(self.config.reasoning_floor_elide_chars)) });
         if self.streaming() {
             body["stream"] = json!(true);
             body["stream_options"] = json!({ "include_usage": true });
@@ -58,14 +84,34 @@ impl OpenAiProvider {
         if self.config.preserve_thinking.unwrap_or_else(|| is_local_url(&self.config.base_url)) {
             body["chat_template_kwargs"] = json!({ "preserve_thinking": true });
         }
-        if let Some(enable) = thinking_for(self.config.thinking.as_deref(), messages).or_else(|| self.resend_without_thinking().then_some(false)) {
+        if let Some(enable) = thinking_for(self.config.thinking.as_deref(), messages).or_else(|| (self.resend_without_thinking() || self.kind == ReplyKind::AfterCheck).then_some(false)) {
             if !body["chat_template_kwargs"].is_object() {
                 body["chat_template_kwargs"] = json!({});
             }
             body["chat_template_kwargs"]["enable_thinking"] = json!(enable);
         }
+        if let Some((field, budget)) = self.reasoning_budget(&body) {
+            body[field] = json!(budget);
+        }
         apply_extra_body(&mut body, &self.config);
         body
+    }
+
+    /// The reasoning budget field and value for this request (E33): sent on agent replies when
+    /// `reasoning_budget` is set, never on a compaction summary or a session title, never when the
+    /// request turns thinking off, and only when it is below the `max_tokens` being sent. Once the
+    /// turn has changed a file, `reasoning_budget_after_change` is used when it is set.
+    /// @param body - the request body built so far, with `max_tokens` and `chat_template_kwargs`
+    fn reasoning_budget(&self, body: &Value) -> Option<(String, u32)> {
+        let base = self.config.reasoning_budget.filter(|b| *b > 0)?;
+        let after = self.config.reasoning_budget_after_change.filter(|b| *b > 0 && self.changed);
+        let budget = after.unwrap_or(base);
+        let thinking_off = self.config.thinking.as_deref() == Some("off") || body["chat_template_kwargs"]["enable_thinking"] == json!(false);
+        let below_limit = body["max_tokens"].as_u64().is_none_or(|limit| u64::from(budget) < limit);
+        if self.kind == ReplyKind::Summary || thinking_off || !below_limit {
+            return None;
+        }
+        Some((budget_field(&self.config).to_string(), budget))
     }
 
     /// The `max_tokens` to send: the reply limit for an ordinary step when one is set, otherwise
@@ -209,6 +255,12 @@ impl Provider for OpenAiProvider {
         self.kind = kind;
     }
 
+    /// Remembers whether the current turn has changed a file, for the budget after a change.
+    /// @param changed - true once a file has changed in this turn
+    fn set_files_changed(&mut self, changed: bool) {
+        self.changed = changed;
+    }
+
     /// True when the last request was sent with the reply limit.
     fn reply_limited(&self) -> bool {
         self.limited
@@ -254,6 +306,29 @@ fn thinking_for(setting: Option<&str>, messages: &[Message]) -> Option<bool> {
         "first" => Some(messages.iter().rev().find(|m| m.role != Role::Exit).is_some_and(|m| m.role == Role::User && m.tool_call_id.is_none())),
         _ => None,
     }
+}
+
+/// The request field that carries the reasoning budget: `reasoning_budget_field`, or NInfer's
+/// `thinking_budget` when it is empty.
+/// @param config - the provider settings
+fn budget_field(config: &ProviderConfig) -> &str {
+    config.reasoning_budget_field.as_deref().filter(|f| !f.is_empty()).unwrap_or("thinking_budget")
+}
+
+/// Refuses a `reasoning_budget` at or above the reply's `max_tokens` (or 16,000 for a server on
+/// this machine), because the server rejects such a request. Called when the provider is built,
+/// so the error names both values at startup.
+/// @param name - the provider's name in the config
+/// @param config - the provider settings
+pub fn check_reasoning_budget(name: &str, config: &ProviderConfig) -> anyhow::Result<()> {
+    let limit = config.max_tokens.or_else(|| is_local_url(&config.base_url).then_some(LOCAL_MAX_TOKENS));
+    for (key, value) in [("reasoning_budget", config.reasoning_budget), ("reasoning_budget_after_change", config.reasoning_budget_after_change)] {
+        let Some(budget) = value.filter(|b| *b > 0) else { continue };
+        if let Some(limit) = limit.filter(|limit| budget >= *limit) {
+            anyhow::bail!("providers.{name}.{key} is {budget}, which is not below max_tokens {limit}. Set {key} below max_tokens, or leave it unset");
+        }
+    }
+    Ok(())
 }
 
 /// The reply length limit sent to a server on this machine when `max_tokens` is not set. Without
@@ -304,29 +379,149 @@ fn window_from_models(models: &Value, model: &str) -> Option<u64> {
     ["max_model_len", "context_length", "context_window"].iter().find_map(|key| entry[*key].as_u64()).or_else(|| entry["meta"]["n_ctx_train"].as_u64()).filter(|n| *n > 0)
 }
 
+/// The reasoning floor when `reasoning_floor_tokens` and `reasoning_history` are both unset
+/// (task-2766, E47: long set prompt tokens a cell 29% lower with no pass lost).
+pub const DEFAULT_REASONING_FLOOR_TOKENS: u64 = 2000;
+
 /// The text that introduces images returned by tools. A `tool` message can only hold text, so
 /// the images go in a user message after the step's last tool result.
 pub const TOOL_IMAGES_TEXT: &str = "Images returned by the tools above:";
+
+/// The reasoning tokens and the prompt tokens the server reported for one assistant reply, from
+/// the reply kept in `extra.response`; 0 when they are missing.
+/// @param message - an assistant reply
+fn reply_usage(message: &Message) -> (u64, u64) {
+    let usage = &message.extra["response"]["usage"];
+    (usage["completion_tokens_details"]["reasoning_tokens"].as_u64().unwrap_or(0), usage["prompt_tokens"].as_u64().unwrap_or(0))
+}
+
+/// Replays the batch floor rule over the replies so far (E47) and returns the index of the first
+/// reply that keeps its reasoning. Before request j (the one that makes reply j), the floor moves
+/// to j minus `keep` when the reasoning of the replies from the floor up to there is at least
+/// `tokens` and at least `share` of the prompt of request j minus 1. Only numbers known before each
+/// request are used, so every earlier request is rebuilt exactly as it was sent.
+/// @param replies - each reply's reasoning tokens and prompt tokens, in order
+/// @param tokens - the fewest reasoning tokens that move the floor
+/// @param share - the least share of the last prompt they must be
+/// @param keep - the last replies that always keep their reasoning
+pub fn reasoning_floor(replies: &[(u64, u64)], tokens: u64, share: f64, keep: usize) -> usize {
+    let mut floor = 0;
+    for request in 1..=replies.len() {
+        let upto = request.saturating_sub(keep);
+        if upto <= floor {
+            continue;
+        }
+        let dropped: u64 = replies[floor..upto].iter().map(|(reasoning, _)| reasoning).sum();
+        let last_prompt = replies[request - 1].1 as f64;
+        if dropped >= tokens && dropped as f64 >= share * last_prompt {
+            floor = upto;
+        }
+    }
+    floor
+}
 
 /// Converts the history into Chat Completions messages.
 /// @param messages - the conversation
 /// @param send_reasoning - send each assistant reply's reasoning text back to the server
 pub fn convert_messages(messages: &[Message], send_reasoning: bool) -> Value {
+    convert_messages_keeping(messages, send_reasoning, None)
+}
+
+/// Converts the history into Chat Completions messages, sending reasoning text only with the
+/// last `keep` assistant replies when `keep` is set (E45).
+/// @param messages - the conversation
+/// @param send_reasoning - send assistant replies' reasoning text back to the server
+/// @param keep - how many of the last assistant replies keep their reasoning, or None for all
+pub fn convert_messages_keeping(messages: &[Message], send_reasoning: bool, keep: Option<usize>) -> Value {
+    convert_messages_floor(messages, send_reasoning, keep, None)
+}
+
+/// Converts the history into Chat Completions messages. Replies before the last `keep` lose their
+/// reasoning text and, when `elide` is set, every tool call argument string longer than `elide`
+/// characters is cut to its first line and a note (E47b).
+/// @param messages - the conversation
+/// @param send_reasoning - send assistant replies' reasoning text back
+/// @param keep - how many of the last assistant replies keep their reasoning, or None for all
+/// @param elide - the longest argument string sent whole in a reply before the last `keep`, or None
+pub fn convert_messages_floor(messages: &[Message], send_reasoning: bool, keep: Option<usize>, elide: Option<usize>) -> Value {
+    let replies = messages.iter().filter(|m| m.role == Role::Assistant).count();
+    let first_kept = keep.map_or(0, |keep| replies.saturating_sub(keep));
+    let mut reply_index = 0;
     let mut converted = Vec::new();
     let mut tool_images: Vec<&ImageData> = Vec::new();
     for message in messages.iter().filter(|m| m.role != Role::Exit) {
+        let before_floor = message.role == Role::Assistant && reply_index < first_kept;
+        let send_reasoning = send_reasoning && !before_floor;
+        if message.role == Role::Assistant {
+            reply_index += 1;
+        }
+        let shortened;
+        let sent = match elide.filter(|_| before_floor) {
+            Some(limit) => {
+                shortened = with_short_calls(message, limit);
+                &shortened
+            }
+            None => message,
+        };
         if message.role != Role::Tool && !tool_images.is_empty() {
             converted.push(user_with_images(TOOL_IMAGES_TEXT, &std::mem::take(&mut tool_images)));
         }
         if message.role == Role::Tool {
             tool_images.extend(message.images.iter());
         }
-        converted.push(convert_message(message, send_reasoning));
+        converted.push(convert_message(sent, send_reasoning));
     }
     if !tool_images.is_empty() {
         converted.push(user_with_images(TOOL_IMAGES_TEXT, &tool_images));
     }
     Value::Array(converted)
+}
+
+/// Copies an assistant reply with every tool call argument string longer than `limit` characters
+/// cut to its first line (at most 200 characters) and a note saying how much was left out.
+/// @param message - an assistant reply
+/// @param limit - the longest argument string kept whole
+fn with_short_calls(message: &Message, limit: usize) -> Message {
+    let mut copy = message.clone();
+    for call in &mut copy.tool_calls {
+        call.arguments = short_argument(&call.arguments, limit);
+    }
+    copy
+}
+
+/// The characters a floor move would cut from a reply's tool call arguments: every argument string
+/// longer than `limit` characters counts in full.
+/// @param message - an assistant reply
+/// @param limit - the longest string kept whole
+fn long_argument_chars(message: &Message, limit: usize) -> usize {
+    /// Adds the long strings of one value. @param value - the argument value @param limit - the longest string kept whole
+    fn of(value: &Value, limit: usize) -> usize {
+        match value {
+            Value::String(text) => Some(text.chars().count()).filter(|n| *n > limit).unwrap_or(0),
+            Value::Object(map) => map.values().map(|item| of(item, limit)).sum(),
+            Value::Array(items) => items.iter().map(|item| of(item, limit)).sum(),
+            _ => 0,
+        }
+    }
+    message.tool_calls.iter().map(|call| of(&call.arguments, limit)).sum()
+}
+
+/// Cuts every string in a tool call argument value that is longer than `limit` characters to its
+/// first line (at most 200 characters) and a note.
+/// @param value - the argument value
+/// @param limit - the longest string kept whole
+pub fn short_argument(value: &Value, limit: usize) -> Value {
+    match value {
+        Value::String(text) if text.chars().count() > limit => {
+            let first: String = text.lines().next().unwrap_or("").chars().take(200).collect();
+            let left = text.chars().count() - first.chars().count();
+            Value::String(format!("{first}
+[{left} more characters of this earlier call are left out of the history]"))
+        }
+        Value::Object(map) => Value::Object(map.iter().map(|(key, item)| (key.clone(), short_argument(item, limit))).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| short_argument(item, limit)).collect()),
+        other => other.clone(),
+    }
 }
 
 /// Builds a user message whose content is the images, then the text.
@@ -647,7 +842,45 @@ mod tests {
         assistant.extra = json!({ "response": response.raw });
         let sent = convert_messages(&[Message::user("go"), assistant.clone()], true);
         assert_eq!(sent[1]["reasoning_content"].as_str().unwrap(), reasoning);
-        assert!(convert_messages(&[assistant], false)[0].get("reasoning_content").is_none());
+        assert!(convert_messages(&[assistant.clone()], false)[0].get("reasoning_content").is_none());
+        let history = [Message::user("go"), assistant.clone(), Message::user("more"), assistant.clone(), assistant];
+        let kept = convert_messages_keeping(&history, true, Some(1));
+        assert!(kept[1].get("reasoning_content").is_none() && kept[3].get("reasoning_content").is_none(), "older replies go without their reasoning");
+        assert_eq!(kept[4]["reasoning_content"].as_str().unwrap(), reasoning, "the last reply keeps it");
+        assert!(convert_messages_keeping(&history, true, Some(0)).as_array().unwrap().iter().all(|m| m.get("reasoning_content").is_none()));
+    }
+
+    #[test]
+    fn only_long_arguments_before_the_floor_are_cut_to_their_first_line() {
+        let body = format!("cat > notes.txt <<'EOF'
+{}EOF", "line
+".repeat(400));
+        let mut old = Message::new(Role::Assistant, "");
+        old.tool_calls = vec![ToolCall { id: "a".into(), name: "bash".into(), arguments: json!({ "command": body, "timeout": 30 }) }];
+        let mut recent = old.clone();
+        recent.tool_calls[0].id = "b".into();
+        let messages = vec![Message::user("go"), old, Message::tool("a", "ok"), recent, Message::tool("b", "ok")];
+        let sent = convert_messages_floor(&messages, true, Some(1), Some(1500));
+        let first: Value = serde_json::from_str(sent[1]["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(first["command"], format!("cat > notes.txt <<'EOF'
+[{} more characters of this earlier call are left out of the history]", body.chars().count() - 23));
+        assert_eq!(first["timeout"], 30);
+        let last: Value = serde_json::from_str(sent[3]["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(last["command"], body, "the reply after the floor keeps its whole argument");
+        assert_eq!(convert_messages_floor(&messages, true, Some(1), None), convert_messages_keeping(&messages, true, Some(1)), "no limit sends every argument whole");
+        assert_eq!(long_argument_chars(&messages[1], 1500), body.chars().count(), "the long command counts toward the floor");
+        assert_eq!(long_argument_chars(&messages[1], 5000), 0);
+    }
+
+    #[test]
+    fn the_reasoning_floor_moves_only_in_batches_and_replays_the_same_way() {
+        let replies: Vec<(u64, u64)> = vec![(500, 1000), (1500, 2000), (300, 4000), (100, 4500), (2500, 5000), (50, 9000)];
+        assert_eq!(reasoning_floor(&replies[..2], 2000, 0.15, 2), 0, "nothing before the last two replies yet");
+        assert_eq!(reasoning_floor(&replies[..3], 2000, 0.15, 2), 0, "500 tokens are below the threshold");
+        assert_eq!(reasoning_floor(&replies[..4], 2000, 0.15, 2), 2, "2,000 tokens at 2,000 and above 15% of 4,000 move the floor");
+        assert_eq!(reasoning_floor(&replies[..5], 2000, 0.15, 2), 2, "the floor stays until the rule fires again");
+        assert_eq!(reasoning_floor(&replies, 2000, 0.15, 2), 2, "400 tokens since the floor do not move it");
+        assert_eq!(reasoning_floor(&replies, 2000, 0.9, 2), 0, "a share the reasoning does not reach keeps every reply");
     }
 
     #[test]
@@ -696,6 +929,49 @@ mod tests {
         let body = plain.request_body(&[], &[]);
         assert_eq!(body["max_tokens"], 16000);
         assert!(body["chat_template_kwargs"].get("enable_thinking").is_none(), "no reply limit, no change");
+    }
+
+    #[test]
+    fn the_reasoning_budget_is_sent_on_agent_replies_only() {
+        let config = |budget: Option<u32>, field: Option<&str>, thinking: Option<&str>| ProviderConfig { kind: "openai".into(), base_url: "http://127.0.0.1:8080/v1".into(), reasoning_budget: budget, reasoning_budget_field: field.map(String::from), thinking: thinking.map(String::from), ..Default::default() };
+        let mut provider = OpenAiProvider::new(config(Some(8000), None, None), "m");
+        assert_eq!(provider.request_body(&[], &[])["thinking_budget"], 8000);
+        provider.set_reply_kind(ReplyKind::ResendAfterCut);
+        assert_eq!(provider.request_body(&[], &[])["thinking_budget"], 8000, "a resend is an agent reply");
+        provider.set_reply_kind(ReplyKind::AfterCheck);
+        let after_check = provider.request_body(&[], &[]);
+        assert_eq!(after_check["chat_template_kwargs"]["enable_thinking"], false, "the reply after the short turn check thinks not at all");
+        assert!(after_check.get("thinking_budget").is_none(), "and gets no budget");
+        provider.set_reply_kind(ReplyKind::Summary);
+        assert!(provider.request_body(&[], &[]).get("thinking_budget").is_none(), "not on a compaction summary or a title");
+        assert!(OpenAiProvider::new(config(None, None, None), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "unset sends nothing");
+        assert!(OpenAiProvider::new(config(Some(0), None, None), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "0 sends nothing");
+        let vllm = OpenAiProvider::new(config(Some(6000), Some("thinking_token_budget"), None), "m").request_body(&[], &[]);
+        assert_eq!(vllm["thinking_token_budget"], 6000);
+        assert!(vllm.get("thinking_budget").is_none());
+        assert!(OpenAiProvider::new(config(Some(8000), None, Some("off")), "m").request_body(&[], &[]).get("thinking_budget").is_none(), "not with thinking off");
+        let mut phased = OpenAiProvider::new(ProviderConfig { reasoning_budget_after_change: Some(4000), ..config(Some(8000), None, None) }, "m");
+        assert_eq!(phased.request_body(&[], &[])["thinking_budget"], 8000, "before a file change");
+        phased.set_files_changed(true);
+        assert_eq!(phased.request_body(&[], &[])["thinking_budget"], 4000, "after a file change");
+        phased.set_files_changed(false);
+        assert_eq!(phased.request_body(&[], &[])["thinking_budget"], 8000, "a new turn starts again");
+        let mut only_after = OpenAiProvider::new(ProviderConfig { reasoning_budget_after_change: Some(4000), ..config(None, None, None) }, "m");
+        only_after.set_files_changed(true);
+        assert!(only_after.request_body(&[], &[]).get("thinking_budget").is_none(), "the budget after a change needs reasoning_budget");
+        let limited = ProviderConfig { reply_limit: Some(4000), ..config(Some(8000), None, None) };
+        assert!(OpenAiProvider::new(limited, "m").request_body(&[], &[]).get("thinking_budget").is_none(), "not when the reply limit is below the budget");
+    }
+
+    #[test]
+    fn a_reasoning_budget_at_or_above_max_tokens_is_refused_at_startup() {
+        let config = |budget: u32, max: Option<u32>| ProviderConfig { kind: "openai".into(), base_url: "http://127.0.0.1:8080/v1".into(), reasoning_budget: Some(budget), max_tokens: max, ..Default::default() };
+        let error = check_reasoning_budget("local", &config(20000, None)).unwrap_err().to_string();
+        assert!(error.contains("20000") && error.contains("16000") && error.contains("providers.local.reasoning_budget"), "{error}");
+        assert!(check_reasoning_budget("local", &config(8000, Some(8000))).is_err());
+        assert!(check_reasoning_budget("local", &config(8000, None)).is_ok());
+        let hosted = ProviderConfig { base_url: "https://api.example.com/v1".into(), ..config(20000, None) };
+        assert!(check_reasoning_budget("hosted", &hosted).is_ok(), "no limit is known for a hosted server that was given none");
     }
 
     #[test]

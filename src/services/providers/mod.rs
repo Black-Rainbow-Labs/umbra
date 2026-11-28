@@ -97,6 +97,9 @@ pub enum ReplyKind {
     ResendAfterCut,
     /// A compaction summary, which needs room for a long reply: the normal limit.
     Summary,
+    /// The reply right after the requirement check message with `requirement_check_thinking =
+    /// false` (task-2766, E42b): sent with thinking off, so the check costs no reasoning tokens.
+    AfterCheck,
 }
 
 /// One model behind one API.
@@ -124,6 +127,13 @@ pub trait Provider: Send {
         let _ = kind;
     }
 
+    /// Says whether the current turn has changed a file, until it is called again. Only a
+    /// provider with `reasoning_budget_after_change` acts on it.
+    /// @param changed - true once a file has changed in this turn
+    fn set_files_changed(&mut self, changed: bool) {
+        let _ = changed;
+    }
+
     /// True when the last request was sent with the reply limit, so a reply that ended at
     /// `finish_reason: length` was cut by that limit.
     fn reply_limited(&self) -> bool {
@@ -140,7 +150,10 @@ pub fn create_provider(config: &UmbraConfig, model_spec: &str) -> Result<Box<dyn
     let provider_config = config.providers.get(provider_name).ok_or_else(|| anyhow!("unknown provider '{provider_name}'. Known providers: {}", config.providers.keys().cloned().collect::<Vec<_>>().join(", ")))?;
     match provider_config.kind.as_str() {
         "anthropic" => Ok(Box::new(anthropic::AnthropicProvider::new(provider_config.clone(), model)?)),
-        "openai" => Ok(Box::new(openai::OpenAiProvider::new(provider_config.clone(), model))),
+        "openai" => {
+            openai::check_reasoning_budget(provider_name, provider_config)?;
+            Ok(Box::new(openai::OpenAiProvider::new(provider_config.clone(), model)))
+        }
         "replay" => Ok(Box::new(replay::ReplayProvider::new(provider_config, model)?)),
         other => bail!("provider '{provider_name}' has unknown kind '{other}'. Use anthropic, openai or replay"),
     }

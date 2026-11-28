@@ -60,6 +60,24 @@ pub struct Observation {
     /// The outside path that made the workspace guard refuse the command, which then did not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_path: Option<String>,
+    /// The shell's directory after the command, as a path from the working directory with forward
+    /// slashes, when it is below the working directory and `environment.show_cwd` is on (E34).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// The files the command changed, such as `M Makefile: 1 line added`, when
+    /// `environment.change_summary` is on (E35). Empty when nothing changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<String>,
+    /// With `environment.unseen_text_check`: the runs of non ASCII characters the command added to
+    /// a changed file that the file did not hold before, as the index of the file's entry in
+    /// `changed` and the run (E38). The agent adds the ones the session has never shown to that
+    /// entry. Never shown to the model as they are.
+    #[serde(skip)]
+    pub new_text: Vec<(usize, String)>,
+    /// The test names defined on lines the action added to a code file (E57), for the requirement
+    /// check of `requirement_check_wording = "changed_listed"`. Never shown to the model as they are.
+    #[serde(skip)]
+    pub added_test_names: Vec<String>,
 }
 
 impl Observation {
