@@ -221,6 +221,8 @@ impl Agent {
     /// builds the tool list for tool mode.
     /// @param parts - the provider, environment, MCP servers and settings
     pub fn new(mut parts: AgentParts) -> Self {
+        let kind = parts.provider.describe()["provider"].as_str().unwrap_or("").to_string();
+        parts.config.requirement_check = crate::models::config::resolve_requirement_check(&parts.config.requirement_check, &kind);
         let templates = Templates::resolve(&parts.config.templates, parts.config.action_format, parts.config.finish);
         let mcp_tools = parts.mcp.ready_tools();
         let mcp_version = parts.mcp.version();
@@ -1901,6 +1903,9 @@ mod tests {
     #[test]
     fn the_replies_after_the_short_turn_check_think_as_the_setting_says() {
         assert_eq!(after_check_mode("short", "first_off"), AfterCheck::Once);
+        assert_eq!(crate::models::config::resolve_requirement_check("auto", "anthropic"), "off");
+        assert_eq!(crate::models::config::resolve_requirement_check("auto", "openai"), "short");
+        assert_eq!(crate::models::config::resolve_requirement_check("short", "anthropic"), "short", "a value the user set wins");
         assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
         assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
         assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");

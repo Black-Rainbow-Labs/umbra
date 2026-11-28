@@ -66,7 +66,7 @@ const FINISHES: &[&str] = &["reply", "submit"];
 const DEFER: &[&str] = &["auto", "always", "never"];
 const ENV_KINDS: &[&str] = &["local", "docker"];
 const GUARD_MODES: &[&str] = &["block", "ask", "off"];
-const REQUIREMENT_CHECKS: &[&str] = &["off", "prompt", "message", "short"];
+const REQUIREMENT_CHECKS: &[&str] = &["auto", "off", "prompt", "message", "short"];
 const CHECK_THINKING: &[&str] = &["on", "first_off", "off"];
 const CHECK_WORDING: &[&str] = &["probe", "nearest", "unrun", "mirror", "count", "count_new", "changed_only", "changed_names", "changed_listed"];
 const KINDS: &[&str] = &["anthropic", "openai", "replay"];
@@ -153,7 +153,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("batch_commands", Behavior, "Several commands per reply", "Ask the model to send commands that do not depend on each other in one reply.", Toggle, Next),
     s!("output_spill", Behavior, "Save long output", "Save a command output over 10,000 characters to a file and show the model where it is.", Toggle, Next),
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),
-    s!("requirement_check", Behavior, "Requirement check", "off, prompt (one line in the system prompt), message (one short message before the final reply to a request with a list of five or more requirements) or short (one short message before the final reply of a short turn that changed files).", Choice(REQUIREMENT_CHECKS), Next),
+    s!("requirement_check", Behavior, "Requirement check", "auto (off for the Anthropic provider, short for the others), off, prompt (one line in the system prompt), message (one short message before the final reply to a request with a list of five or more requirements) or short (one short message before the final reply of a short turn that changed files).", Choice(REQUIREMENT_CHECKS), Next),
     s!("requirement_check_max_requests", Behavior, "Short turn size", "With requirement_check = short: the most model calls a turn may use for the message to be sent.", Integer { min: 1, max: 1000 }, Next),
     s!("requirement_check_wording", Behavior, "Short turn check wording", "With requirement_check = short: probe asks for inputs the examples do not show; nearest asks for one command that runs them and to treat an unsettled input like the nearest named one; unrun asks the same for inputs not run yet; mirror also asks for each named invalid input repeated in every other part of the input; count also asks for five invalid inputs the request does not name; count_new sends count when the turn created a source file and nearest otherwise; changed_only sends nearest when the turn created a source file and otherwise allows a fix only in a file the turn already changed; changed_names is changed_only and also asks to compare every name the request spells out; changed_listed is changed_only followed by the test names the turn added, when it added any.", Choice(CHECK_WORDING), Next),
     s!("requirement_check_thinking", Behavior, "Think after the short turn check", "With requirement_check = short: on, first_off (the reply right after the message without thinking) or off (every reply until the turn ends without thinking).", Choice(CHECK_THINKING), Next),

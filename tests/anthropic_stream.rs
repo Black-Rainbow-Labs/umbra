@@ -354,3 +354,13 @@ fn after_a_mask_pass_the_end_of_the_masked_part_has_a_breakpoint() {
     }
     assert!(checked > 0, "a mask pass ran: {}", text(&output));
 }
+
+
+#[test]
+fn a_turn_that_wrote_code_gets_no_finish_check_message_from_claude_by_default() {
+    let scratch = Scratch::new("anthropic-no-check");
+    let (url, received) = start_server(vec![reply(&[bash("t1", "printf 'print(1)\n' > app.py")], "tool_use"), done(), done()]);
+    let output = run_task(&scratch, &url, "claude-haiku-5-5", "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(received.lock().unwrap().len(), 2, "the turn ends at the model's first final reply");
+}

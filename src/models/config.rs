@@ -66,7 +66,8 @@ pub struct UmbraConfig {
     /// `prompt`, one line in the system prompt; `message`, one short message, once per
     /// turn, when the model ends a turn in which it changed files and the request has a list of
     /// five or more items; `short`, one short message, once per turn, when the model ends a turn
-    /// that changed files within `requirement_check_max_requests` model calls (task-2766, E42), the default.
+    /// that changed files within `requirement_check_max_requests` model calls (task-2766, E42);
+    /// `auto`, the default, is `off` for the Anthropic provider and `short` for every other one.
     pub requirement_check: String,
     /// With `requirement_check = "short"`: the most model calls a turn may have used for the
     /// message to be sent. 10 by default.
@@ -160,6 +161,21 @@ pub struct UmbraConfig {
     pub images: ImagesConfig,
 }
 
+/// Resolves `requirement_check = "auto"` for a provider kind: `off` for Claude models through the
+/// Anthropic provider, where the check's extra replies cost more than they found on Haiku 5.5
+/// (task-3026: hard tier pass rate 90.0% without it against 85.8% with it, output tokens 31%
+/// lower), and `short` for every other provider, where the local model's numbers were measured
+/// with it. Any other value is returned as it is.
+/// @param setting - the configured value
+/// @param provider_kind - `anthropic`, `openai` or `replay`
+pub fn resolve_requirement_check(setting: &str, provider_kind: &str) -> String {
+    match (setting, provider_kind) {
+        ("auto", "anthropic") => "off".into(),
+        ("auto", _) => "short".into(),
+        (other, _) => other.into(),
+    }
+}
+
 impl Default for UmbraConfig {
     /// The settings used when no config file says otherwise.
     fn default() -> Self {
@@ -174,7 +190,7 @@ impl Default for UmbraConfig {
             wall_time_limit_seconds: 0,
             max_consecutive_format_errors: 3,
             finish_check: false,
-            requirement_check: "short".into(),
+            requirement_check: "auto".into(),
             requirement_check_max_requests: 10,
             requirement_check_wording: "changed_only".into(),
             requirement_check_thinking: "first_off".into(),
