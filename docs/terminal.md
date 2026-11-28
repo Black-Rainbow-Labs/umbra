@@ -276,13 +276,14 @@ prints and once a second while the agent works.
 | context bar | How full the context window is. The bar fills in eighths of a cell, and `┊` marks where compaction starts. It is green while the request is under 60% of the compaction point, yellow under 85%, and red past that. The label reads `compacting` during a compaction |
 | `33% · 42.6k / 128k` | The estimated size of the next request, as a share of the window and in tokens. Compaction is decided on this number |
 | `3:07` | The agent time, as `m:ss`, or `h:mm:ss` from one hour. It counts only while the agent works, so it does not move while Umbra waits for you. It adds up across turns and across a resume. A spinner shows while the agent works |
+| `thinking, about 200 tokens` | After the agent time, while a Claude model thinks: the API's estimate of the reply's thinking tokens so far. It goes away when the reply's text or tool call starts |
 | `$0.43` | The cost of the session. Left out for a free local model |
 | model | The model's short name |
 | `week ███░░░ 23%` | The share of the weekly limit used, for a Claude login only. Green below 70%, yellow below 90%, red from 90%, dim when the last poll was refused. `usage.enabled = false` turns it off. See [Models](providers.md#claude) |
 | `▲ 1 MCP error` | At the right edge, in red, only when an MCP server failed to start. A click on it, or Enter on it, lists each failed server with its error and its log file |
 
-When the terminal is narrow, the parts get shorter or are left out in this order: the weekly usage
-shrinks to the percent, the context bar gets shorter, the model is left out, then the cost. The
+When the terminal is narrow, the parts get shorter or are left out in this order: the thinking
+estimate is left out, the weekly usage shrinks to the percent, the context bar gets shorter, the model is left out, then the cost. The
 agent time and the MCP error box stay.
 
 | To | Do this |

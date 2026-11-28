@@ -51,3 +51,14 @@ test("a JSON reply gives usage, tool calls and the stop reason", () => {
   assert.equal(facts.usage.prompt_tokens, 5);
   assert.equal(facts.text.content, "ok");
 });
+
+test("an empty thinking token count is first content but not first content with text (task-3026)", () => {
+  const seen = [];
+  const tracker = createAnthropicSseTracker(() => seen.push("first"), () => seen.push("filled"));
+  tracker.push(sse({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }));
+  tracker.push(sse({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "", estimated_tokens: 50 } }));
+  assert.deepEqual(seen, ["first"]);
+  tracker.push(sse({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "SIG" } }));
+  tracker.push(sse({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "MORE" } }));
+  assert.deepEqual(seen, ["first", "filled"]);
+});

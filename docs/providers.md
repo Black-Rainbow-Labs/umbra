@@ -93,10 +93,21 @@ turns the polling and the bar off.
 
 What Umbra sends:
 
-- `max_tokens` 16,000 unless `max_tokens` is set.
-- Top level `cache_control: {"type": "ephemeral"}`, so the API caches the conversation so far on
-  every call. The trajectory shows it working: the second call of a run reads the first call's
-  tokens from the cache.
+- `"stream": true`, unless `stream = false`. See [streaming and Ctrl+C](#streaming-and-ctrlc).
+- `max_tokens` from the model's largest output in Umbra's model list when the request streams:
+  128,000 for every current Claude model. A model Umbra does not know, and a request that does not
+  stream, get 16,000. A `max_tokens` setting always wins.
+- The `thinking-token-count-2026-05-13` beta header on a streamed request to a Claude model. While
+  the model thinks, the API then sends its estimate of the thinking tokens about once a second, and
+  the status bar shows it. If a server refuses the beta with HTTP 400, Umbra sends the request again
+  without it and leaves it out for the rest of the session.
+- `cache_control: {"type": "ephemeral"}` on three blocks: the end of the system text that is the
+  same in every session, the end of the task message, and the end of the newest message. The
+  working directory and the other lines that differ between sessions (the
+  `<system_information>` part of the system prompt and what follows it) go in a system block after
+  the first breakpoint, so a session started in another folder reads the tools and the fixed
+  instructions from the cache. The trajectory shows it working: each call reads the previous
+  call's tokens from the cache.
 - No `temperature` unless you set one. Current Claude models reject any value other than the
   default.
 - `output_config.effort` when `effort` is set.
@@ -193,13 +204,13 @@ rate can be read from the file.
 | `api_key` | The key itself. Prefer `api_key_env`, so the key is not stored in a file. |
 | `auth` | Anthropic only: `auto`, `api_key` or `claude_code` |
 | `headers` | Extra request headers |
-| `max_tokens` | The reply length limit. For a server on this machine Umbra sends 16,000 when this is not set, because llama.cpp's own default of 8192 can be used up by thinking alone. Other OpenAI compatible servers get no limit unless this is set. |
+| `max_tokens` | The reply length limit. For a server on this machine Umbra sends 16,000 when this is not set, because llama.cpp's own default of 8192 can be used up by thinking alone. Other OpenAI compatible servers get no limit unless this is set. Anthropic gets the model's largest output (128,000 for current Claude models) when the request streams, and 16,000 otherwise. |
 | `temperature` | Only sent when set |
 | `effort` | Anthropic only: `low`, `medium`, `high`, `xhigh` or `max` |
 | `input_cost_per_mtok`, `output_cost_per_mtok` | Dollars per million tokens, for a model Umbra has no price for |
 | `extra_body` | Fields added to every request body |
 | `max_retries` | Retries after the first attempt (default 9) |
-| `stream` | OpenAI compatible servers only: stream replies (default true). Set it to false for a server that rejects `stream` or `stream_options`. |
+| `stream` | Stream replies (default true). Set it to false for an OpenAI compatible server that rejects `stream` or `stream_options`, or for a proxy in front of Anthropic that cannot pass an event stream through. |
 | `send_reasoning` | OpenAI compatible servers only: send the streamed reasoning back with each assistant message (default true) |
 | `reasoning_history` | OpenAI compatible servers only, with `send_reasoning`: send the reasoning back with only the last N assistant messages of the history (default unset, every message). A long turn then carries less text in each request, and the server's prompt cache starts again from the oldest message that changed |
 | `preserve_thinking` | OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true` (default true for a server on this machine) |
@@ -237,8 +248,19 @@ you press Ctrl+C, Umbra drops the stream, which closes the connection at the nex
 llama.cpp and NInfer stop generating. Without streaming the server would keep generating the
 abandoned reply, and a server with one slot would make the next request wait for it.
 
-Anthropic requests are not streamed. On Ctrl+C Umbra stops waiting at once, but the API finishes the
-abandoned reply, up to `max_tokens`, and its cost is not added to the run's total.
+Anthropic requests are streamed too. Umbra joins the Messages API events (`message_start`,
+`content_block_start`, the text, thinking, signature and tool input deltas, `message_delta`) into
+the reply the API sends without streaming, so the trajectory looks the same either way. A reply is
+used only after `message_stop`. An `error` event in the middle of a stream, such as
+`overloaded_error`, and a stream that ends before `message_stop` are retried like any other failed
+request, and the part of the reply that arrived is dropped. On Ctrl+C Umbra drops the stream, which
+closes the connection. With `stream = false` the request waits for the whole reply, and on Ctrl+C
+the API finishes the abandoned reply, up to `max_tokens`, and its cost is not added to the run's
+total.
+
+Each call's `timing` in the trajectory has `total_ms`, `first_token_ms` (the first text, thinking,
+signature or tool input) and, for Anthropic, `first_event_ms` (the first delta of any kind, which is
+usually a thinking token estimate).
 
 ## Images
 

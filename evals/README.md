@@ -301,7 +301,18 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
   in the tables, and adds the cost at the model's rates, output tokens per task, side requests, the
   compactions and peak prompt of each window task, and a per task pass table.
 - Each agent runs as shipped. Claude Code asks Haiku 5.5 for adaptive thinking at effort medium with
-  `max_tokens` 128000. Umbra asks for no thinking with `max_tokens` 16000.
+  `max_tokens` 128000. Umbra sends no `thinking` field, so Haiku 5.5 thinks adaptively at its default
+  effort, medium, and asks for `max_tokens` 128000. Both send the `thinking-token-count-2026-05-13`
+  beta, so a streamed reply sends an estimate of its thinking tokens about once a second while the
+  model thinks.
+- "Mean time to first content" is the time to the first `content_block_delta` of any kind. With the
+  thinking token count beta that is usually an empty thinking delta that carries only the estimate.
+  The reported row "Mean time to first delta with text, thinking, a signature or tool input" is the
+  time to the first delta that carries content.
+- "Cache hit rate, 5 requests after a compaction" places each agent's own compactions (the count
+  each phase reports) among the requests that changed an earlier message, keeping the ones with the
+  largest drop in prompt tokens. Claude Code changes earlier messages on many requests that are not
+  compactions, so a changed message alone is not counted.
 - The results of the first full run are in
   [results/umbra-vs-claude-code-haiku-5-5.md](results/umbra-vs-claude-code-haiku-5-5.md).
 

@@ -68,6 +68,34 @@ export function compactionIndexes(chats, phases) {
 }
 
 /**
+ * Places each agent's own compactions among the requests that rewrote the history. Claude Code
+ * edits earlier messages for reasons other than a compaction (task-3024 counted 2,083 such
+ * requests), so a rewrite alone is not a compaction. In each phase that reports how many times
+ * the agent compacted, the rewrites with the largest drop in prompt tokens are kept, as many as
+ * the agent reported. A phase that reports no count keeps every rewrite, as `compactionIndexes`
+ * finds them.
+ * @param chats - the chat requests of one cell, in order
+ * @param phases - the cell's phase results, with `compactions` as the agent reported it
+ */
+export function agentCompactionIndexes(chats, phases) {
+  const detected = compactionIndexes(chats, phases);
+  const kept = [];
+  const byPhase = new Map();
+  for (const index of detected) {
+    const phase = chats[index].phase;
+    if (!byPhase.has(phase)) byPhase.set(phase, []);
+    byPhase.get(phase).push(index);
+  }
+  for (const [phase, indexes] of byPhase) {
+    const reported = phases?.[phase]?.compactions;
+    if (!Number.isFinite(reported)) { kept.push(...indexes); continue; }
+    const drop = (i) => (chats[i - 1]?.usage?.prompt_tokens || 0) - (chats[i].usage?.prompt_tokens || 0);
+    kept.push(...[...indexes].sort((a, b) => drop(b) - drop(a) || a - b).slice(0, reported));
+  }
+  return kept.sort((a, b) => a - b);
+}
+
+/**
  * Computes token and request totals over a set of cells.
  * @param cells - the cells
  */
@@ -94,6 +122,7 @@ function speedMetrics(cells) {
   return {
     wallSecondsPerTask: mean(cells.map((c) => c.result.wallMs / 1000)),
     meanTimeToFirstContentMs: mean(chats.map((r) => r.firstContentMs).filter((v) => v !== null)),
+    meanTimeToFirstNonEmptyContentMs: mean(chats.map((r) => r.firstNonEmptyContentMs).filter((v) => v !== null && v !== undefined)),
     totalModelSeconds: sum(chats.map((r) => r.durationMs)) / 1000,
   };
 }
@@ -147,9 +176,8 @@ function compactionMetrics(cells) {
   const after = [];
   for (const cell of cells) {
     const chats = chatRequests(cell);
-    const indexes = compactionIndexes(chats, cell.result.phases);
-    compactions += indexes.length;
-    for (const index of indexes) after.push(...chats.slice(index, index + 5).map((r) => r.usage).filter(Boolean));
+    compactions += compactionIndexes(chats, cell.result.phases).length;
+    for (const index of agentCompactionIndexes(chats, cell.result.phases)) after.push(...chats.slice(index, index + 5).map((r) => r.usage).filter(Boolean));
   }
   const windowCells = cells.filter((c) => c.result.contextWindow || c.result.phases?.some((p) => p.contextWindow));
   return {

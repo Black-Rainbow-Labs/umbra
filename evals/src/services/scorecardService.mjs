@@ -26,6 +26,7 @@ export const HEAD_TO_HEAD = [
   ["overall.requestsPerPass", "Requests per passed task", false], ["overall.firstRequestPromptTokens", "First request prompt tokens (fixed overhead)", false],
   ["overall.cacheHitRate", "Cache hit rate", true], ["overall.wallSecondsPerTask", "Wall seconds per task", false],
   ["overall.meanTimeToFirstContentMs", "Mean time to first content, ms", false], ["overall.totalModelSeconds", "Total model seconds", false],
+  ["overall.meanTimeToFirstNonEmptyContentMs", "Mean time to first delta with text, thinking, a signature or tool input, ms (reported)", false, true],
   ["overall.runsWithNoToolCall", "Runs with no tool call", false], ["overall.runsHitLimit", "Runs that hit the step or time limit", false],
   ["overall.httpErrorRequests", "Requests with HTTP errors", false], ["overall.malformedToolCalls", "Malformed or unknown tool calls", false],
   ["overall.nonzeroExits", "Runs with a nonzero exit", false], ["compaction.compactionPassRate", "Compaction pass rate", true],

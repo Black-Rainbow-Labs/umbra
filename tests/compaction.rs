@@ -203,3 +203,23 @@ fn max_context_tokens_caps_the_working_window() {
     assert_eq!(records.len(), 1, "the cap makes a 1,000,000 window compact like a 10,700 one: {records:?}");
     assert_eq!(records[0]["window"], 10700);
 }
+
+#[test]
+fn when_both_passes_are_needed_the_summary_runs_before_masking() {
+    let scratch = Scratch::new("compact-summary-first");
+    let config = scratch.write("compact.toml", "edit_tool = false\n[compaction]\ncontext_window = 10700\nkeep_recent_ratio = 0.15\n");
+    let turn = json!({ "content": "b".repeat(3000), "tool_calls": [print_call(2000)] });
+    let mut replies: Vec<Value> = (0..8).map(|_| turn.clone()).collect();
+    replies.push(json!("SUMMARY-TEXT: printed a eight times."));
+    replies.push(submit());
+    let (output, requests) = run(&scratch, json!(replies), &["-c", &slash(&config)]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let at = requests.iter().position(|r| messages(r).last().unwrap()["content"].as_str().is_some_and(|c| c.contains("about to be compacted"))).expect("a summary request");
+    let summary = messages(&requests[at]);
+    let before = messages(&requests[at - 1]);
+    assert!(outputs(&requests[at]).iter().all(|c| !is_placeholder(c)), "nothing was masked before the summary");
+    let shared = summary.len() - 1;
+    assert_eq!(&summary[..shared], &before[..shared], "the summary request starts with the messages of the request before it");
+    let trajectory = read_trajectory(&scratch.path("run.traj.json"));
+    assert_eq!(trajectory["info"]["compactions"][0]["kind"], "summary");
+}

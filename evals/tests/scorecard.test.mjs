@@ -162,3 +162,12 @@ test("a category where pi's band is 0 is judged against the extra pi reps (task-
 });
 
 test.after(() => fs.rmSync(RUNS, { recursive: true, force: true }));
+
+test("the cache row after a compaction keeps only as many rewrites as the agent reported (task-3026)", async () => {
+  const { agentCompactionIndexes } = await import("../src/services/scorecardMetrics.mjs");
+  const request = (hashes, prompt) => ({ phase: 0, messageHashes: hashes, messageCount: hashes.length, usage: { prompt_tokens: prompt } });
+  const chats = [request(["a", "b"], 1000), request(["a", "x", "c"], 1100), request(["a", "x", "c", "d"], 1200), request(["a", "s"], 300), request(["a", "s", "e"], 400)];
+  assert.deepEqual(agentCompactionIndexes(chats, [{ compactions: 1 }]), [3]);
+  assert.deepEqual(agentCompactionIndexes(chats, [{}]), [1, 3]);
+  assert.deepEqual(agentCompactionIndexes(chats, [{ compactions: 0 }]), []);
+});

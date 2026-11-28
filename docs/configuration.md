@@ -209,7 +209,7 @@ detect_paths = true                    # attach image files named in a task or a
 | `images.max_long_edge` | 1568 | Images whose long edge is bigger are scaled down to it. 0 never scales. |
 | `images.max_bytes` | 10485760 | Images whose base64 text is bigger are refused. |
 | `images.detect_paths` | true | Attach PNG, JPEG, GIF and WebP files whose paths are typed in a task, a follow up task or a comment. |
-| `providers.<name>.stream` | true | OpenAI compatible servers: stream replies, so Ctrl+C stops the server generating. |
+| `providers.<name>.stream` | true | Stream replies, so Ctrl+C stops the server generating. For Anthropic it also lets `max_tokens` be the model's largest output. |
 | `providers.<name>.reasoning_budget` | unset | OpenAI compatible servers: the most reasoning tokens one reply may spend, sent in `providers.<name>.reasoning_budget_field` (`thinking_budget` by default). Must be below `max_tokens`. See [a reasoning budget for one reply](providers.md#a-reasoning-budget-for-one-reply). |
 
 `UMBRA_FORCE_INTERACTIVE=1` treats a piped stdin as a terminal, so a script or a test can type into

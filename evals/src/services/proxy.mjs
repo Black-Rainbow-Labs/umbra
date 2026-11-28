@@ -121,7 +121,7 @@ function prepareAnthropicBody(raw, record) {
 function baseRecord(req, state, started, isChat) {
   return {
     kind: isChat ? "chat" : "other", method: req.method, path: req.url, phase: state.phase,
-    startedAt: new Date(started).toISOString(), firstByteMs: null, firstContentMs: null, durationMs: 0,
+    startedAt: new Date(started).toISOString(), firstByteMs: null, firstContentMs: null, firstNonEmptyContentMs: null, durationMs: 0,
     status: 0, usage: null, timings: null, messageCount: 0, toolCount: 0, systemBytes: 0, toolsBytes: 0,
     finishReason: null, hasToolCall: false, windowExceeded: false, contextWindow: state.contextWindow, aborted: false,
   };
@@ -229,7 +229,8 @@ function relayResponse(ctx, up) {
 function relayStream(ctx, up) {
   const { res, record, started } = ctx;
   const onFirst = () => { record.firstContentMs = Date.now() - started; };
-  const tracker = ctx.options.api === "anthropic" ? createAnthropicSseTracker(onFirst) : createSseTracker(onFirst);
+  const onFirstNonEmpty = () => { record.firstNonEmptyContentMs = Date.now() - started; };
+  const tracker = ctx.options.api === "anthropic" ? createAnthropicSseTracker(onFirst, onFirstNonEmpty) : createSseTracker(onFirst);
   res.writeHead(up.statusCode, up.headers);
   res.flushHeaders?.();
   up.on("data", (part) => {
@@ -239,6 +240,7 @@ function relayStream(ctx, up) {
   });
   up.on("end", () => {
     tracker.push("\n");
+    if (record.firstNonEmptyContentMs === null) record.firstNonEmptyContentMs = record.firstContentMs;
     Object.assign(record, { usage: tracker.state.usage, timings: tracker.state.timings, finishReason: tracker.state.finishReason, hasToolCall: tracker.state.hasToolCall, ...(tracker.state.stopReason ? { stopReason: tracker.state.stopReason } : {}) });
     saveCutReply(ctx, tracker.state.text);
     res.end();
@@ -277,6 +279,7 @@ function finishJsonBody(ctx, raw, headers) {
     Object.assign(record, facts);
     saveCutReply(ctx, text);
     if (record.firstContentMs === null) record.firstContentMs = record.firstByteMs;
+    if (record.firstNonEmptyContentMs === null) record.firstNonEmptyContentMs = record.firstContentMs;
     return raw;
   }
   if (ctx.req.method === "GET" && state.contextWindow) {

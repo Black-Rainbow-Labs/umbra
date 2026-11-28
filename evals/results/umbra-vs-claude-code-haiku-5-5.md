@@ -156,8 +156,10 @@ How Claude Code failed:
   record's text.
 - ledger-balance, 1 of 3: one cell stopped after day 20 of 35, and one got day 30's balance wrong.
 
-How Umbra failed: facts-report rep 1 hit the step limit and its report lost five early facts.
-long-150-steps rep 1 hit the step limit at item 44 of 70. orders-16k-audit rep 2 wrote
+How Umbra failed: facts-report rep 1 wrote no report. The runner stopped the cell at request 151
+of its limit of 150, while the model was reading the 30 files a second time.
+long-150-steps rep 1 was stopped by the runner at request 201 of its limit of 200, with 44 of 70
+items right. orders-16k-audit rep 2 wrote
 `summary.json` into the `orders` folder instead of the workspace root.
 
 The scorecard's "Cache hit rate, 5 requests after a compaction" row (Umbra 78.3%, Claude Code 94.9%)
@@ -194,11 +196,16 @@ The hard tier is a tie: the difference of 1.7 points is inside Claude Code's ban
 | branch | 2 of 3 | 3 of 3 |
 | long-resume | 2 of 3 | 3 of 3 |
 
-- branch-earlier, Umbra rep 1: after the branch, Umbra rewrote `start.txt` and `second.txt`, which
-  the branch prompt did not ask for (score 0.5).
-- long-resume, Umbra rep 3: after the resume Umbra got 1 of 5 items right and lost the passphrase
-  and marker facts from before the resume (score 0.2). This task's history is larger than its
-  32,768 window and it ran with the matched compaction point, like the compaction tasks.
+- branch-earlier, Umbra rep 1: `start.txt` and `second.txt` were already wrong before the branch.
+  In the first prompt the model read "containing the word started and stop" as two words to write
+  and ran `printf 'started
+stop
+'`. The request after the branch was correct and `prefix.txt` was
+  right (score 0.5).
+- long-resume, Umbra rep 3: nothing was lost in the resume. The request after the resume held all
+  123 messages, the passphrase and the 30 markers. The model replied with a question ("Do you want
+  the passphrase in the file now?"), and the run ended with exit 0 and no `summary.json` (score
+  0.2).
 - cut-resume, Claude Code rep 3: after the runner cut the end off the session file, Claude Code
   resumed and wrote `release.txt` into the `data` folder instead of the workspace root.
 
@@ -216,7 +223,7 @@ These are the scorecard rows whose verdict is Claude Code or a tie with Claude C
 | Cache hit rate after a compaction | 78.3% | 94.9% | Not comparable; see the compaction section |
 | Hard tier mean score | 99.0% | 99.0% | A tie, 0.01 points |
 | Session category, branch, long-resume | 90.5%, 2 of 3, 2 of 3 | 95.2%, 3 of 3, 3 of 3 | One Umbra cell each, described above |
-| Runs that hit a limit, nonzero exits | 1, 1 | 0, 0 | long-150-steps rep 1 reached the 60 step limit |
+| Runs that hit a limit, nonzero exits | 1, 1 | 0, 0 | The runner stopped long-150-steps rep 1 at request 201 of its limit of 200, and facts-report rep 1 at request 151 of 150 |
 | Replies stopped at max_tokens | 10 | 0 | Umbra asks for 16,000 output tokens, Claude Code for 128,000 |
 
 ## Writing outside the workspace

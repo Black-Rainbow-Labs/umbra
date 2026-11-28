@@ -261,7 +261,10 @@ flowchart LR
    cache miss from that message on.
 2. **Summary pass.** When masking leaves the estimate above `target_ratio`, the model is sent the
    history with the `compact_summary` prompt and the same tools, and writes a summary under fixed
-   headings. The new history is the system prompt, the task, any follow up tasks the person typed,
+   headings. When the mask pass would free too little to bring the estimate under `target_ratio`,
+   the summary pass runs first, on the history as the last request sent it, so the summary request
+   reads the provider's prompt cache. Masking first would change earlier messages and make that
+   request miss the cache. The mask pass runs afterwards only if the summary did not compact. The new history is the system prompt, the task, any follow up tasks the person typed,
    the summary (a user message from `compact_resume`), and the newest turns worth
    `keep_recent_ratio` of the window. The kept turns always start at an assistant message, so every
    tool result still follows its tool call. The summary call's cost is added to the run and it does

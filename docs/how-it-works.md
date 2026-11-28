@@ -98,7 +98,7 @@ does depends on your message:
 | A greeting such as "Hello" | A one line reply and no commands |
 | A question about the code | Reads the code it needs, then answers |
 | A request to change something | Makes the change, runs the build or tests that check it, then reports |
-| An unclear request | Asks one short question |
+| An unclear request | Asks one short question. In a run that nobody can answer, because stdin is not a terminal and it is not an ACP session, the model chooses the most reasonable reading, does the work and says in its final reply which reading it chose |
 
 A turn can also end early:
 

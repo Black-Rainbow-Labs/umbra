@@ -89,8 +89,10 @@ export function finishReasonOf(stopReason) {
 /**
  * Creates a reader for a Messages API event stream that keeps the facts the proxy records.
  * @param onFirstContent - called once when the first text, thinking or tool call delta arrives
+ * @param onFirstNonEmpty - called once on the first delta whose text, thinking, signature or tool
+ *   input is not empty. With the thinking token count beta the first delta is an empty count.
  */
-export function createAnthropicSseTracker(onFirstContent) {
+export function createAnthropicSseTracker(onFirstContent, onFirstNonEmpty = () => {}) {
   const state = { buffer: "", raw: {}, usage: null, timings: null, finishReason: null, stopReason: null, hasToolCall: false, sawContent: false, chunks: 0, text: { content: "", reasoning: "", toolCalls: [] } };
   const push = (text) => {
     state.buffer += text;
@@ -98,7 +100,7 @@ export function createAnthropicSseTracker(onFirstContent) {
     while (index >= 0) {
       const line = state.buffer.slice(0, index).trim();
       state.buffer = state.buffer.slice(index + 1);
-      if (line.startsWith("data:")) readEvent(state, line.slice(5).trim(), onFirstContent);
+      if (line.startsWith("data:")) readEvent(state, line.slice(5).trim(), onFirstContent, onFirstNonEmpty);
       index = state.buffer.indexOf("\n");
     }
   };
@@ -110,8 +112,9 @@ export function createAnthropicSseTracker(onFirstContent) {
  * @param state - the tracker state
  * @param data - the text after "data:"
  * @param onFirstContent - called once on the first content delta
+ * @param onFirstNonEmpty - called once on the first delta with content that is not empty
  */
-function readEvent(state, data, onFirstContent) {
+function readEvent(state, data, onFirstContent, onFirstNonEmpty) {
   let event;
   try { event = JSON.parse(data); } catch { return; }
   state.chunks += 1;
@@ -124,7 +127,7 @@ function readEvent(state, data, onFirstContent) {
     state.hasToolCall = true;
     state.text.toolCalls.push({ name: event.content_block.name || "", arguments: "" });
   }
-  if (event.type === "content_block_delta") readDelta(state, event.delta || {}, onFirstContent);
+  if (event.type === "content_block_delta") readDelta(state, event.delta || {}, onFirstContent, onFirstNonEmpty);
   state.usage = anthropicUsage(state.raw);
 }
 
@@ -133,12 +136,15 @@ function readEvent(state, data, onFirstContent) {
  * @param state - the tracker state
  * @param delta - the delta of a content_block_delta event
  * @param onFirstContent - called once on the first content delta
+ * @param onFirstNonEmpty - called once on the first delta with content that is not empty
  */
-function readDelta(state, delta, onFirstContent) {
+function readDelta(state, delta, onFirstContent, onFirstNonEmpty) {
   if (delta.type === "text_delta") state.text.content += delta.text || "";
   if (delta.type === "thinking_delta") state.text.reasoning += delta.thinking || "";
   if (delta.type === "input_json_delta" && state.text.toolCalls.length) state.text.toolCalls[state.text.toolCalls.length - 1].arguments += delta.partial_json || "";
   if (!state.sawContent) { state.sawContent = true; onFirstContent(); }
+  const filled = ["text", "thinking", "signature", "partial_json"].some((key) => typeof delta[key] === "string" && delta[key] !== "");
+  if (filled && !state.sawNonEmpty) { state.sawNonEmpty = true; onFirstNonEmpty(); }
 }
 
 /**

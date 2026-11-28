@@ -61,6 +61,7 @@ model.
 | `tests/discovery.rs` | A fake home folder and project in the layouts Claude Code, Codex, opencode and Cursor use, and the instruction files, skills, commands and MCP servers Umbra finds there |
 | `tests/mcp.rs` | The handshake, tool listing and tool calls against a fake stdio MCP server, in both protocol versions |
 | `tests/compaction.rs` | What the model was sent before and after each compaction, with a small context window |
+| `tests/anthropic_stream.rs` | The Anthropic provider against a scripted Messages server on a local port: streamed replies with thinking and several tool calls, an `error` event and a cut stream, a reply cut at `max_tokens`, `stream = false`, `max_tokens`, the cache breakpoints, the thinking token count beta, and the wording of a run nobody can answer |
 | `tests/sessions.rs` | `--resume`, `--continue`, `--fork`, `umbra sessions`, and repairing a history that stopped in the middle of a step |
 | `tests/images.rs` | `--image`, image paths typed in a task, scaling, refusing files that are not images, and what each action format sends |
 | `tests/interrupt.rs` | Ctrl+C sent to the real binary in its own process group |
