@@ -298,8 +298,11 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
   (`EVAL_UMBRA_COMPACT_WINDOW`), which Umbra compacts at 80% of. Requests over the task's window are
   still counted.
 - `report --reference-agent claudecode` scores Claude Code where the pi report scores pi, names it
-  in the tables, and adds the cost at the model's rates, output tokens per task, side requests, the
-  compactions and peak prompt of each window task, and a per task pass table.
+  in the tables. A run of Umbra alone (`--agents umbra`) is compared with the Claude Code cells of
+  another run with `--ref <run id>`, so Claude Code is measured once and each Umbra change is run
+  alone. A subset of tasks at more reps is `--tasks a,b --reps 10`. The report adds the cost at
+  the model's rates, output tokens per task, side requests, the compactions and peak prompt of
+  each window task, and a per task pass table.
 - Each agent runs as shipped. Claude Code asks Haiku 5.5 for adaptive thinking at effort medium with
   `max_tokens` 128000. Umbra sends no `thinking` field, so Haiku 5.5 thinks adaptively at its default
   effort, medium, and asks for `max_tokens` 128000. Both send the `thinking-token-count-2026-05-13`

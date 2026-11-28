@@ -107,7 +107,7 @@ function pooledUmbraCells(runIds) {
  * @param referenceAgent - the agent compared with Umbra in place of pi, or null for pi
  */
 export function scorecardCells(runId, referenceRunId, referenceAgent = null) {
-  if (referenceAgent && referenceAgent !== "pi") return referenceAgentCells(runId, referenceAgent);
+  if (referenceAgent && referenceAgent !== "pi") return referenceAgentCells(runId, referenceAgent, referenceRunId);
   const own = Array.isArray(runId) ? pooledUmbraCells(runId) : cellsOf(runId);
   const hasPi = own.some((c) => c.result.agent === "pi");
   const referenceId = referenceRunId || DEFAULT_PI_REFERENCE;
@@ -129,11 +129,13 @@ export function scorecardCells(runId, referenceRunId, referenceAgent = null) {
  * and then names the other agent's cells "pi", so the scorecard compares the two. The rename comes
  * after the outside path check, which names the scratch workspace from the real agent name. A list
  * of run ids pools them, each run's reps numbered after the one before. Only tasks both agents ran
- * are kept.
+ * are kept. When the runs hold no cells of the other agent, they come from `referenceRunId`, so a
+ * run of Umbra alone is compared with that run's cells of the other agent (task-3026).
  * @param runId - the run id, or a list of run ids
  * @param referenceAgent - the agent in pi's place, such as "claudecode"
+ * @param referenceRunId - the run whose cells of the other agent are used when the runs have none
  */
-function referenceAgentCells(runId, referenceAgent) {
+function referenceAgentCells(runId, referenceAgent, referenceRunId = null) {
   const runIds = Array.isArray(runId) ? runId : [runId];
   const cells = [];
   let offset = 0;
@@ -142,8 +144,13 @@ function referenceAgentCells(runId, referenceAgent) {
     cells.push(...own.map((c) => ({ ...c, runRep: c.result.rep, result: { ...c.result, rep: c.result.rep + offset, agent: c.result.agent === referenceAgent ? "pi" : c.result.agent, realAgent: c.result.agent } })));
     offset += Math.max(0, ...own.map((c) => c.result.rep));
   }
+  const usesReference = Boolean(referenceRunId) && !cells.some((c) => c.result.agent === "pi");
+  if (usesReference) {
+    const reference = cellsOf(referenceRunId).filter((c) => c.result.agent === referenceAgent).map(applyIsolationCheck);
+    cells.push(...reference.map((c) => ({ ...c, runRep: c.result.rep, result: { ...c.result, agent: "pi", realAgent: c.result.agent } })));
+  }
   const tasksOf = (agent) => new Set(cells.filter((c) => c.result.agent === agent).map((c) => c.result.taskId));
   const umbraTasks = tasksOf("umbra");
   const otherTasks = tasksOf("pi");
-  return { cells: cells.filter((c) => umbraTasks.has(c.result.taskId) && otherTasks.has(c.result.taskId)), referenceRunId: null };
+  return { cells: cells.filter((c) => umbraTasks.has(c.result.taskId) && otherTasks.has(c.result.taskId)), referenceRunId: usesReference ? referenceRunId : null };
 }
