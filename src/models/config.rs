@@ -274,9 +274,7 @@ pub struct EnvironmentConfig {
     /// Local only: a line of command output that is not valid UTF-8 is decoded with the Windows ANSI code
     /// page (1252 on an English system) instead of as UTF-8 with U+FFFD for each bad byte (task-2766, E56).
     /// Python on Windows writes to a pipe in that code page, so every accented letter it printed reached the
-    /// model as U+FFFD. Lines that are valid UTF-8 are not changed. Other systems keep the UTF-8 decode. On by
-    /// default: in a short task screen it changed no text the model read, and it removes the replacement characters
-    /// every utf8-bom-config cell was shown.
+    /// model as U+FFFD. Lines that are valid UTF-8 are not changed. Other systems keep the UTF-8 decode.
     pub output_code_page: bool,
     pub image: String,
     pub docker_executable: String,
@@ -307,7 +305,7 @@ impl Default for EnvironmentConfig {
             unseen_text_check: true,
             change_summary_skip_appends: true,
             command_file: true,
-            output_code_page: true,
+            output_code_page: false,
             env,
             image: String::new(),
             docker_executable: "docker".into(),
