@@ -1,7 +1,7 @@
 # Umbra against pi: where we stand
 
 This page explains what the eval suite measures, how Umbra compares with pi today, and what is
-left to do. The numbers are from 2026-11-18. The run by run record of every experiment is
+left to do. The numbers are from 2026-11-27. The run by run record of every experiment is
 [LEDGER.md](LEDGER.md), and how to run the suite is in [README.md](README.md).
 
 ## What the evals are
@@ -47,77 +47,88 @@ with a hidden verifier the agent never sees.
 
 ## Where Umbra stands
 
-These numbers are from two full 3 rep runs of all 61 tasks on 2026-11-17 and 2026-11-18, pooled as
-6 Umbra reps against pi's 3 (runs `full3-96b35ad` and `full4-96b35ad`, task-2712). That build has
-every change kept through hill climb 3: the hill climb 1 changes listed below and E28, the
-workspace guard. The reply limit (E29), the output limit setting (E30), several commands in one
-reply (E31) and the requirement check (E32) are settings that are off or at their old value by
-default. pi is the reference run `pi-1.3.0-ref`.
+These numbers are from two full 3 rep runs of all 61 tasks on 2026-11-26 and 2026-11-27, pooled as
+6 Umbra reps against pi's 3 (runs `pair-c-6fb8286` and `pair-d-6fb8286`, hill climb 4). Release
+0.10.0 sends the model the same requests as that build: every change made after it is a setting
+that is off or at its old value by default. pi is the reference run `pi-1.3.0-ref`. Neither run
+and not the pool has a row where Umbra is behind pi.
 
 ### Head to head
 
 | Metric | Umbra | pi | pi noise band | Better |
 |---|---|---|---|---|
-| Pass rate | 92.6% | 80.3% | 6.6 points | Umbra |
-| Mean score | 98.4% | 90.7% | 5.4 points | Umbra |
-| Hard tier pass rate | 81.7% | 66.7% | 10.0 points | Umbra |
-| Hard tier mean score | 96.1% | 82.0% | 10.0 points | Umbra |
-| Compaction pass rate | 94.4% | 44.4% | 22.2 points | Umbra |
-| Compaction mean score | 99.4% | 77.7% | 16.9 points | Umbra |
-| Prompt tokens, total | 19.6 million | 21.9 million | 0.7 million | Umbra, 11% fewer |
-| Uncached prompt tokens, total | 696,642 | 3,863,170 | 133,361 | Umbra, 82% fewer |
-| Completion tokens, total | 603,469 | 848,601 | 17,840 | Umbra, 29% fewer |
-| Requests, total | 1,421 | 1,631 | 41 | Umbra, 13% fewer |
-| Prompt tokens per passed task | 347,343 | 447,300 | 22,849 | Umbra, 22% fewer |
-| Uncached prompt tokens per passed task | 12,342 | 78,944 | 7,646 | Umbra, 84% fewer |
-| Completion tokens per passed task | 10,695 | 17,343 | 1,780 | Umbra, 38% fewer |
-| Requests per passed task | 25 | 33 | 3 | Umbra, 24% fewer |
-| First request size (fixed overhead) | 1,834 tokens | 2,154 tokens | 0 | Umbra, 15% smaller |
-| Prompt cache hit rate | 96.4% | 82.4% | 1.1 points | Umbra |
-| Wall time per task | 69.4 s | 117.5 s | 22.1 s | Umbra, 69% faster |
-| Time to the first reply text | 340 ms | 1,095 ms | 27 ms | Umbra, 222% faster |
-| Total model seconds | 3,778 | 6,092 | 130 | Umbra, 61% faster |
-| Cache hit rate just after a compaction | 74.1% | 32.4% | 1.7 points | Umbra |
-| Peak prompt tokens on window tasks | 45,252 | 48,212 | 1,294 | Umbra |
-| Startup when resuming a long session | 63 ms | 498 ms | 248 ms | Umbra |
-| Session store bytes per step | 981 | 1,094 | 29 | Umbra, 10% fewer |
-| Runs that named a path outside the workspace | 0 of 366 | 4 of 183 | 1 | Umbra |
-| Reasoning tokens per passed task | 6,111 | 6,440 | 452 | tie, Umbra ahead |
-| Reasoning tokens, total | 344,698 | 315,434 | 25,289 | pi |
+| Pass rate | 90.7% | 80.3% | 6.6 points | Umbra |
+| Mean score | 98.6% | 90.7% | 5.4 points | Umbra |
+| Hard tier pass rate | 75.0% | 66.7% | 10.0 points | tie, Umbra ahead |
+| Hard tier mean score | 97.1% | 82.0% | 10.0 points | Umbra |
+| Compaction pass rate | 92.6% | 44.4% | 22.2 points | Umbra |
+| Compaction mean score | 97.0% | 77.7% | 16.9 points | Umbra |
+| Prompt tokens, total | 16.5 million | 21.9 million | 0.7 million | Umbra, 24.9% fewer |
+| Uncached prompt tokens, total | 1,632,876 | 3,863,170 | 133,361 | Umbra, 57.7% fewer |
+| Completion tokens, total | 542,194 | 848,601 | 17,840 | Umbra, 36.1% fewer |
+| Reasoning tokens, total | 287,511 | 315,434 | 25,289 | Umbra, 8.9% fewer |
+| Reasoning tokens per passed task | 5,200 | 6,440 | 452 | Umbra, 19.3% fewer |
+| Requests, total | 1,372 | 1,631 | 41 | Umbra, 15.9% fewer |
+| Prompt tokens per passed task | 297,676 | 447,300 | 22,849 | Umbra, 33.5% fewer |
+| Uncached prompt tokens per passed task | 29,539 | 78,944 | 7,646 | Umbra, 62.6% fewer |
+| Completion tokens per passed task | 9,807 | 17,343 | 1,780 | Umbra, 43.5% fewer |
+| Requests per passed task | 25 | 33 | 3 | Umbra, 25.5% fewer |
+| First request size (fixed overhead) | 2,040 tokens | 2,154 tokens | 0 | Umbra, 5.3% smaller |
+| Prompt cache hit rate | 90.0% | 82.4% | 1.1 points | Umbra |
+| Wall time per task | 66.1 s | 117.5 s | 22.1 s | Umbra, 78% faster |
+| Time to the first reply text | 619 ms | 1,095 ms | 27 ms | Umbra, 77% faster |
+| Total model seconds | 3,755 | 6,092 | 130 | Umbra, 62% faster |
+| Cache hit rate just after a compaction | 72.6% | 32.4% | 1.7 points | Umbra |
+| Peak prompt tokens on window tasks | 45,190 | 48,212 | 1,294 | Umbra |
+| Startup when resuming a long session | 40 ms | 498 ms | 248 ms | Umbra |
+| Session store bytes per step | 961 | 1,094 | 29 | Umbra, 12.2% fewer |
+| Replies that reached the output limit | 0 | 6 | 2 | Umbra |
 
-A paired sign test over the 61 tasks finds Umbra better on 15, pi better on 5 and 41 tied
-(p = 0.041). Over the hard tier it is 8 better, 2 worse and 10 tied (p = 0.109). The rows not
-shown (no tool call, HTTP errors, malformed tool calls, requests over the window, limit hits,
-error exits, runs that reached the eval's own task files, and the seven session scenarios) are 0
-or 100% for Umbra and equal or better than pi.
+The rows not shown (no tool call, HTTP errors, malformed tool calls, requests over the window,
+limit hits, error exits, runs that reached the eval's own task files, and the seven session
+scenarios) are 0 or 100% for Umbra and equal or better than pi.
 
 ### Pass rate by category (Umbra / pi)
 
 | Category | Umbra (6 reps) | pi |
 |---|---|---|
-| hard | 81.7% | 66.7% |
-| compaction | 94.4% | 44.4% |
+| hard | 75.0% | 66.7% |
+| compaction | 92.6% | 44.4% |
 | session | 100% | 95.2% |
-| bugfix, instructions, large-output, navigate | 100% | 100% |
-| create | 95.8% (23 of 24) | 100% in 3 reps, 95.8% (23 of 24) in 6 |
-| edit-precision | 96.7% (29 of 30) | 100% in 3 reps and in 6 |
+| bugfix, edit-precision, instructions, large-output, navigate | 100% | 100% |
+| create | 100% | 95.8% in 6 reps |
 
-### What is behind pi, and why
+bugfix, create and edit-precision are judged against 6 pi reps (the reference and run
+`pi-extra-zero-band`), because pi passed every cell of them in its 3 reference reps.
 
-- **Reasoning tokens.** This row has no target. Four full runs of builds without a reply limit
-  measured 307,198, 313,312, 338,858 and 347,577 per rep, so one run lands on either side of pi's band of 25,289 by chance.
-  A reply limit of 4,000 tokens (E29) brought two full runs to 264,777 and 270,635, but it made
-  the model act on unfinished reasoning, and the hard tier pass rate fell from 81.6% to 74.6% over
-  299 cells each, which made that row a tie. A higher limit saves too little. On this model the
-  reasoning row and the hard tier row cannot both read Umbra. Per passed task Umbra uses fewer
-  reasoning tokens than pi.
-- **Edit-precision.** pi passed every cell of bugfix, create and edit-precision in its 3
-  reference reps, so its band on those rows was 0 and one failed Umbra cell listed the row. These
-  rows are judged against 6 pi reps: the reference and three more reps (run `pi-extra-zero-band`),
-  in which pi failed one semver-compare cell. At 6 reps against 6, bugfix is 36/36 against 36/36
-  and create 23/24 against 23/24, both equal, and edit-precision is 29/30 against 30/30: one
-  makefile-tab-recipe cell. Over this ticket's full runs Umbra failed about 4% of the bugfix,
-  create and edit-precision cells.
+### The hard tier
+
+Hill climb 4 asked that every row reading Umbra in release 0.9.2's report keep reading Umbra. Two
+of them, the hard tier pass rate and the hard category pass rate, now read "tie, Umbra ahead", so
+that goal is not met. A hard row reads Umbra only when Umbra's rate is above pi's rate plus pi's
+noise band.
+
+- Against the reference run `pi-1.3.0-ref` (40 of 60, 66.7%, band 10.0 points) the line is above
+  76.7%. The two runs above pass 75.0% (90 of 120), and every hard cell on record for these
+  settings passes 265 of 360 (73.6%).
+- pi was run again on the hard tier on 2026-11-28, on the same server process as the two runs
+  above (`pi-hard-today`). It passed 44 of 60 (73.3%), with reps of 75%, 85% and 60%, so its band is
+  25.0 points and the line is 98.3%. Against that run the hard tier mean score reads Umbra (97.1%
+  against 86.4%) and both pass rate rows read "tie, Umbra ahead".
+- Release 0.9.2 passed 98 of 120 hard cells on the old server process and 95 of 120 (79.2%) on the
+  current one.
+- The cells that fail are mostly the model reading a requirement its own way. crlf-python-multi-edit
+  fails almost every cell (0 of 12 in these runs), because the new tests copy the shorter test
+  names already in the file instead of the names the request spells out. json-cleanup-30,
+  esm-migration-25 and refactor-keep-40-tests fail about half their cells.
+- Three changes aimed at these failures missed their lines: a sentence asking the model to
+  compare names (7 of 48 replays fixed, line 24), a check that lists the test names the turn added
+  (11 of 48), and a check at the end of a long turn (16 of 48, at about 268 more requests a run).
+  They stay as settings that are off by default (`requirement_check_wording` values
+  `changed_names` and `changed_listed`).
+- `environment.output_code_page` decodes Windows code page output, so an accented letter a Python
+  script prints reaches the model instead of U+FFFD. It is off by default because the measured
+  runs did not have it.
 
 ## Experiments
 
@@ -150,6 +161,27 @@ The run by run numbers are in [LEDGER.md](LEDGER.md).
 | E30 | A larger observation limit (`environment.output_limit_chars`) | Not adopted, 10,000 by default. Requests per passed task did not fall |
 | E31 | Ask for independent commands in one reply (`batch_commands`) | Not adopted, off. Requests per passed task rose |
 | E32 | Check each stated requirement before the final reply (`requirement_check`) | Not adopted, off. Both forms lowered the pass rate on the four target tasks |
+| E33 | A reasoning budget the server applies inside the reply (`providers.*.reasoning_budget`) | Kept at 8,000 for the eval configuration. The shipped default stays unset |
+| E34 | A command result names the shell's folder when it is below the working directory (`environment.show_cwd`) | Kept, on by default |
+| E35, E35b | A command result lists the files the command changed, with the lines changed and where (`environment.change_summary`) | Kept, on by default |
+| E5b | The `edit` tool with the change list | Kept, on by default |
+| E36 | A second, smaller reasoning budget once the turn has changed a file | Not kept. Reasoning per cell rose |
+| E37 | A lower sampling temperature | Not kept |
+| E38, E38b | A note when a command adds non ASCII text the session has never seen (`environment.unseen_text_check`) | Kept, on by default |
+| E39, E40 | The E32 requirement check as a message and as a system prompt line | Not kept |
+| E42 to E42d | One message at the end of a short turn that changed a source file, the reply after it with thinking off (`requirement_check = "short"`) | Kept, on by default |
+| E43 | The `edit` tool's description tells the model to append with bash (`edit_tool_append_hint`) | Not kept, off |
+| E44 | The change list leaves out a file a command only appended to with `>>` | Kept, on by default |
+| E44b | A result with return code 0 and no output is sent as one short line (`compact_empty_result`) | Kept, on by default |
+| E45 | The request history sends reasoning only for the last replies (`reasoning_history`) | Not kept |
+| E46, E51, E52b | Other wordings of the short turn message (`nearest`, `unrun`, `count_new`) | Not kept. They stay choices |
+| E47, E47b | Older replies are sent without their reasoning past a floor (`reasoning_floor_tokens`) | E47 kept for the eval configuration |
+| E49 | A reply whose text holds `<tool_call>` markup is sent back (`text_tool_call_check`) | Kept, on by default |
+| E50 | After 3 replies in a row run the same short command, the result says commands can go in one reply (`repeat_notice_after`) | Kept, on by default |
+| E53 | Each command is written to a script file the shell runs (`environment.command_file`) | Kept, on by default. Long heredocs reach Git bash on Windows whole |
+| E54 | The short turn message allows a fix only in a file the turn already changed (`changed_only`) | Kept, the default wording |
+| E55, E57 | The short turn message asks to compare names, or lists the test names the turn added (`changed_names`, `changed_listed`) | Not kept. They stay choices |
+| E56 | Command output that is not UTF-8 is decoded in the Windows ANSI code page (`environment.output_code_page`) | Kept as a setting, off by default. The measured runs did not have it |
 
 The eval changed again in task-2712: five verdicts with ties, a row per category, `report --pool`, an outside path row, the runner waits for free memory and commit charge before each cell and tries a cell again when the agent process did not start, and the outside path row reads an escaped string in a script as text.
 
