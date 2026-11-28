@@ -350,18 +350,13 @@ impl Provider for AnthropicProvider {
     }
 }
 
-/// Builds one tool definition. Umbra's own tools (`bash`, `edit`, `tool_search`) are sent with
-/// `strict: true`, so the API only returns calls whose arguments match the schema, and a call
-/// without its required `command` cannot happen. MCP tools come from other programs whose schemas
-/// may use parts strict mode does not allow, so they are sent as they are.
+/// Builds one tool definition. Tools are not sent with `strict: true`: on Claude Haiku 5.5 strict
+/// mode added about 400 ms before the first streamed event of every request (task-3026, a median
+/// of 1,162 to 1,358 ms against 776 to 812 ms on the same request), and the malformed call it
+/// prevents was one call in 4,482 requests, which Umbra answers with a format error.
 /// @param tool - the tool
 fn tool_definition(tool: &ToolSpec) -> Value {
-    let mut definition = json!({ "name": tool.name, "description": tool.description, "input_schema": tool.input_schema });
-    if !tool.name.starts_with("mcp__") && tool.input_schema["type"] == "object" {
-        definition["input_schema"]["additionalProperties"] = json!(false);
-        definition["strict"] = json!(true);
-    }
-    definition
+    json!({ "name": tool.name, "description": tool.description, "input_schema": tool.input_schema })
 }
 
 /// The line that starts the part of the system prompt that differs between sessions.

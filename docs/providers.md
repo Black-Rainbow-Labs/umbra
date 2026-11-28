@@ -120,9 +120,9 @@ What Umbra sends:
   the user says to stop or wait at some point, reply with no tool call: that ends the turn." With
   the one line description other providers get ("Execute a bash command"), Haiku 5.5 wrote the
   words of a request that tell it when to stop into the file the request named.
-- Umbra's own tools (`bash`, `edit`, `tool_search`) with `strict: true` and
-  `additionalProperties: false`, so the API returns only calls whose arguments match the schema.
-  MCP tools are sent as their servers describe them.
+- Tools without `strict: true`. On Claude Haiku 5.5 strict mode added about 400 ms before the
+  first streamed event of every request. A call whose arguments do not match the schema gets the
+  format error reply, which happened once in about 4,500 requests.
 - No finish check message: `requirement_check` is `auto`, which is `off` for this provider.
 - No `thinking` field. Current Claude models think adaptively when it is left out, and `effort` sets
   how much. The system prompt for a Claude model leaves out the paragraph that asks a local model
