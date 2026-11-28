@@ -257,7 +257,7 @@ export function writeReport(runId, compareRunId, referenceRunId = null, zeroBand
   const comparison = compareRunId ? buildScorecard(compareRunId, referenceRunId, zeroBandRunId, referenceAgent) : null;
   if (comparison) delete comparison.cellsForSections;
   const rendered = renderMarkdown(scorecard, comparison);
-  const markdown = referenceAgent ? withReferenceAgent(rendered, cellsForSections, scorecard.meta.model, referenceAgent) : rendered;
+  const markdown = referenceAgent ? withReferenceAgent(rendered, cellsForSections, scorecard.meta, referenceAgent) : rendered;
   const folder = runDir(Array.isArray(runId) ? `pool-${runId.join("+")}` : runId);
   fs.mkdirSync(folder, { recursive: true });
   writeJson(path.join(folder, "scorecard.json"), comparison ? { ...scorecard, comparedWith: comparison } : scorecard);
@@ -266,13 +266,15 @@ export function writeReport(runId, compareRunId, referenceRunId = null, zeroBand
 }
 
 /**
- * Renames pi to the reference agent in a rendered scorecard and appends the Anthropic sections.
+ * Renames pi to the reference agent in a rendered scorecard, puts the reference agent's version in
+ * the header where pi's version was, and appends the Anthropic sections.
  * @param markdown - the scorecard markdown
  * @param cells - the scorecard's cells
- * @param model - the run's model id
+ * @param meta - the run's run.json, with model and versions
  * @param referenceAgent - the agent in pi's place
  */
-function withReferenceAgent(markdown, cells, model, referenceAgent) {
+function withReferenceAgent(markdown, cells, meta, referenceAgent) {
   const label = AGENT_LABELS[referenceAgent] || referenceAgent;
-  return `${markdown.replace(/\bpi\b/g, label)}\n\n${anthropicSections(cells, model, label)}`;
+  const versioned = markdown.replace(`, pi ${meta.versions?.pi || "?"}.`, `, pi ${meta.versions?.[referenceAgent] || "?"}.`);
+  return `${versioned.replace(/\bpi\b/g, label)}\n\n${anthropicSections(cells, meta.model, label)}`;
 }

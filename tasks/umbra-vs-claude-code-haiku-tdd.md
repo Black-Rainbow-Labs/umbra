@@ -81,14 +81,23 @@ slot. The default run uses 4.
 ## Context windows
 
 The compaction and some session tasks set a small `contextWindow` (16,384, 32,768 or 65,536) and a
-cell fails when any request goes over it. Both agents are told the task's window:
+cell fails when any request goes over it.
 
-- Umbra: `context_window = <n>` in the eval provider's table.
-- Claude Code: `CLAUDE_CODE_AUTO_COMPACT_WINDOW=<n>`. Its `--autocompact` option refuses values
-  under 100k, and the smoke test checks whether the environment variable accepts a smaller window.
+The smoke test on `records-threshold` (window 32,768) found:
 
-If Claude Code cannot be held to a window under 100k, the window tasks are reported for both agents
-without the window rule, and the results file says so.
+- Claude Code's first request (system prompt and 14 tools) is 35,018 tokens, over the 16k and 32k
+  windows before any work. `CLAUDE_CODE_AUTO_COMPACT_WINDOW=32768` is accepted, but Claude Code
+  compacts at about 67,000 tokens. Its `--autocompact` option refuses values under 100k.
+- Umbra's Anthropic provider takes its window from a built in table, so a provider
+  `context_window` line is ignored. The top level `compaction.context_window` is honored, and Umbra
+  compacts at 80% of it.
+
+Decision (Fable, task-3018): the window rule is off for this pairing, and both agents compact at
+about the same prompt size. Claude Code gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=32768`, Umbra gets
+`compaction.context_window = 84000` (80% is 67,200), on every task that sets a window. A check on a
+16k, a 32k and a 64k task measured Umbra compacting at 61,898 to 67,093 and Claude Code at 65,936 to
+68,823. Requests over the task's own window are still counted, and the report lists compactions and
+peak prompt tokens per window task, marking an agent that never compacted.
 
 ## Scoring
 

@@ -302,6 +302,8 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
   compactions and peak prompt of each window task, and a per task pass table.
 - Each agent runs as shipped. Claude Code asks Haiku 5.5 for adaptive thinking at effort medium with
   `max_tokens` 128000. Umbra asks for no thinking with `max_tokens` 16000.
+- The results of the first full run are in
+  [results/umbra-vs-claude-code-haiku-5-5.md](results/umbra-vs-claude-code-haiku-5-5.md).
 
 ## The tasks
 
