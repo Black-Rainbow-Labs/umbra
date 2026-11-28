@@ -117,7 +117,7 @@ pub fn post_json_interruptible(agent: &ureq::Agent, url: &str, headers: &[(Strin
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamEvent {
     /// The status and headers arrived.
-    Start(u16),
+    Start(u16, Vec<(String, String)>),
     /// The whole body of a reply that was not 200.
     ErrorBody(String),
     /// One line of a 200 reply, without its line ending.
@@ -173,7 +173,8 @@ fn stream_worker(agent: &ureq::Agent, url: &str, headers: &[(String, String)], b
         }
     };
     let status = response.status().as_u16();
-    if sender.send(StreamEvent::Start(status)).is_err() {
+    let headers = response.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+    if sender.send(StreamEvent::Start(status, headers)).is_err() {
         return;
     }
     if status != 200 {

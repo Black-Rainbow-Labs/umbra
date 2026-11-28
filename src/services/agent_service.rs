@@ -19,7 +19,7 @@ use super::command_service::{handle_line, BuiltinCommand, LineAction};
 use super::context_service::RunContext;
 use super::session_title_service::{initial_title, request_title, summary_from_compaction};
 use super::{usage_service, work_clock};
-use super::compaction_service::{apply_mask, budget_for, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
+use super::compaction_service::{apply_mask, budget_for, Budget, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
 use super::change_summary_service::non_ascii_runs;
 use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
 use super::environment::{submission_from, Environment};
@@ -1002,8 +1002,10 @@ impl Agent {
         estimate_request_tokens(&self.messages, self.compaction.tools_tokens, self.compaction.reported)
     }
 
-    /// Before a model call: past the trigger, masks old outputs, and when that leaves the
-    /// estimate above the target, replaces the middle of the history with a summary.
+    /// Before a model call: past the trigger, masks old outputs, and when that would leave the
+    /// estimate above the target, replaces the middle of the history with a summary. When both
+    /// passes are needed, the summary runs first, on the history as the last request sent it, so
+    /// the summary request reads the prompt cache; masking first would change the prefix.
     fn compact_if_needed(&mut self) {
         if !self.parts.config.compaction.enabled {
             return;
@@ -1013,10 +1015,21 @@ impl Agent {
         if self.request_estimate() < budget.trigger {
             return;
         }
-        self.compact_by_masking(CompactionReason::Threshold);
-        if self.request_estimate() <= budget.target {
+        let (_, reclaim) = plan_mask(&self.messages, &budget, self.parts.config.compaction.mask_min_chars);
+        if self.request_estimate().saturating_sub(reclaim) > budget.target && self.summary_worth_trying(&budget, window) && self.compact_by_summary_noting_failure() {
             return;
         }
+        self.compact_by_masking(CompactionReason::Threshold);
+        if self.request_estimate() > budget.target && self.summary_worth_trying(&budget, window) {
+            self.compact_by_summary_noting_failure();
+        }
+    }
+
+    /// Returns true when a summary could free enough to be worth a model call and the last failed
+    /// summary was not at about the same size.
+    /// @param budget - the compaction budget for the window
+    /// @param window - the context window in tokens
+    fn summary_worth_trying(&mut self, budget: &Budget, window: u64) -> bool {
         // A summary only replaces the conversation history. When the system prompt, the
         // instructions and the tool definitions fill most of the window, the history it could
         // remove is small, and summarizing it before every call costs a model call each time
@@ -1024,15 +1037,21 @@ impl Agent {
         let removable = summarizable_tokens(&self.messages, budget.keep_recent);
         if removable < budget.min_reclaim {
             self.summary_not_worth_it(removable, window);
-            return;
+            return false;
         }
         let estimate = self.request_estimate();
-        if self.compaction.summary_failed_at.is_some_and(|failed| estimate < failed + failed / 10) {
-            return;
-        }
-        if !self.compact_by_summary(CompactionReason::Threshold, "") {
+        !self.compaction.summary_failed_at.is_some_and(|failed| estimate < failed + failed / 10)
+    }
+
+    /// Runs the summary pass and remembers the size at which it failed, if it did. Returns true
+    /// when it compacted.
+    fn compact_by_summary_noting_failure(&mut self) -> bool {
+        let estimate = self.request_estimate();
+        let compacted = self.compact_by_summary(CompactionReason::Threshold, "");
+        if !compacted {
             self.compaction.summary_failed_at = Some(estimate);
         }
+        compacted
     }
 
     /// The tokens compaction can never remove: the system prompt, the first message and the tool

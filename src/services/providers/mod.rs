@@ -2,6 +2,7 @@
 //! reply back into a `ModelResponse`.
 
 pub mod anthropic;
+pub mod anthropic_stream;
 pub mod credentials;
 pub mod openai;
 pub mod pricing;

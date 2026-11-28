@@ -205,7 +205,7 @@ impl OpenAiProvider {
         let mut assembler = StreamAssembler { started: Some(started), ..Default::default() };
         loop {
             match stream.next().map_err(ProviderError::from_request)? {
-                StreamEvent::Start(code) => status = code,
+                StreamEvent::Start(code, _) => status = code,
                 StreamEvent::ErrorBody(text) => return Err(ProviderError::from_status(status, &text)),
                 StreamEvent::Line(line) => assembler.push_line(&line),
                 StreamEvent::End => break,

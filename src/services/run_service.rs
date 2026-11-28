@@ -704,6 +704,7 @@ pub fn build_agent(config: UmbraConfig, cwd: &Path, context: &RunContext, intera
     merge_values(&mut vars, context_vars(context));
     vars["mcp_instructions"] = json!(mcp.instructions().into_iter().map(|(name, instructions)| json!({ "name": name, "instructions": instructions })).collect::<Vec<_>>());
     vars["model_name"] = json!(provider.model_name());
+    vars["unattended"] = json!(interaction.unattended);
     let config_record = json!({ "agent": { "mode": config.mode, "action_format": config.action_format, "step_limit": config.step_limit, "cost_limit": config.cost_limit, "compaction": config.compaction }, "model": provider.describe(), "environment": environment.describe(), "mcp_servers": mcp.connected(), "skills": context.skills.len(), "instruction_files": context.instructions.iter().map(|i| i.path.display().to_string()).collect::<Vec<_>>() });
     Ok(Agent::new(AgentParts { config, provider, environment, mcp, interaction, context: context.clone(), vars, trajectory_path: run.trajectory_path, config_record, cwd: cwd.to_path_buf(), session: run.session, events: run.events }))
 }

@@ -221,6 +221,25 @@ pub fn update_status(info: StatusInfo) {
     write_out(&out);
 }
 
+/// Shows the API's estimate of a streaming reply's thinking tokens in the status bar, or clears
+/// it with None. Draws the bar again only when the number changed.
+/// @param tokens - the estimate so far, or None when the reply's thinking is over
+pub fn show_thinking_tokens(tokens: Option<u64>) {
+    let info = {
+        let mut footer = FOOTER.lock().unwrap_or_else(|e| e.into_inner());
+        if !footer.on {
+            return;
+        }
+        let Some(info) = footer.info.as_mut() else { return };
+        if info.thinking_tokens == tokens {
+            return;
+        }
+        info.thinking_tokens = tokens;
+        info.clone()
+    };
+    update_status(info);
+}
+
 /// Ends the status bar: erases it and prints it once more as an ordinary last line, so the
 /// scrollback keeps the session's final numbers.
 /// @param phase - the phase the last line shows

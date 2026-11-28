@@ -61,6 +61,9 @@ pub struct Interaction {
     pub keep_open: bool,
     /// False when stdin is not a terminal; then Umbra never asks and never waits.
     pub interactive: bool,
+    /// True when nobody can answer the model in this run: stdin is not a terminal and the run is
+    /// not an ACP session, where the person answers in the editor.
+    pub unattended: bool,
 }
 
 impl Interaction {
@@ -71,7 +74,7 @@ impl Interaction {
     pub fn new(mode: Mode, whitelist: &[String], confirm_exit: bool) -> Self {
         let whitelist = whitelist.iter().filter_map(|p| Regex::new(&format!("^(?:{p})")).ok()).collect();
         let interactive = stdin_is_terminal();
-        Interaction { mode, whitelist, confirm_exit, keep_open: false, interactive }
+        Interaction { mode, whitelist, confirm_exit, keep_open: false, interactive, unattended: !interactive }
     }
 
     /// Builds the settings for a run with nobody at a terminal, such as an ACP session, without
@@ -79,7 +82,7 @@ impl Interaction {
     /// is reading the same pipe, which is what the ACP server's reader thread is always doing.
     /// @param mode - the mode; nothing is ever asked
     pub fn detached(mode: Mode) -> Self {
-        Interaction { mode, whitelist: Vec::new(), confirm_exit: false, keep_open: false, interactive: false }
+        Interaction { mode, whitelist: Vec::new(), confirm_exit: false, keep_open: false, interactive: false, unattended: false }
     }
 
     /// Asks the person to approve actions in confirm mode. Whitelisted commands, yolo mode and a

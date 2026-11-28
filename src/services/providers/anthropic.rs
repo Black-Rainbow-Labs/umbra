@@ -1,8 +1,12 @@
 //! The Anthropic Messages API (`POST /v1/messages`), called over plain HTTP because Rust has no
 //! official Anthropic SDK.
 
+use std::time::{Duration, Instant};
+
 use anyhow::Result;
 use serde_json::{json, Map, Value};
+
+use super::anthropic_stream::{MessageStreamAssembler, StreamFailure};
 
 use super::credentials::{anthropic_credential, Credential};
 use super::pricing::{cost_of, price_for};
@@ -11,7 +15,8 @@ use crate::models::config::ProviderConfig;
 use crate::models::message::{Message, Role, ToolCall};
 use crate::models::model_response::{ModelResponse, Usage};
 use crate::models::image::ImageData;
-use crate::utils::http::{http_agent, post_json_interruptible};
+use crate::models::model_catalog::known_max_output;
+use crate::utils::http::{http_agent, post_json_interruptible, post_stream, StreamEvent};
 use crate::utils::tokens::known_context_window;
 
 /// The system text a Claude Code login must send first. Requests made with that login are
@@ -22,12 +27,19 @@ const CLAUDE_CODE_IDENTITY: &str = "You are Claude Code, Anthropic's official CL
 /// exactly as received, because current Claude models reject edited thinking blocks.
 pub const RAW_CONTENT_KEY: &str = "anthropic_content";
 
+/// The beta that makes a streamed reply send the estimated count of its thinking tokens while
+/// the model thinks, about once a second. Without it nothing arrives until the thinking ends,
+/// which can take 10 seconds or more. Umbra shows the count in the status bar.
+const THINKING_TOKEN_COUNT_BETA: &str = "thinking-token-count-2026-05-13";
+
 /// A Claude model.
 pub struct AnthropicProvider {
     config: ProviderConfig,
     model: String,
     credential: Credential,
     agent: ureq::Agent,
+    /// Set when the server refused the thinking token count beta, so later requests leave it out.
+    token_count_refused: std::cell::Cell<bool>,
 }
 
 impl AnthropicProvider {
@@ -36,7 +48,7 @@ impl AnthropicProvider {
     /// @param model - the model id, such as claude-haiku-5-5
     pub fn new(config: ProviderConfig, model: &str) -> Result<Self> {
         let credential = anthropic_credential(&config)?;
-        Ok(AnthropicProvider { config, model: model.to_string(), credential, agent: http_agent(600) })
+        Ok(AnthropicProvider { config, model: model.to_string(), credential, agent: http_agent(600), token_count_refused: std::cell::Cell::new(false) })
     }
 
     /// Builds the request body.
@@ -45,11 +57,13 @@ impl AnthropicProvider {
     fn request_body(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
         let mut body = json!({
             "model": self.model,
-            "max_tokens": self.config.max_tokens.unwrap_or(16000),
+            "max_tokens": self.max_tokens(),
             "system": self.system_blocks(messages),
-            "messages": convert_messages(messages),
-            "cache_control": { "type": "ephemeral" },
+            "messages": with_message_breakpoints(convert_messages(messages)),
         });
+        if self.streaming() {
+            body["stream"] = json!(true);
+        }
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools.iter().map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.input_schema })).collect());
         }
@@ -63,16 +77,46 @@ impl AnthropicProvider {
         body
     }
 
+    /// Returns true when replies are streamed, which is the default.
+    fn streaming(&self) -> bool {
+        self.config.stream.unwrap_or(true)
+    }
+
+    /// The `max_tokens` of a request: the configured value, else the model's largest output from
+    /// the catalog when streaming, else 16,000. A request that does not stream keeps 16,000,
+    /// because a long reply without streaming can outlast the HTTP time limit.
+    fn max_tokens(&self) -> u64 {
+        if let Some(configured) = self.config.max_tokens {
+            return configured as u64;
+        }
+        let largest = known_max_output(self.model.trim_end_matches("[1m]"));
+        largest.filter(|_| self.streaming()).unwrap_or(16000)
+    }
+
     /// Collects the system messages into system blocks, with the Claude Code identity first when
-    /// the Claude Code login is in use.
+    /// the Claude Code login is in use. The part of the system prompt that is the same in every
+    /// session ends with a cache breakpoint, and the part that differs between sessions (the
+    /// working directory and what follows it) goes in a block after it, so a new session in
+    /// another folder reads the tools and the fixed instructions from the prompt cache.
     /// @param messages - the conversation
     fn system_blocks(&self, messages: &[Message]) -> Value {
         let mut blocks = Vec::new();
         if matches!(self.credential, Credential::OAuthToken(_)) {
             blocks.push(json!({ "type": "text", "text": CLAUDE_CODE_IDENTITY }));
         }
+        let mut breakpoint = None;
         for message in messages.iter().filter(|m| m.role == Role::System) {
-            blocks.push(json!({ "type": "text", "text": message.content }));
+            let (fixed, session) = split_session_lines(&message.content);
+            blocks.push(json!({ "type": "text", "text": fixed }));
+            if breakpoint.is_none() && !session.is_empty() {
+                breakpoint = Some(blocks.len() - 1);
+            }
+            if !session.is_empty() {
+                blocks.push(json!({ "type": "text", "text": session }));
+            }
+        }
+        if let Some(index) = breakpoint.or(blocks.len().checked_sub(1)) {
+            blocks[index]["cache_control"] = json!({ "type": "ephemeral" });
         }
         Value::Array(blocks)
     }
@@ -82,32 +126,161 @@ impl AnthropicProvider {
         let mut headers = vec![("anthropic-version".to_string(), "2023-06-01".to_string())];
         match &self.credential {
             Credential::ApiKey(key) => headers.push(("x-api-key".into(), key.clone())),
-            Credential::OAuthToken(token) => {
-                headers.push(("authorization".into(), format!("Bearer {token}")));
-                headers.push(("anthropic-beta".into(), "oauth-2025-04-20".into()));
-            }
+            Credential::OAuthToken(token) => headers.push(("authorization".into(), format!("Bearer {token}"))),
+        }
+        let betas = self.betas();
+        if !betas.is_empty() {
+            headers.push(("anthropic-beta".into(), betas.join(",")));
         }
         headers.extend(self.config.headers.iter().map(|(k, v)| (k.clone(), v.clone())));
         headers
     }
 
-    /// Sends one request and parses the reply. The request runs on a worker thread so Ctrl+C
-    /// stops the wait at once; the server still finishes the abandoned reply.
+    /// The betas a request asks for: the OAuth beta with a Claude Code login, and the thinking
+    /// token count beta on a streamed request to a Claude model, unless the server refused it.
+    fn betas(&self) -> Vec<&'static str> {
+        let mut betas = Vec::new();
+        if matches!(self.credential, Credential::OAuthToken(_)) {
+            betas.push("oauth-2025-04-20");
+        }
+        if self.streaming() && self.model.starts_with("claude") && !self.token_count_refused.get() {
+            betas.push(THINKING_TOKEN_COUNT_BETA);
+        }
+        betas
+    }
+
+    /// Sends one request, and when a server refuses the thinking token count beta (HTTP 400 that
+    /// names it), sends it again without the beta and leaves the beta out for the session.
+    /// @param body - the request body
+    fn send_once(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
+        match self.send(body) {
+            Err(error) if refuses_token_count(&error) && !self.token_count_refused.get() => {
+                self.token_count_refused.set(true);
+                self.send(body)
+            }
+            other => other,
+        }
+    }
+
+    /// Sends one request and parses the reply. Both ways of sending give up as soon as Ctrl+C
+    /// is pressed.
     /// @param body - the request body
     fn send(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
-        let reply = post_json_interruptible(&self.agent, &url, &self.headers(), body).map_err(ProviderError::from_request)?;
+        let started = Instant::now();
+        let (raw, times) = if self.streaming() { self.send_streaming(&url, body, started)? } else { (self.send_whole(&url, body)?, StreamTimes::default()) };
+        let mut response = parse_response(&raw);
+        response.cost = cost_of(&response.usage, price_for(&self.model, &self.config));
+        response.timing = call_timing(started.elapsed(), times);
+        Ok(response)
+    }
+
+    /// Sends a request without streaming and returns the reply JSON. The request runs on a
+    /// worker thread so Ctrl+C stops the wait at once; the server still finishes the reply.
+    /// @param url - the endpoint
+    /// @param body - the request body
+    fn send_whole(&self, url: &str, body: &Value) -> Result<Value, ProviderError> {
+        let reply = post_json_interruptible(&self.agent, url, &self.headers(), body).map_err(ProviderError::from_request)?;
         if matches!(self.credential, Credential::OAuthToken(_)) {
             crate::services::usage_service::from_headers(&reply.headers);
         }
         if reply.status != 200 {
             return Err(ProviderError::from_status(reply.status, &reply.body));
         }
-        let raw: Value = serde_json::from_str(&reply.body).map_err(|e| ProviderError::fatal(format!("bad JSON from Anthropic: {e}")))?;
-        let mut response = parse_response(&raw);
-        response.cost = cost_of(&response.usage, price_for(&self.model, &self.config));
-        Ok(response)
+        serde_json::from_str(&reply.body).map_err(|e| ProviderError::fatal(format!("bad JSON from Anthropic: {e}")))
     }
+
+    /// Sends a streaming request and joins its events into the JSON a whole reply would have
+    /// had. Also returns how long after `started` the first event and the first content came.
+    /// While the model thinks, the status bar shows the API's estimate of its thinking tokens.
+    /// On Ctrl+C the stream is dropped, which closes the connection at the next event.
+    /// @param url - the endpoint
+    /// @param body - the request body
+    /// @param started - when the call began
+    fn send_streaming(&self, url: &str, body: &Value, started: Instant) -> Result<(Value, StreamTimes), ProviderError> {
+        let stream = post_stream(&self.agent, url, &self.headers(), body);
+        let mut assembler = MessageStreamAssembler::new(started);
+        let result = read_stream(&stream, &mut assembler);
+        crate::utils::console::show_thinking_tokens(None);
+        result?;
+        let times = StreamTimes { first_event: assembler.first_event, first_token: assembler.first_token };
+        let raw = assembler.finish().map_err(stream_error)?;
+        Ok((raw, times))
+    }
+}
+
+/// When the first stream event and the first content of a streamed reply arrived.
+#[derive(Default)]
+struct StreamTimes {
+    first_event: Option<Duration>,
+    first_token: Option<Duration>,
+}
+
+/// Returns true for an HTTP 400 that names the thinking token count beta.
+/// @param error - the failed request
+fn refuses_token_count(error: &ProviderError) -> bool {
+    error.message.starts_with("HTTP 400") && error.message.contains(THINKING_TOKEN_COUNT_BETA)
+}
+
+/// Reads a stream's events into the assembler until it ends, showing the thinking estimate as
+/// it changes. The usage headers of a Claude Code login are read when the reply starts.
+/// @param stream - the streamed reply
+/// @param assembler - collects the events
+fn read_stream(stream: &crate::utils::http::EventStream, assembler: &mut MessageStreamAssembler) -> Result<(), ProviderError> {
+    let mut status = 0;
+    loop {
+        match stream.next().map_err(ProviderError::from_request)? {
+            StreamEvent::Start(code, headers) => {
+                status = code;
+                crate::services::usage_service::from_headers(&headers);
+            }
+            StreamEvent::ErrorBody(text) => return Err(ProviderError::from_status(status, &text)),
+            StreamEvent::Line(line) => {
+                assembler.push_line(&line);
+                crate::utils::console::show_thinking_tokens(assembler.estimated_thinking.filter(|_| assembler.first_token.is_none()));
+            }
+            StreamEvent::End => return Ok(()),
+            StreamEvent::Failed(message) => return Err(ProviderError::network(format!("the stream from Anthropic broke: {message}"))),
+        }
+    }
+}
+
+/// Turns a stream that gave no usable reply into a provider error. An `error` event is
+/// retryable unless it says the request itself is wrong, and a stream cut off before
+/// `message_stop` is retryable.
+/// @param failure - why the stream failed
+fn stream_error(failure: StreamFailure) -> ProviderError {
+    match failure {
+        StreamFailure::Broken(message) => ProviderError::network(format!("the stream from Anthropic broke: {message}")),
+        StreamFailure::Error(error) => {
+            let kind = error["type"].as_str().unwrap_or("");
+            let status = match kind {
+                "invalid_request_error" => 400,
+                "authentication_error" => 401,
+                "permission_error" => 403,
+                "not_found_error" => 404,
+                "request_too_large" => 413,
+                "rate_limit_error" => 429,
+                _ => 529,
+            };
+            ProviderError::from_status(status, &json!({ "type": "error", "error": error }).to_string())
+        }
+    }
+}
+
+/// Builds the timing record of one call, kept in the trajectory so a run's speed can be read
+/// without a proxy.
+/// @param total - how long the whole call took
+/// @param times - when the first event and the first content arrived, if streamed
+fn call_timing(total: Duration, times: StreamTimes) -> Value {
+    let mut timing = json!({ "total_ms": total.as_millis() as u64 });
+    if let Some(first) = times.first_token {
+        timing["first_token_ms"] = json!(first.as_millis() as u64);
+    }
+    if let Some(first) = times.first_event {
+        timing["first_event_ms"] = json!(first.as_millis() as u64);
+    }
+    timing
 }
 
 impl Provider for AnthropicProvider {
@@ -116,7 +289,7 @@ impl Provider for AnthropicProvider {
     /// @param tools - the tools offered to the model
     fn complete(&mut self, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse, ProviderError> {
         let body = self.request_body(messages, tools);
-        with_retries(retry_count(&self.config), || self.send(&body))
+        with_retries(retry_count(&self.config), || self.send_once(&body))
     }
 
     /// The model id.
@@ -126,7 +299,7 @@ impl Provider for AnthropicProvider {
 
     /// The settings recorded in the trajectory.
     fn describe(&self) -> Value {
-        json!({ "provider": "anthropic", "model_name": self.model, "base_url": self.config.base_url, "auth": self.credential.kind(), "max_tokens": self.config.max_tokens.unwrap_or(16000) })
+        json!({ "provider": "anthropic", "model_name": self.model, "base_url": self.config.base_url, "auth": self.credential.kind(), "max_tokens": self.max_tokens(), "stream": self.streaming() })
     }
 
     /// The window from the built in table: one million tokens for a `[1m]` model id, 200,000
@@ -134,6 +307,42 @@ impl Provider for AnthropicProvider {
     fn context_window(&mut self) -> Option<u64> {
         known_context_window(&self.model)
     }
+}
+
+/// The line that starts the part of the system prompt that differs between sessions.
+const SESSION_LINES_START: &str = "
+<system_information>";
+
+/// Splits a system prompt before its `<system_information>` part. Returns the whole text and an
+/// empty second part when there is none.
+/// @param text - the system prompt
+fn split_session_lines(text: &str) -> (&str, &str) {
+    match text.find(SESSION_LINES_START) {
+        Some(at) if at > 0 => (&text[..at], &text[at + 1..]),
+        _ => (text, ""),
+    }
+}
+
+/// Adds cache breakpoints to the converted messages: on the last block of the first user
+/// message, so the prefix up to the task survives a compaction that rewrites later messages,
+/// and on the last block of the newest message when it is a user message, so the next request
+/// reads everything before its new part. Assistant blocks are never marked, because thinking
+/// blocks are sent back exactly as received.
+/// @param messages - the converted messages
+fn with_message_breakpoints(mut messages: Value) -> Value {
+    let Some(list) = messages.as_array_mut() else { return messages };
+    let last = list.len().checked_sub(1);
+    let first_user = list.iter().position(|m| m["role"] == "user");
+    for index in [first_user, last].into_iter().flatten() {
+        let message = &mut list[index];
+        if message["role"] != "user" {
+            continue;
+        }
+        if let Some(block) = message["content"].as_array_mut().and_then(|blocks| blocks.last_mut()) {
+            block["cache_control"] = json!({ "type": "ephemeral" });
+        }
+    }
+    messages
 }
 
 /// Converts the history into Anthropic messages. Tool results become `tool_result` blocks in a
@@ -286,6 +495,29 @@ mod tests {
         assert_eq!(result["type"], "tool_result");
         assert_eq!(result["content"][0]["text"], "screenshot");
         assert_eq!(result["content"][1]["source"]["data"], "QUJD");
+    }
+
+    #[test]
+    fn marks_the_task_and_the_newest_message_for_the_cache() {
+        let mut assistant = Message::new(Role::Assistant, "");
+        assistant.tool_calls = vec![ToolCall { id: "a".into(), name: "bash".into(), arguments: json!({"command": "ls"}) }];
+        let sent = with_message_breakpoints(convert_messages(&[Message::user("task"), assistant, Message::tool("a", "out")]));
+        assert_eq!(sent[0]["content"][0]["cache_control"]["type"], "ephemeral");
+        assert!(sent[1]["content"][0].get("cache_control").is_none());
+        assert_eq!(sent[2]["content"][0]["cache_control"]["type"], "ephemeral");
+    }
+
+    #[test]
+    fn splits_the_session_lines_off_the_system_prompt() {
+        let (fixed, session) = split_session_lines("rules
+
+<system_information>
+Working directory: C:/a
+</system_information>");
+        assert_eq!(fixed, "rules
+");
+        assert!(session.starts_with("<system_information>"));
+        assert_eq!(split_session_lines("no marker"), ("no marker", ""));
     }
 
     #[test]

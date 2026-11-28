@@ -55,12 +55,14 @@ pub struct StatusInfo {
     pub mcp_errors: usize,
     /// A short note, such as `copied 12 characters`, shown before the error box.
     pub note: Option<String>,
+    /// While a Claude reply is thinking, the API's estimate of its thinking tokens so far.
+    pub thinking_tokens: Option<u64>,
 }
 
 impl Default for StatusInfo {
     /// An empty bar.
     fn default() -> Self {
-        StatusInfo { phase: Phase::Starting, model: String::new(), used: 0, window: 0, trigger: None, cost: 0.0, work_secs: 0, working: false, spinner: '⠋', usage: None, mcp_errors: 0, note: None }
+        StatusInfo { phase: Phase::Starting, model: String::new(), used: 0, window: 0, trigger: None, cost: 0.0, work_secs: 0, working: false, spinner: '⠋', usage: None, mcp_errors: 0, note: None, thinking_tokens: None }
     }
 }
 
@@ -232,7 +234,14 @@ fn context_segment(info: &StatusInfo) -> Segment {
 fn time_segment(info: &StatusInfo) -> Segment {
     let time = crate::services::work_clock::clock_text(std::time::Duration::from_secs(info.work_secs));
     let pieces = if info.working { vec![(CYAN, format!("{} ", info.spinner)), (PLAIN, time)] } else { vec![(DIM, time)] };
-    segment(vec![(255, pieces)])
+    match info.thinking_tokens.filter(|_| info.phase == Phase::Thinking) {
+        Some(tokens) => {
+            let mut longer = pieces.clone();
+            longer.push((DIM, format!(" thinking, about {tokens} tokens")));
+            segment(vec![(2, longer), (255, pieces)])
+        }
+        None => segment(vec![(255, pieces)]),
+    }
 }
 
 /// The session's cost, left out when nothing was spent, as with a local model.
