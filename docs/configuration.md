@@ -139,6 +139,8 @@ protect_recent_max = 40000             # ...and never more than this many tokens
 min_reclaim_ratio = 0.1                # a mask pass must free at least this
 min_reclaim_max = 20000                # ...capped at this many tokens
 keep_recent_ratio = 0.1                # the newest turns kept word for word after a summary
+keep_first_ratio = 0.0                 # a mask pass never changes the first part worth this; 0 is off
+keep_first_max = 60000                 # ...and the kept first part is never more than this many tokens
 mask_min_chars = 400                   # shorter outputs are never masked
 
 [images]

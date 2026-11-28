@@ -264,7 +264,12 @@ flowchart LR
    headings. When the mask pass would free too little to bring the estimate under `target_ratio`,
    the summary pass runs first, on the history as the last request sent it, so the summary request
    reads the provider's prompt cache. Masking first would change earlier messages and make that
-   request miss the cache. The mask pass runs afterwards only if the summary did not compact. The new history is the system prompt, the task, any follow up tasks the person typed,
+   request miss the cache. The mask pass runs afterwards only if the summary did not compact.
+
+   With `keep_first_ratio` above 0, a mask pass never changes the first part of the history worth
+   that share of the window (at most `keep_first_max` tokens). The message that ends that part is
+   marked once the history is longer than it, the Anthropic provider keeps a cache breakpoint
+   there, and the request after a mask pass reads the kept part from the cache. The new history is the system prompt, the task, any follow up tasks the person typed,
    the summary (a user message from `compact_resume`), and the newest turns worth
    `keep_recent_ratio` of the window. The kept turns always start at an assistant message, so every
    tool result still follows its tool call. The summary call's cost is added to the run and it does

@@ -19,7 +19,7 @@ use super::command_service::{handle_line, BuiltinCommand, LineAction};
 use super::context_service::RunContext;
 use super::session_title_service::{initial_title, request_title, summary_from_compaction};
 use super::{usage_service, work_clock};
-use super::compaction_service::{apply_mask, budget_for, Budget, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
+use super::compaction_service::{apply_mask, budget_for, mark_kept_first, Budget, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
 use super::change_summary_service::non_ascii_runs;
 use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
 use super::environment::{submission_from, Environment};
@@ -256,6 +256,10 @@ impl Agent {
         };
         if self.edit_tool_on() {
             self.tools.insert(1, edit_spec(self.parts.config.edit_tool_append_hint));
+        }
+        let claude_reply = self.parts.provider.describe()["provider"] == "anthropic" && self.parts.config.finish == Finish::Reply;
+        if let Some(bash) = self.tools.first_mut().filter(|t| t.name == "bash" && claude_reply) {
+            bash.description = claude_bash_description(self.parts.environment.describe()["persistent_shell"].as_bool().unwrap_or(false));
         }
         self.compaction.tools_tokens = estimate_tools_tokens(&self.tools);
     }
@@ -1012,6 +1016,7 @@ impl Agent {
         }
         let window = self.context_window();
         let budget = budget_for(&self.parts.config.compaction, window);
+        mark_kept_first(&mut self.messages, &budget);
         if self.request_estimate() < budget.trigger {
             return;
         }
@@ -1575,6 +1580,17 @@ impl Agent {
         }
         TrajectoryInfo { model_stats: self.stats.clone(), config: self.parts.config_record.clone(), umbra_version: env!("CARGO_PKG_VERSION").into(), exit_status, submission, compactions: self.compaction.records.clone(), session }
     }
+}
+
+/// The `bash` description sent to a Claude model in the reply style. It says how a call relates
+/// to the turn: on Haiku 5.5 the one line description let the model write the words of a request
+/// that tell it when to stop into a file, and these sentences fixed that (19 of 20 replays
+/// against 3 of 20) without dropping such words when the request marks them as content. The
+/// local model keeps the one line description, which its numbers were measured with.
+/// @param persistent - true when the shell keeps its folder and variables between commands
+fn claude_bash_description(persistent: bool) -> String {
+    let shell = if persistent { "The shell keeps its folder and exported variables from one call to the next." } else { "Every call starts a new shell in the working directory." };
+    format!("Runs one bash command in the working directory and returns its output and return code. {shell} A command that waits for input or never exits is stopped at the timeout. Each call is one step of your turn. When the request is done, or the user says to stop or wait at some point, reply with no tool call: that ends the turn.")
 }
 
 /// The tools offered in tool mode: `bash`, then one tool per MCP tool.

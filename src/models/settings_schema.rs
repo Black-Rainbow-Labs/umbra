@@ -126,6 +126,8 @@ const COMPACTION_AND_MCP: &[SettingSpec] = &[
     s!("compaction.min_reclaim_ratio", Compaction, "Minimum reclaim", "A mask pass must free this share of the window or it masks nothing.", Percent, Now),
     s!("compaction.min_reclaim_max", Compaction, "Minimum reclaim max", "Tokens. The minimum to free is never more than this.", Integer { min: 0, max: 100_000_000 }, Now),
     s!("compaction.keep_recent_ratio", Compaction, "Keep recent", "The newest turns worth this share of the window are kept word for word.", Percent, Now),
+    s!("compaction.keep_first_ratio", Compaction, "Keep first", "A mask pass never changes the first part of the history worth this share of the window, so the request after it reads that part from the prompt cache. 0 is off.", Percent, Now),
+    s!("compaction.keep_first_max", Compaction, "Keep first max", "Tokens. The kept first part is never more than this.", Integer { min: 0, max: 100_000_000 }, Now),
     s!("compaction.mask_min_chars", Compaction, "Mask minimum", "Outputs shorter than this many characters are never masked.", Integer { min: 0, max: 10_000_000 }, Now),
     s!("compaction.max_context_tokens", Compaction, "Working window cap", "Tokens. Compact as if the window were at most this size, so a long session stays fast. 0 is no cap.", Integer { min: 0, max: 100_000_000 }, Now),
     s!("mcp.enabled", Mcp, "Enabled", "Start MCP servers.", Toggle, Next),

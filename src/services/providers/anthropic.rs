@@ -57,11 +57,15 @@ impl AnthropicProvider {
     /// @param messages - the conversation
     /// @param tools - the tools offered to the model
     fn request_body(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
+        let marked = self.breakpoint_messages(messages);
+        // Four breakpoints at most: the newest message, the marked messages, and the system text
+        // when there is room. Once the kept first part is marked, its entry holds the system text.
+        let system_mark = marked.len() + 1 < 4;
         let mut body = json!({
             "model": self.model,
             "max_tokens": self.max_tokens(),
-            "system": self.system_blocks(messages),
-            "messages": with_message_breakpoints(convert_messages(messages), &self.breakpoint_messages(messages)),
+            "system": self.system_blocks(messages, system_mark),
+            "messages": with_message_breakpoints(convert_messages(messages), &marked),
         });
         if self.streaming() {
             body["stream"] = json!(true);
@@ -88,13 +92,21 @@ impl AnthropicProvider {
     fn breakpoint_messages(&self, messages: &[Message]) -> Vec<usize> {
         let end = masked_prefix_end(messages);
         let previous = self.masked_end.replace(end);
-        match end {
-            None => convert_messages_first_user(messages).into_iter().collect(),
-            Some(end) => match previous.filter(|&p| p < end) {
-                Some(previous) => vec![previous, end],
-                None => vec![end],
-            },
+        let kept = kept_first_message(messages);
+        let mut marked: Vec<usize> = match (kept, end) {
+            (Some(kept), _) => vec![kept],
+            (None, None) => convert_messages_first_user(messages).into_iter().collect(),
+            (None, Some(_)) => Vec::new(),
+        };
+        if let Some(end) = end {
+            if let Some(previous) = previous.filter(|&p| p < end) {
+                marked.push(previous);
+            }
+            marked.push(end);
         }
+        marked.sort_unstable();
+        marked.dedup();
+        marked
     }
 
     /// Returns true when replies are streamed, which is the default.
@@ -119,7 +131,8 @@ impl AnthropicProvider {
     /// working directory and what follows it) goes in a block after it, so a new session in
     /// another folder reads the tools and the fixed instructions from the prompt cache.
     /// @param messages - the conversation
-    fn system_blocks(&self, messages: &[Message]) -> Value {
+    /// @param mark - false when the other breakpoints leave no room for one on the system text
+    fn system_blocks(&self, messages: &[Message], mark: bool) -> Value {
         let mut blocks = Vec::new();
         if matches!(self.credential, Credential::OAuthToken(_)) {
             blocks.push(json!({ "type": "text", "text": CLAUDE_CODE_IDENTITY }));
@@ -135,7 +148,7 @@ impl AnthropicProvider {
                 blocks.push(json!({ "type": "text", "text": session }));
             }
         }
-        if let Some(index) = breakpoint.or(blocks.len().checked_sub(1)) {
+        if let Some(index) = breakpoint.or(blocks.len().checked_sub(1)).filter(|_| mark) {
             blocks[index]["cache_control"] = json!({ "type": "ephemeral" });
         }
         Value::Array(blocks)
@@ -386,6 +399,23 @@ fn with_message_breakpoints(mut messages: Value, marked: &[usize]) -> Value {
         }
     }
     messages
+}
+
+/// The converted index of the user message that holds the end of the kept first part of the
+/// history, which a mask pass never changes.
+/// @param messages - the conversation
+fn kept_first_message(messages: &[Message]) -> Option<usize> {
+    let marked = messages.iter().position(|m| m.extra.get(crate::services::compaction_service::KEPT_FIRST_END_KEY).and_then(Value::as_bool).unwrap_or(false))?;
+    let mut index: Option<usize> = None;
+    let mut last_role = "";
+    for message in &messages[..=marked] {
+        let Some((role, _)) = convert_message(message) else { continue };
+        if role != last_role {
+            index = Some(index.map_or(0, |i| i + 1));
+            last_role = role;
+        }
+    }
+    index.filter(|_| last_role == "user")
 }
 
 /// The converted index of the first user message, the task.

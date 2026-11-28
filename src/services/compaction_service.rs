@@ -31,6 +31,7 @@ pub struct Budget {
     pub protect_recent: u64,
     pub min_reclaim: u64,
     pub keep_recent: u64,
+    pub keep_first: u64,
 }
 
 /// Turns the config's ratios into token counts for a window.
@@ -45,6 +46,7 @@ pub fn budget_for(config: &CompactionConfig, window: u64) -> Budget {
         protect_recent: share(config.protect_recent_ratio).min(config.protect_recent_max),
         min_reclaim: share(config.min_reclaim_ratio).min(config.min_reclaim_max),
         keep_recent: share(config.keep_recent_ratio),
+        keep_first: share(config.keep_first_ratio).min(config.keep_first_max),
     }
 }
 
@@ -161,7 +163,11 @@ pub fn plan_mask(messages: &[Message], budget: &Budget, min_chars: usize) -> (Ve
     let mut chosen = Vec::new();
     let mut reclaimed = 0;
     let last_reply = messages.iter().rposition(|m| m.role == Role::Assistant).unwrap_or(0);
+    let kept_end = kept_first_end(messages, budget);
     for (index, message) in messages[..last_reply].iter().enumerate().rev() {
+        if kept_end.is_some_and(|end| index <= end) {
+            break;
+        }
         if !is_output(message) || is_masked(message) {
             continue;
         }
@@ -178,6 +184,54 @@ pub fn plan_mask(messages: &[Message], budget: &Budget, min_chars: usize) -> (Ve
     }
     chosen.reverse();
     (chosen, reclaimed)
+}
+
+/// The key in `Message.extra` that marks the last message of the kept first part.
+pub const KEPT_FIRST_END_KEY: &str = "kept_first_end";
+
+/// Finds the last message of the first part of the history that a mask pass never changes: the
+/// last output whose end is within `keep_first` tokens of the start of the history, after the
+/// system prompt. A message already marked as the end is used as it is, so the part does not
+/// move as later outputs are masked. None when the part is off or the history is not longer.
+/// @param messages - the whole history
+/// @param budget - the sizes for this window
+pub fn kept_first_end(messages: &[Message], budget: &Budget) -> Option<usize> {
+    if budget.keep_first == 0 {
+        return None;
+    }
+    if let Some(marked) = messages.iter().position(|m| m.extra.get(KEPT_FIRST_END_KEY).and_then(Value::as_bool).unwrap_or(false)) {
+        return Some(marked);
+    }
+    let mut total = 0;
+    let mut end = None;
+    for (index, message) in messages.iter().enumerate().filter(|(_, m)| m.role != Role::System) {
+        total += estimate_message_tokens(message);
+        if total > budget.keep_first {
+            return end;
+        }
+        if is_output(message) {
+            end = Some(index);
+        }
+    }
+    None
+}
+
+/// Marks the end of the kept first part once the history is longer than it, so the provider can
+/// keep a prompt cache entry there from before the first mask pass. Does nothing when a message
+/// is already marked or the part is off.
+/// @param messages - the whole history
+/// @param budget - the sizes for this window
+pub fn mark_kept_first(messages: &mut [Message], budget: &Budget) {
+    if budget.keep_first == 0 || messages.iter().any(|m| m.extra.get(KEPT_FIRST_END_KEY).is_some()) {
+        return;
+    }
+    if let Some(end) = kept_first_end(messages, budget) {
+        let message = &mut messages[end];
+        if !message.extra.is_object() {
+            message.extra = json!({});
+        }
+        message.extra[KEPT_FIRST_END_KEY] = json!(true);
+    }
 }
 
 /// The text that replaces a masked output. It keeps the size and return code so the model
@@ -384,7 +438,20 @@ mod tests {
     }
 
     fn test_budget(protect: u64, min_reclaim: u64) -> Budget {
-        Budget { window: 10_000, trigger: 8_000, target: 6_000, protect_recent: protect, min_reclaim, keep_recent: 1_000 }
+        Budget { window: 10_000, trigger: 8_000, target: 6_000, protect_recent: protect, min_reclaim, keep_recent: 1_000, keep_first: 0 }
+    }
+
+    #[test]
+    fn mask_never_changes_the_kept_first_part_and_its_end_stays_put() {
+        let mut messages = history(6, 4_000);
+        let budget = Budget { keep_first: 2_200, ..test_budget(2_000, 100) };
+        assert_eq!(kept_first_end(&messages, &budget), Some(5), "two outputs of about 1,000 tokens fit in the kept part");
+        mark_kept_first(&mut messages, &budget);
+        let (indexes, _) = plan_mask(&messages, &budget, 400);
+        assert_eq!(indexes, vec![7], "only outputs after the kept part and before the protected newest ones");
+        apply_mask(&mut messages, &indexes);
+        assert_eq!(kept_first_end(&messages, &budget), Some(5), "the marked end does not move after a pass");
+        assert_eq!(kept_first_end(&history(6, 4_000), &test_budget(2_000, 100)), None, "off by default");
     }
 
     #[test]

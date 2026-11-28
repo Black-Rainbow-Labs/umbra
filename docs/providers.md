@@ -113,6 +113,13 @@ What Umbra sends:
   the first breakpoint, so a session started in another folder reads the tools and the fixed
   instructions from the cache. The trajectory shows it working: each call reads the previous
   call's tokens from the cache.
+- In the reply style, a `bash` description that says how a call relates to the turn: "Runs one bash
+  command in the working directory and returns its output and return code. The shell keeps its
+  folder and exported variables from one call to the next. A command that waits for input or never
+  exits is stopped at the timeout. Each call is one step of your turn. When the request is done, or
+  the user says to stop or wait at some point, reply with no tool call: that ends the turn." With
+  the one line description other providers get ("Execute a bash command"), Haiku 5.5 wrote the
+  words of a request that tell it when to stop into the file the request named.
 - Umbra's own tools (`bash`, `edit`, `tool_search`) with `strict: true` and
   `additionalProperties: false`, so the API returns only calls whose arguments match the schema.
   MCP tools are sent as their servers describe them.

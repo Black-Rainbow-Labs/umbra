@@ -552,6 +552,11 @@ pub struct CompactionConfig {
     pub min_reclaim_max: u64,
     /// The newest turns worth this share of the window are kept word for word by a summary.
     pub keep_recent_ratio: f64,
+    /// A mask pass never changes the first part of the history worth this share of the window,
+    /// so the request after the pass reads that part from the provider's prompt cache. 0 is off.
+    pub keep_first_ratio: f64,
+    /// The kept first part is never more than this many tokens.
+    pub keep_first_max: u64,
     /// Command outputs shorter than this many characters are never masked.
     pub mask_min_chars: usize,
     /// Work to a window of at most this many tokens, even when the model's is larger. A long
@@ -573,6 +578,8 @@ impl Default for CompactionConfig {
             min_reclaim_ratio: 0.1,
             min_reclaim_max: 20_000,
             keep_recent_ratio: 0.1,
+            keep_first_ratio: 0.0,
+            keep_first_max: 60_000,
             mask_min_chars: 400,
             max_context_tokens: 0,
         }
