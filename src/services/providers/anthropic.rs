@@ -67,7 +67,7 @@ impl AnthropicProvider {
             body["stream"] = json!(true);
         }
         if !tools.is_empty() {
-            body["tools"] = Value::Array(tools.iter().map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.input_schema })).collect());
+            body["tools"] = Value::Array(tools.iter().map(tool_definition).collect());
         }
         if let Some(temperature) = self.config.temperature {
             body["temperature"] = json!(temperature);
@@ -335,6 +335,20 @@ impl Provider for AnthropicProvider {
     fn context_window(&mut self) -> Option<u64> {
         known_context_window(&self.model)
     }
+}
+
+/// Builds one tool definition. Umbra's own tools (`bash`, `edit`, `tool_search`) are sent with
+/// `strict: true`, so the API only returns calls whose arguments match the schema, and a call
+/// without its required `command` cannot happen. MCP tools come from other programs whose schemas
+/// may use parts strict mode does not allow, so they are sent as they are.
+/// @param tool - the tool
+fn tool_definition(tool: &ToolSpec) -> Value {
+    let mut definition = json!({ "name": tool.name, "description": tool.description, "input_schema": tool.input_schema });
+    if !tool.name.starts_with("mcp__") && tool.input_schema["type"] == "object" {
+        definition["input_schema"]["additionalProperties"] = json!(false);
+        definition["strict"] = json!(true);
+    }
+    definition
 }
 
 /// The line that starts the part of the system prompt that differs between sessions.

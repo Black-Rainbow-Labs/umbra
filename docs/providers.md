@@ -113,6 +113,9 @@ What Umbra sends:
   the first breakpoint, so a session started in another folder reads the tools and the fixed
   instructions from the cache. The trajectory shows it working: each call reads the previous
   call's tokens from the cache.
+- Umbra's own tools (`bash`, `edit`, `tool_search`) with `strict: true` and
+  `additionalProperties: false`, so the API returns only calls whose arguments match the schema.
+  MCP tools are sent as their servers describe them.
 - No `thinking` field. Current Claude models think adaptively when it is left out, and `effort` sets
   how much. The system prompt for a Claude model leaves out the paragraph that asks a local model
   to keep its thinking short.

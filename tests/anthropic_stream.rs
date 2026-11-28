@@ -201,6 +201,9 @@ fn a_streamed_reply_runs_its_tool_calls_and_the_next_request_replays_the_thinkin
     assert_eq!(body["max_tokens"], 128000);
     assert!(body.get("cache_control").is_none(), "no top level cache_control");
     assert!(requests[0].header("anthropic-beta").contains("thinking-token-count-2026-05-13"));
+    let bash_tool = body["tools"].as_array().unwrap().iter().find(|t| t["name"] == "bash").unwrap();
+    assert_eq!(bash_tool["strict"], true, "Umbra's own tools are strict");
+    assert_eq!(bash_tool["input_schema"]["additionalProperties"], false);
     let replayed = &requests[1].body["messages"][1]["content"];
     assert_eq!(replayed[0], thinking, "the thinking block is sent back exactly as received");
     assert_eq!(replayed[2]["input"], json!({"command": "echo one > one.txt"}));
