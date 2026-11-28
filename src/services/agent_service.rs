@@ -1344,8 +1344,12 @@ impl Agent {
     fn execute_untimed(&mut self, action: &Action) -> Observation {
         match action {
             Action::Bash { command, timeout, .. } => {
+                let before = self.shell_cwd();
                 let mut observation = self.run_guarded(command, *timeout);
                 observation.cwd = self.shell_cwd();
+                if observation.cwd != before {
+                    observation.output.push_str(&self.moved_note(observation.cwd.is_some()));
+                }
                 observation
             }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
@@ -1365,6 +1369,21 @@ impl Agent {
     fn shell_cwd(&self) -> Option<String> {
         let paths = self.dir_paths.as_ref()?;
         paths.relative_dir(&self.parts.environment.shell_dir()?)
+    }
+
+    /// The sentence added to a command's output when the command left the shell in a different
+    /// directory than before, with the full path, so the model sees where later commands and
+    /// their relative paths start.
+    /// @param below_root - true when the shell is now in a folder below the working directory
+    fn moved_note(&self, below_root: bool) -> String {
+        let dir = self.parts.environment.shell_dir().unwrap_or_default();
+        if below_root {
+            format!("
+[The shell is now in {dir}, not the working directory. Later commands start there, and relative paths in them are relative to it.]")
+        } else {
+            format!("
+[The shell is back in the working directory, {dir}.]")
+        }
     }
 
     /// Runs a bash command unless it names a path outside the working directory and the workspace

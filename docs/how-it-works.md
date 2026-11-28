@@ -59,7 +59,8 @@ flowchart TD
   every command starts fresh and the model writes `cd src && make` in one command). A command's
   result names the folder the shell is in whenever that is a folder below the working directory,
   such as `"cwd": "notes"`, so the model can see that an earlier `cd` is still in effect
-  (`environment.show_cwd`, on by default). A command's result also lists the files it changed, such as
+  (`environment.show_cwd`, on by default). The command that moves the shell to another folder
+  also gets a sentence with the folder's full path. A command's result also lists the files it changed, such as
   `"M Makefile: 1 line added at line 1744; line endings LF -> CRLF on 1743 lines"`, so an edit
   that touched more than it meant to is visible (`environment.change_summary`, on by default).
   When a command adds non ASCII text that appears nowhere in the file before, the request or
