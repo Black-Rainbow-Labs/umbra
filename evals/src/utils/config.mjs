@@ -25,4 +25,7 @@ export const WINDOW_RULE = process.env.EVAL_WINDOW_RULE ? process.env.EVAL_WINDO
 // recorded, and requests over it are counted.
 export const CLAUDE_COMPACT_WINDOW = Number(process.env.EVAL_CLAUDE_COMPACT_WINDOW || 32768);
 export const UMBRA_COMPACT_WINDOW = Number(process.env.EVAL_UMBRA_COMPACT_WINDOW || 84000);
-export const WORK_ROOT = process.env.EVAL_WORK_DIR || path.join(os.homedir(), "umbra-evals-work");
+// The cells' work folders. Not under the home folder: Claude Code reads CLAUDE.md files in every
+// folder above its working folder, so a work root under C:/Users/<name> gave it that person's
+// ~/.claude/CLAUDE.md (task-3026). The root of the drive that holds the home folder has none.
+export const WORK_ROOT = process.env.EVAL_WORK_DIR || path.join(path.parse(os.homedir()).root, "umbra-evals-work");

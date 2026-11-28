@@ -27,7 +27,7 @@ Both agents use the Claude Code login on this machine (Jason's Max subscription)
 | Model | `-m evalproxy/claude-haiku-5-5`, provider `kind = "anthropic"` | `--model claude-haiku-5-5` |
 | Endpoint | provider `base_url` = the proxy | `ANTHROPIC_BASE_URL` = the proxy |
 | Credential | `ANTHROPIC_AUTH_TOKEN` = the access token | `CLAUDE_CODE_OAUTH_TOKEN` = the access token |
-| Isolation | `UMBRA_HOME_OVERRIDE`, `--no-mcp --no-skills --no-instructions` | `CLAUDE_CONFIG_DIR=<cell>/home`, `--strict-mcp-config`, `--setting-sources ""`, `--disable-slash-commands` |
+| Isolation | `UMBRA_HOME_OVERRIDE`, `--no-mcp --no-skills --no-instructions` | `CLAUDE_CONFIG_DIR=<cell>/home`, `--strict-mcp-config` |
 | Permissions | `--yolo` | `--dangerously-skip-permissions` |
 | Output | trajectory JSON (`umbra export`) | `--output-format stream-json --verbose` on stdout, session JSONL in the config dir |
 | Step limit | `--step-limit` plus the runner's kill | the runner's kill |
@@ -42,7 +42,11 @@ so the Claude Code under test does not think it is a child of this session and c
 session's messaging socket.
 
 `CLAUDE_CONFIG_DIR` points at the cell's own home, so the Claude Code under test reads none of
-Jason's `CLAUDE.md`, hooks, skills, plugins, memory or MCP servers. That matches what Umbra gets with
+Jason's global `CLAUDE.md`, hooks, skills, plugins, memory or MCP servers. Correction (task-3026):
+Claude Code also reads `.claude/CLAUDE.md` in every folder above its working folder, and the work
+folder was under `C:\Users\jason`, so every Claude Code request of task-3017 held
+`C:\Users\jason\.claude\CLAUDE.md` as project instructions. The work folder is now outside the
+home folder. That matches what Umbra gets with
 `--no-instructions --no-skills --no-mcp`. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`,
 `DISABLE_AUTOUPDATER=1` and `DISABLE_TELEMETRY=1` are set.
 

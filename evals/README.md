@@ -276,8 +276,15 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
   again.
 - Claude Code runs as `claude -p --model <model> --output-format stream-json --verbose
   --dangerously-skip-permissions --strict-mcp-config`, with `CLAUDE_CONFIG_DIR=<cell>/home`, so it
-  reads none of the person's `CLAUDE.md`, hooks, skills, plugins, memory or MCP servers, and
-  `ANTHROPIC_BASE_URL` set to the proxy. Resume is `--resume <id>`, fork adds `--fork-session`, and
+  reads none of the person's global `CLAUDE.md`, hooks, skills, plugins, memory or MCP servers, and
+  `ANTHROPIC_BASE_URL` set to the proxy. Claude Code also reads `CLAUDE.md`, `CLAUDE.local.md` and
+  `.claude/CLAUDE.md` in every folder above its working folder, so the cells work under
+  `<drive of the home folder>/umbra-evals-work` (`EVAL_WORK_DIR` overrides it), never under the home
+  folder. Before a Claude Code cell starts, the runner refuses when a folder above the workspace has
+  one of those files, and after it, a first request that names an instruction file outside the
+  workspace makes the cell a runner error. Until task-3026 the work folder was under the home folder,
+  and every Claude Code request of task-3017 held `C:\Users\jason\.claude\CLAUDE.md`, 45,398
+  characters, as project instructions. Resume is `--resume <id>`, fork adds `--fork-session`, and
   a branch adds `--resume-session-at <entry>` with the entry before the branched prompt. The
   variables of an outer Claude Code session (`CLAUDECODE`, `CLAUDE_CODE_*`) are removed from both
   agents' environment.
@@ -288,10 +295,11 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
   tokens, so reasoning tokens are 0. A stop at `max_tokens` counts as a reply cut at the output
   limit. Message hashes ignore `cache_control` fields. The step limit counts only requests that
   offer tools.
-- The runner skips the local server check, takes the lock `~/.umbra-evals-runner-anthropic.lock`,
+- The runner skips the local server check, takes the lock `~/.umbra-evals-runner-anthropic.lock`
+  (`EVAL_LOCK_FILE` names another, so two runs of different arms can go at once),
   and runs `--parallel` cells at once.
 - The window rule is off (`EVAL_WINDOW_RULE=1` turns it on). Claude Code's first request is about
-  35,000 tokens, more than the 16,384 and 32,768 windows, and Claude Code compacts at about 67,000
+  19,000 tokens (ini-parser: 19,415), more than the 16,384 and 32,768 windows, and Claude Code compacts at about 67,000
   tokens whatever smaller window it is given. So on a task with a window both agents are set to
   compact at about the same prompt size: Claude Code gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=32768`
   (`EVAL_CLAUDE_COMPACT_WINDOW`) and Umbra `compaction.context_window = 84000`

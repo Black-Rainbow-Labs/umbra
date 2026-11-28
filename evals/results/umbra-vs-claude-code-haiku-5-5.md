@@ -38,11 +38,21 @@ run it again is at the end, and the design is in
 |---|---|---|
 | Version | 0.10.0 (release, commit c3cd514) | 2.1.332 |
 | Model | `claude-haiku-5-5` | `claude-haiku-5-5` |
-| Thinking | none (Umbra's default) | adaptive thinking at effort medium (Claude Code's default) |
+| Thinking | no `thinking` field, so Haiku 5.5 thinks adaptively at its default effort, medium | adaptive thinking at effort medium (Claude Code's default) |
 | `max_tokens` | 16,000 | 128,000 |
 | Credential | the Claude Code subscription login | the Claude Code subscription login |
-| Isolation | `--no-mcp --no-skills --no-instructions`, its own home | its own `CLAUDE_CONFIG_DIR`, no MCP servers, no `CLAUDE.md`, hooks, skills or plugins |
+| Isolation | `--no-mcp --no-skills --no-instructions`, its own home | its own `CLAUDE_CONFIG_DIR`, no MCP servers, hooks, skills or plugins. Correction: every Claude Code request held Jason's `C:\Users\jason\.claude\CLAUDE.md` (45,398 characters), which Claude Code read as project instructions because the work folder was under the home folder. See below |
 | Permissions | `--yolo` | `--dangerously-skip-permissions` |
+
+**Correction (task-3026).** Claude Code reads `.claude/CLAUDE.md` in every folder above its working
+folder. The eval's work folder was `C:\Users\jason\umbra-evals-work`, so every Claude Code request
+in this run began with Jason's private `C:\Users\jason\.claude\CLAUDE.md`, 45,398 characters,
+as project instructions. The Claude Code numbers on this page measure Claude Code plus that file.
+The file decides at least one task: on branch-earlier, Claude Code with the file passed 10 of 10,
+and Umbra passed 20 of 20 with the same text put before the task, against 6 to 9 of 20 without it.
+It also adds about 12,000 tokens to every Claude Code request. The eval now works outside the home
+folder and checks that Claude Code reads no instruction file from outside the cell. The results of
+task-3026 are measured that way.
 
 Each agent runs as shipped. Neither one's prompts, tools or request settings were changed. The two
 agents ask the model for different things by default. Claude Code asks Haiku to think. The API

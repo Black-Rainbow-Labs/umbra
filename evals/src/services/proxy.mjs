@@ -1,6 +1,7 @@
 // The measuring proxy. Both agents talk to it, it forwards to the model server, applies the
 // same sampling settings to every chat request, and writes one JSON line per request.
 
+import { namedInstructionPaths } from "./instructionLeak.mjs";
 import http from "node:http";
 import https from "node:https";
 import fs from "node:fs";
@@ -67,6 +68,7 @@ async function handleRequest(ctx) {
     state.chatCount += 1;
     ctx.chatIndex = state.chatCount;
     dumpBody(ctx.options, state, raw);
+    if (state.chatCount === 1) record.instructionPaths = namedInstructionPaths(raw.toString("utf8"));
     state.phaseChatCount += 1;
     if (state.phaseChatCount === 1) state.phaseFirstChatAt = started;
     countStep(ctx.options, state, record);

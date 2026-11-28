@@ -10,6 +10,7 @@ import { taskPhases, importTaskModule } from "../repositories/taskRepository.mjs
 import { writeCellResult } from "../repositories/runRepository.mjs";
 import { copyTree, removeCreatedTree, readJsonl } from "../utils/files.mjs";
 import { UPSTREAM, WORK_ROOT, WINDOW_RULE } from "../utils/config.mjs";
+import { refuseInstructionLeak, refuseLeakedRequest } from "./instructionLeak.mjs";
 import { reachedTaskDefinitions } from "./scorecardCells.mjs";
 
 /**
@@ -74,6 +75,7 @@ export async function runCell(ctx) {
   fs.mkdirSync(cellDir, { recursive: true });
   const startedAt = new Date().toISOString();
   const scratch = await prepareWorkspace(task, `${ctx.runId}__${task.id}__${adapter.name}__${ctx.rep}`);
+  refuseInstructionLeak(adapter.name, scratch.workspaceDir);
   const requestsPath = path.join(cellDir, "requests.jsonl");
   const proxyBox = { current: null, killer: null };
   const proxy = await startProxy({ upstreamHost: UPSTREAM.host, upstreamPort: UPSTREAM.port, upstreamProtocol: UPSTREAM.protocol, api: UPSTREAM.api, sampling: ctx.sampling, requestsPath, onChatRequest: (count) => proxyBox.onChat?.(count) });
@@ -86,6 +88,7 @@ export async function runCell(ctx) {
   }
   refuseFailedStart(phases, scratch);
   const requests = readJsonl(requestsPath);
+  refuseLeakedRequest(adapter.name, requests, scratch.workspaceDir);
   const verdict = await runVerifier(task, scratch.workspaceDir, { task, agent: adapter.name, phases, requests, taskDir: task.dir });
   const result = buildCellResult({ task, adapter, rep: ctx.rep, phases, requests, verdict, startedAt, isolationBreach: reachedTaskDefinitions(cellDir) });
   saveWorkspace(task, scratch, cellDir);
