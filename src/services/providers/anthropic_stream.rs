@@ -24,6 +24,8 @@ pub struct MessageStreamAssembler {
     stopped: bool,
     saw_event: bool,
     plain: String,
+    /// Tool input text that did not parse as a JSON object, kept for the trajectory.
+    unparsed_inputs: Vec<String>,
     /// When the request was sent, how long after that the first delta of any kind arrived, and
     /// how long until the first delta with text, thinking, a signature or tool input. With the
     /// thinking token count beta the first delta is usually an empty count.
@@ -133,9 +135,8 @@ impl MessageStreamAssembler {
     /// @param event - a `content_block_stop` event
     fn stop_block(&mut self, event: &Value) {
         let index = event["index"].as_u64().unwrap_or(0) as usize;
-        if let Some(slot) = self.blocks.get_mut(index) {
-            finish_input(slot);
-        }
+        let unparsed = self.blocks.get_mut(index).and_then(finish_input);
+        self.unparsed_inputs.extend(unparsed);
     }
 
     /// Keeps the stop reason and the output usage.
@@ -163,7 +164,9 @@ impl MessageStreamAssembler {
             return Err(StreamFailure::Broken("the stream ended before message_stop".into()));
         }
         for slot in &mut self.blocks {
-            finish_input(slot);
+            if let Some(text) = finish_input(slot) {
+                self.unparsed_inputs.push(text);
+            }
         }
         let content: Vec<Value> = self.blocks.into_iter().map(|slot| slot.block).filter(|block| !block.is_null()).collect();
         let mut message = self.message;
@@ -172,6 +175,9 @@ impl MessageStreamAssembler {
         message.insert("stop_sequence".into(), self.stop_sequence);
         message.insert("usage".into(), Value::Object(self.usage));
         message.insert("streamed".into(), json!(true));
+        if !self.unparsed_inputs.is_empty() {
+            message.insert("unparsed_tool_inputs".into(), json!(self.unparsed_inputs));
+        }
         Ok(Value::Object(message))
     }
 }
@@ -197,20 +203,29 @@ fn append_text(block: &mut Value, key: &str, text: Option<&str>) {
 
 /// Turns a tool call's collected JSON text into its `input`. Empty text is an empty object, and
 /// text that does not parse (a reply cut at `max_tokens`) is also an empty object, which is what
-/// the API returns for a cut call without streaming.
+/// the API returns for a cut call without streaming. Returns the text when it did not parse.
 /// @param slot - the block being closed
-fn finish_input(slot: &mut PartialBlock) {
+fn finish_input(slot: &mut PartialBlock) -> Option<String> {
     if slot.block["type"] != "tool_use" && slot.block["type"] != "server_tool_use" {
-        return;
+        return None;
     }
     let text = std::mem::take(&mut slot.input_json);
     if text.trim().is_empty() {
         if !slot.block["input"].is_object() {
             slot.block["input"] = json!({});
         }
-        return;
+        return None;
     }
-    slot.block["input"] = serde_json::from_str::<Value>(&text).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    match serde_json::from_str::<Value>(&text).ok().filter(Value::is_object) {
+        Some(input) => {
+            slot.block["input"] = input;
+            None
+        }
+        None => {
+            slot.block["input"] = json!({});
+            Some(text)
+        }
+    }
 }
 
 /// Copies the usage fields of an event over the ones already seen, skipping nulls.
@@ -308,6 +323,7 @@ mod tests {
         let raw = assemble(&lines).unwrap();
         assert_eq!(raw["content"][0]["input"], json!({}));
         assert_eq!(raw["stop_reason"], "max_tokens");
+        assert_eq!(raw["unparsed_tool_inputs"][0], "{\"command\":\"echo");
     }
 
     #[test]

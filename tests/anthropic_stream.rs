@@ -316,3 +316,37 @@ fn a_connection_closed_with_no_reply_is_sent_again_at_once() {
     assert_eq!(received.lock().unwrap().len(), 3);
     assert!(!text(&output).contains("retrying in"), "no retry delay: {}", text(&output));
 }
+
+#[test]
+fn after_a_mask_pass_the_end_of_the_masked_part_has_a_breakpoint() {
+    let scratch = Scratch::new("anthropic-mask-cache");
+    let mut answers = Vec::new();
+    for i in 0..10 {
+        let mut events = reply_events(&[bash(&format!("t{i}"), "head -c 2000 < /dev/zero | tr '\0' a")], "tool_use");
+        events[0]["message"]["usage"]["input_tokens"] = json!(800 + 700 * i);
+        answers.push(Answer::Stream { events, close_early: false });
+    }
+    answers.push(done());
+    let (url, received) = start_server(answers);
+    let work = scratch.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    scratch.write("home/.umbra/config.toml", &format!("model = \"anth/claude-haiku-5-5\"\n[providers.anth]\nkind = \"anthropic\"\nbase_url = \"{url}\"\napi_key = \"test-key\"\n[compaction]\ncontext_window = 6000\n"));
+    let output = run_umbra(&scratch.path("home"), &["-y", "--no-mcp", "--cwd", &slash(&work), "-t", "print some output"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let requests = received.lock().unwrap().clone();
+    let masked = |block: &Value| block["type"] == "tool_result" && block["content"].as_str().is_some_and(|c| c.starts_with("[Output removed"));
+    let mut checked = 0;
+    for request in &requests {
+        let messages = request.body["messages"].as_array().unwrap();
+        let marks = request.body.to_string().matches("cache_control").count();
+        assert!(marks <= 4, "at most four breakpoints: {marks}");
+        let Some(first_open) = messages.iter().position(|m| m["content"].as_array().unwrap().iter().any(|b| b["type"] == "tool_result" && !masked(b))) else { continue };
+        if !messages[..first_open].iter().any(|m| m["content"].as_array().unwrap().iter().any(masked)) {
+            continue;
+        }
+        let end = (0..first_open).rev().find(|&i| messages[i]["role"] == "user").unwrap();
+        assert!(messages[end]["content"].as_array().unwrap().last().unwrap().get("cache_control").is_some(), "the masked part ends with a breakpoint");
+        checked += 1;
+    }
+    assert!(checked > 0, "a mask pass ran: {}", text(&output));
+}

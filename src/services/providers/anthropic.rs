@@ -40,6 +40,8 @@ pub struct AnthropicProvider {
     agent: ureq::Agent,
     /// Set when the server refused the thinking token count beta, so later requests leave it out.
     token_count_refused: std::cell::Cell<bool>,
+    /// The end of the masked part of the history in the last request, as a converted message index.
+    masked_end: std::cell::Cell<Option<usize>>,
 }
 
 impl AnthropicProvider {
@@ -48,7 +50,7 @@ impl AnthropicProvider {
     /// @param model - the model id, such as claude-haiku-5-5
     pub fn new(config: ProviderConfig, model: &str) -> Result<Self> {
         let credential = anthropic_credential(&config)?;
-        Ok(AnthropicProvider { config, model: model.to_string(), credential, agent: http_agent(600), token_count_refused: std::cell::Cell::new(false) })
+        Ok(AnthropicProvider { config, model: model.to_string(), credential, agent: http_agent(600), token_count_refused: std::cell::Cell::new(false), masked_end: std::cell::Cell::new(None) })
     }
 
     /// Builds the request body.
@@ -59,7 +61,7 @@ impl AnthropicProvider {
             "model": self.model,
             "max_tokens": self.max_tokens(),
             "system": self.system_blocks(messages),
-            "messages": with_message_breakpoints(convert_messages(messages)),
+            "messages": with_message_breakpoints(convert_messages(messages), &self.breakpoint_messages(messages)),
         });
         if self.streaming() {
             body["stream"] = json!(true);
@@ -75,6 +77,24 @@ impl AnthropicProvider {
         }
         apply_extra_body(&mut body, &self.config);
         body
+    }
+
+    /// The converted messages that get a cache breakpoint besides the newest one. Before anything
+    /// is masked it is the task message. After that it is the end of the masked part, and on the
+    /// request where a mask pass moved that end, the previous end too: the API looks for an
+    /// earlier cache entry only 20 blocks back from a breakpoint, and the new end can be further
+    /// than that from the old one, whose entry holds everything the pass did not change.
+    /// @param messages - the conversation
+    fn breakpoint_messages(&self, messages: &[Message]) -> Vec<usize> {
+        let end = masked_prefix_end(messages);
+        let previous = self.masked_end.replace(end);
+        match end {
+            None => convert_messages_first_user(messages).into_iter().collect(),
+            Some(end) => match previous.filter(|&p| p < end) {
+                Some(previous) => vec![previous, end],
+                None => vec![end],
+            },
+        }
     }
 
     /// Returns true when replies are streamed, which is the default.
@@ -332,17 +352,18 @@ fn split_session_lines(text: &str) -> (&str, &str) {
 }
 
 /// Adds cache breakpoints to the converted messages: on the last block of the first user
-/// message, so the prefix up to the task survives a compaction that rewrites later messages,
-/// and on the last block of the newest message when it is a user message, so the next request
-/// reads everything before its new part. Assistant blocks are never marked, because thinking
-/// blocks are sent back exactly as received.
+/// message, so the prefix up to the task survives a compaction that rewrites later messages; on
+/// the end of the part already masked by compaction, so the next mask pass, which changes only
+/// later outputs, reads that part from the cache; and on the last block of the newest message
+/// when it is a user message, so the next request reads everything before its new part.
+/// Assistant blocks are never marked, because thinking blocks are sent back exactly as received.
 /// @param messages - the converted messages
-fn with_message_breakpoints(mut messages: Value) -> Value {
+/// @param marked - the converted messages to mark besides the newest one
+fn with_message_breakpoints(mut messages: Value, marked: &[usize]) -> Value {
     let Some(list) = messages.as_array_mut() else { return messages };
     let last = list.len().checked_sub(1);
-    let first_user = list.iter().position(|m| m["role"] == "user");
-    for index in [first_user, last].into_iter().flatten() {
-        let message = &mut list[index];
+    for index in marked.iter().copied().chain(last) {
+        let Some(message) = list.get_mut(index) else { continue };
         if message["role"] != "user" {
             continue;
         }
@@ -351,6 +372,50 @@ fn with_message_breakpoints(mut messages: Value) -> Value {
         }
     }
     messages
+}
+
+/// The converted index of the first user message, the task.
+/// @param messages - the conversation
+fn convert_messages_first_user(messages: &[Message]) -> Option<usize> {
+    convert_messages(messages).as_array()?.iter().position(|m| m["role"] == "user")
+}
+
+/// Finds the converted message that ends the part of the history compaction has masked: the user
+/// message that holds the newest masked output, or the user message before it when that message
+/// also holds an output that is not masked. A later mask pass changes only outputs newer than the
+/// newest masked one, because short outputs are never masked and every longer output older than
+/// the protected newest ones already is. Messages are counted the way `convert_messages` joins
+/// them, so the index is a converted one.
+/// @param messages - the conversation
+fn masked_prefix_end(messages: &[Message]) -> Option<usize> {
+    let mut index: Option<usize> = None;
+    let mut last_role = "";
+    let mut users: Vec<(usize, bool)> = Vec::new();
+    let mut newest_masked: Option<usize> = None;
+    for message in messages {
+        let Some((role, _)) = convert_message(message) else { continue };
+        if role != last_role {
+            index = Some(index.map_or(0, |i| i + 1));
+            last_role = role;
+            if role == "user" {
+                users.push((index.unwrap_or(0), false));
+            }
+        }
+        let output = message.role == Role::Tool || message.extra.get("raw_output").is_some_and(|v| !v.is_null());
+        if !output {
+            continue;
+        }
+        let masked = message.extra.get("masked").and_then(Value::as_bool).unwrap_or(false);
+        if masked {
+            newest_masked = index;
+        } else if let Some(last) = users.last_mut() {
+            last.1 = true;
+        }
+    }
+    let newest = newest_masked?;
+    let at = users.iter().position(|(i, _)| *i == newest)?;
+    let chosen = if users[at].1 { at.checked_sub(1)? } else { at };
+    Some(users[chosen].0).filter(|&i| i > 0)
 }
 
 /// Converts the history into Anthropic messages. Tool results become `tool_result` blocks in a
@@ -509,10 +574,29 @@ mod tests {
     fn marks_the_task_and_the_newest_message_for_the_cache() {
         let mut assistant = Message::new(Role::Assistant, "");
         assistant.tool_calls = vec![ToolCall { id: "a".into(), name: "bash".into(), arguments: json!({"command": "ls"}) }];
-        let sent = with_message_breakpoints(convert_messages(&[Message::user("task"), assistant, Message::tool("a", "out")]));
+        let sent = with_message_breakpoints(convert_messages(&[Message::user("task"), assistant, Message::tool("a", "out")]), &[0]);
         assert_eq!(sent[0]["content"][0]["cache_control"]["type"], "ephemeral");
         assert!(sent[1]["content"][0].get("cache_control").is_none());
         assert_eq!(sent[2]["content"][0]["cache_control"]["type"], "ephemeral");
+    }
+
+    #[test]
+    fn marks_the_end_of_the_masked_part_for_the_cache() {
+        let call = |id: &str| {
+            let mut assistant = Message::new(Role::Assistant, "");
+            assistant.tool_calls = vec![ToolCall { id: id.into(), name: "bash".into(), arguments: json!({"command": "cat x"}) }];
+            assistant
+        };
+        let masked = |id: &str| Message::tool(id, "[Output removed]").with_extra(json!({"masked": true}));
+        let messages = vec![Message::user("task"), call("a"), masked("a"), call("b"), masked("b"), call("c"), Message::tool("c", "out"), call("d"), Message::tool("d", "out")];
+        assert_eq!(masked_prefix_end(&messages), Some(4), "the user message with the result of b");
+        let small = vec![Message::user("task"), call("a"), Message::tool("a", "ok"), call("b"), masked("b"), call("c"), Message::tool("c", "out")];
+        assert_eq!(masked_prefix_end(&small), Some(4), "a short output before the masked one does not move the end back");
+        let sent = with_message_breakpoints(convert_messages(&messages), &[masked_prefix_end(&messages).unwrap()]);
+        let marked: Vec<usize> = (0..sent.as_array().unwrap().len()).filter(|&i| sent[i]["content"].as_array().unwrap().last().unwrap().get("cache_control").is_some()).collect();
+        assert_eq!(marked, vec![4, 8]);
+        let unmasked = vec![Message::user("task"), call("a"), Message::tool("a", "out")];
+        assert_eq!(masked_prefix_end(&unmasked), None);
     }
 
     #[test]

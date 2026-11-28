@@ -101,8 +101,13 @@ What Umbra sends:
   the model thinks, the API then sends its estimate of the thinking tokens about once a second, and
   the status bar shows it. If a server refuses the beta with HTTP 400, Umbra sends the request again
   without it and leaves it out for the rest of the session.
-- `cache_control: {"type": "ephemeral"}` on three blocks: the end of the system text that is the
-  same in every session, the end of the task message, and the end of the newest message. The
+- `cache_control: {"type": "ephemeral"}` on the end of the system text that is the same in every
+  session, on the end of the newest message, and on the end of the task message until compaction
+  has masked an output. After that the task's breakpoint moves to the user message that holds the
+  newest masked output, because a later mask pass changes only newer outputs and the request after
+  it then reads the masked part from the cache. On the request where a mask pass moved that
+  point, the old point keeps its breakpoint too, because the API looks for an earlier cache entry
+  only 20 blocks back from a breakpoint. The
   working directory and the other lines that differ between sessions (the
   `<system_information>` part of the system prompt and what follows it) go in a system block after
   the first breakpoint, so a session started in another folder reads the tools and the fixed

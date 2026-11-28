@@ -1268,7 +1268,7 @@ impl Agent {
         self.format_errors += 1;
         let text = render_format_error(&self.templates.format_error, error, &response.finish_reason, !response.tool_calls.is_empty())?;
         self.show_format_error(response, error);
-        self.messages.push(Message::user(text).with_extra(json!({ "interrupt_type": "FormatError", "model_response": response.content, "cost": response.cost })));
+        self.messages.push(Message::user(text).with_extra(json!({ "interrupt_type": "FormatError", "model_response": response.content, "model_tool_calls": response.tool_calls, "cost": response.cost })));
         let max = self.parts.config.max_consecutive_format_errors;
         if max > 0 && self.format_errors >= max {
             return Ok(Step::Exit("RepeatedFormatError".into(), String::new()));
