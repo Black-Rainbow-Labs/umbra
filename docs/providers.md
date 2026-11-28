@@ -108,6 +108,9 @@ What Umbra sends:
   the first breakpoint, so a session started in another folder reads the tools and the fixed
   instructions from the cache. The trajectory shows it working: each call reads the previous
   call's tokens from the cache.
+- No `thinking` field. Current Claude models think adaptively when it is left out, and `effort` sets
+  how much. The system prompt for a Claude model leaves out the paragraph that asks a local model
+  to keep its thinking short.
 - No `temperature` unless you set one. Current Claude models reject any value other than the
   default.
 - `output_config.effort` when `effort` is set.
@@ -253,7 +256,9 @@ Anthropic requests are streamed too. Umbra joins the Messages API events (`messa
 the reply the API sends without streaming, so the trajectory looks the same either way. A reply is
 used only after `message_stop`. An `error` event in the middle of a stream, such as
 `overloaded_error`, and a stream that ends before `message_stop` are retried like any other failed
-request, and the part of the reply that arrived is dropped. On Ctrl+C Umbra drops the stream, which
+request, and the part of the reply that arrived is dropped. A request that gets no reply at all,
+as when the other end closed an idle kept alive connection, is sent again at once on a new
+connection, without the retry delay. On Ctrl+C Umbra drops the stream, which
 closes the connection. With `stream = false` the request waits for the whole reply, and on Ctrl+C
 the API finishes the abandoned reply, up to `max_tokens`, and its cost is not added to the run's
 total.

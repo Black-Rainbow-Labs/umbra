@@ -20,6 +20,8 @@ enum Answer {
     Stream { events: Vec<Value>, close_early: bool },
     /// A plain JSON reply with this status.
     Json(u16, Value),
+    /// The connection is closed with no reply, as a server does to an idle kept alive connection.
+    Drop,
 }
 
 /// One request the fake server received.
@@ -85,6 +87,10 @@ fn read_request(stream: &TcpStream) -> Received {
 /// @param answer - what to send
 fn write_answer(mut stream: TcpStream, answer: &Answer) {
     match answer {
+        Answer::Drop => {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+            return;
+        }
         Answer::Json(status, body) => {
             let text = body.to_string();
             let _ = write!(stream, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}", text.len());
@@ -297,4 +303,16 @@ fn a_run_with_no_terminal_tells_the_model_nobody_can_answer() {
     let system = received.lock().unwrap()[0].body["system"].to_string();
     assert!(system.contains("nobody can answer a question in this run"), "{system}");
     assert!(!system.contains("ask one short question instead of guessing"));
+    assert!(!system.contains("Keep your thinking short"), "a Claude model's thinking is set by effort, not by the prompt");
+}
+
+#[test]
+fn a_connection_closed_with_no_reply_is_sent_again_at_once() {
+    let scratch = Scratch::new("anthropic-drop");
+    let (url, received) = start_server(vec![Answer::Drop, reply(&[bash("t1", "echo ok > ok.txt")], "tool_use"), done()]);
+    let output = run_task(&scratch, &url, "claude-haiku-5-5", "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(scratch.path("work/ok.txt").exists());
+    assert_eq!(received.lock().unwrap().len(), 3);
+    assert!(!text(&output).contains("retrying in"), "no retry delay: {}", text(&output));
 }

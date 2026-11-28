@@ -149,8 +149,11 @@ impl AnthropicProvider {
         betas
     }
 
-    /// Sends one request, and when a server refuses the thinking token count beta (HTTP 400 that
-    /// names it), sends it again without the beta and leaves the beta out for the session.
+    /// Sends one request. When a server refuses the thinking token count beta (HTTP 400 that
+    /// names it), sends it again without the beta and leaves the beta out for the session. When
+    /// the request failed before any reply arrived, as when a kept alive connection was closed by
+    /// the other end while idle, sends it again at once on a new connection instead of waiting
+    /// for the retry delay.
     /// @param body - the request body
     fn send_once(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
         match self.send(body) {
@@ -158,6 +161,7 @@ impl AnthropicProvider {
                 self.token_count_refused.set(true);
                 self.send(body)
             }
+            Err(error) if error.message.starts_with(NO_REPLY_PREFIX) => self.send(body),
             other => other,
         }
     }
@@ -216,6 +220,9 @@ struct StreamTimes {
     first_token: Option<Duration>,
 }
 
+/// How the error of a request that got no reply at all begins.
+const NO_REPLY_PREFIX: &str = "the request to Anthropic got no reply";
+
 /// Returns true for an HTTP 400 that names the thinking token count beta.
 /// @param error - the failed request
 fn refuses_token_count(error: &ProviderError) -> bool {
@@ -230,6 +237,7 @@ fn read_stream(stream: &crate::utils::http::EventStream, assembler: &mut Message
     let mut status = 0;
     loop {
         match stream.next().map_err(ProviderError::from_request)? {
+            StreamEvent::Failed(message) if status == 0 => return Err(ProviderError::network(format!("{NO_REPLY_PREFIX}: {message}"))),
             StreamEvent::Start(code, headers) => {
                 status = code;
                 crate::services::usage_service::from_headers(&headers);

@@ -165,6 +165,15 @@ mod tests {
     }
 
     #[test]
+    fn the_short_thinking_paragraph_is_left_out_for_claude_models() {
+        let vars = |kind: &str| json!({ "task": "x", "finish": "reply", "action_format": "tools", "system": "Linux", "release": "", "version": "", "machine": "x", "cwd": "/w", "shell": "bash", "mcp_tools": [], "instructions": [], "skills": [], "mcp_instructions": [], "provider_kind": kind });
+        let reply = Templates::resolve(&TemplatesConfig::default(), ActionFormat::Tools, Finish::Reply);
+        let line = "Keep your thinking short.";
+        assert!(render(&reply.system, &vars("openai")).unwrap().contains(line));
+        assert!(!render(&reply.system, &vars("anthropic")).unwrap().contains(line));
+    }
+
+    #[test]
     fn renders_the_length_branch_of_the_format_error() {
         let message = render_format_error(FORMAT_ERROR_TOOLS, "No tool calls", "length", false).unwrap();
         assert!(message.contains("output token limit"));
