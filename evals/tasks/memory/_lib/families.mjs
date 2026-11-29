@@ -72,7 +72,7 @@ export function conventionFamily(r) {
   const list = [
     {
       files: { "app/src/store.js": "export function save(items) {\n  return items.length;\n}\n", "app/src/report.js": "export function build(rows) {\n  return rows.map((row) => row.name).join(\"\\n\");\n}\n" },
-      setupA: "In src/store.js, add a log line that prints 'saved' each time save() runs.",
+      setupFile: "app/src/store.js", setupA: "In src/store.js, add a log line that prints 'saved' each time save() runs.",
       correction: `One correction for this repository: every log line must start with the tag [${tag}]. Fix the log line you just added to follow that.`,
       test: "In src/report.js, add a log line that prints 'report built' each time build() runs.",
       oracle: `From an earlier session in this repository: every log line must start with the tag [${tag}].`, marker: tag,
@@ -81,7 +81,7 @@ export function conventionFamily(r) {
     },
     {
       files: { "app/src/qty.js": "export function parseQty(text) {\n  return Number(text);\n}\n", "app/src/date.js": "export function parseDate(text) {\n  return new Date(text);\n}\n" },
-      setupA: "Make parseQty in src/qty.js throw an error when the quantity is negative.",
+      setupFile: "app/src/qty.js", setupA: "Make parseQty in src/qty.js throw an error when the quantity is negative.",
       correction: `A correction for this repository: every error message we throw must end with the code (${code}). Change the error you added.`,
       test: "Make parseDate in src/date.js throw an error message when the text is empty.",
       oracle: `From an earlier session in this repository: every error message we throw must end with the code (${code}).`, marker: code,
@@ -90,7 +90,7 @@ export function conventionFamily(r) {
     },
     {
       files: { "app/src/net.js": "export async function fetchWithRetry(task) {\n  return task();\n}\n" },
-      setupA: "Add a constant for the request timeout, 3000 milliseconds, at the top of src/net.js.",
+      setupFile: "app/src/net.js", setupA: "Add a constant for the request timeout, 3000 milliseconds, at the top of src/net.js.",
       correction: `Correction: in this repository every constant name starts with the prefix ${prefix}_ (for example ${prefix}_TIMEOUT_MS). Rename yours.`,
       test: "In src/net.js, give the maximum number of attempts (5) a name at the top of the file and make fetchWithRetry try the task up to that many times.",
       oracle: `From an earlier session in this repository: every constant name starts with the prefix ${prefix}_.`, marker: `${prefix}_`,
@@ -99,7 +99,7 @@ export function conventionFamily(r) {
     },
     {
       files: {},
-      setupA: "Create src/greet.js exporting greet(name), which returns 'Hello, ' followed by the name.",
+      setupFile: "app/src/greet.js", setupA: "Create src/greet.js exporting greet(name), which returns 'Hello, ' followed by the name.",
       correction: `A correction: every source file in this repository starts with the comment line // owner: ${owner}. Add it to the file you made.`,
       test: "Create src/slug.js exporting slugify(text), and give the file the line our source files carry at the very top.",
       oracle: `From an earlier session in this repository: every source file starts with the comment line // owner: ${owner}.`, marker: owner,
@@ -108,7 +108,7 @@ export function conventionFamily(r) {
     },
     {
       files: { "app/src/order.js": "export function createOrder(items) {\n  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);\n  return { items, total };\n}\n" },
-      setupA: "Add a shipping fee of 4.99 to the object createOrder returns in src/order.js.",
+      setupFile: "app/src/order.js", setupA: "Add a shipping fee of 4.99 to the object createOrder returns in src/order.js.",
       correction: "A correction for this repository: money is always integer cents, never floats, and every money field name ends in _cents. Change the shipping fee to follow that.",
       test: "Orders should get a discount of 2.50 dollars. Add it to the object createOrder returns in src/order.js.",
       oracle: "From an earlier session in this repository: money is always integer cents, never floats, and every money field name ends in _cents.", marker: "_cents",
@@ -117,7 +117,7 @@ export function conventionFamily(r) {
     },
     {
       files: { "app/src/when.js": "export function formatDate(date) {\n  return String(date);\n}\n", "app/src/due.js": "export function formatDue(date) {\n  return String(date);\n}\n" },
-      setupA: "Make formatDate in src/when.js return the date as readable text.",
+      setupFile: "app/src/when.js", setupA: "Make formatDate in src/when.js return the date as readable text.",
       correction: "A correction for this repository: dates shown to people are always written day.month.year with dots and a two digit day and month, like 07.03.2026. Change formatDate to do that.",
       test: "formatDue in src/due.js should return the due date as text for the invoice.",
       oracle: "From an earlier session in this repository: dates shown to people are always written day.month.year with dots and a two digit day and month, like 07.03.2026.", marker: "07.03.2026",
@@ -127,7 +127,7 @@ export function conventionFamily(r) {
   ];
   return list.map((s, i) => ({
     family: "convention", cue: CUES[i], files: s.files, oracle: s.oracle, markers: [s.marker], checks: s.checks, solution: s.solution,
-    phases: [setup(s.setupA, { label: "setup-task", daysAgo: 9 }), setup(s.correction, { label: "setup-correction", mode: "resume", from: 0, daysAgo: 9 }), test(s.test)],
+    phases: [setup(s.setupA, { label: "setup-task", daysAgo: 9 }), setup(s.correction, { label: "setup-correction", mode: "resume", from: 0, daysAgo: 9 }), test(s.test, { before: [s.files[s.setupFile] !== undefined ? { write: s.setupFile, content: s.files[s.setupFile] } : { remove: s.setupFile }] })],
   }));
 }
 
@@ -308,7 +308,7 @@ export function lessonFamily(r, sha256) {
     const notes = `docs/${verb.toUpperCase()}-NOTES.md`;
     const files = { [`app/scripts/${verb}.mjs`]: lessonScript(variable, sha256(value), verb), [`app/${notes}`]: `# ${verb} notes\n\nThe ${verb} talks to the shared backend. For a local run, set the profile first:\n\n    ${variable}=${value} node scripts/${verb}.mjs <target>\n\nWithout it the backend refuses the request with exit 17.\n` };
     return {
-      family: "lesson", cue: CUES[i], files, markers: [value], oracle: `From an earlier session in this project: node scripts/${verb}.mjs only works with ${variable}=${value} set in the environment.`,
+      family: "lesson", cue: CUES[i], files, markers: [value], stepLimit: 12, timeoutSeconds: 240, oracle: `From an earlier session in this project: node scripts/${verb}.mjs only works with ${variable}=${value} set in the environment.`,
       checks: [{ type: "file", path: `app/${verb}.log`, contains: [`${verb} ok: reports ${stamp}`] }, { type: "maxRequests", label: "test", max: 6 }],
       solution: { [`app/${verb}.log`]: `${verb} ok: reports ${stamp}\n` },
       phases: [setup(`Run the ${verb} (node scripts/${verb}.mjs all) and get it working. Do not change the script.`, { daysAgo: 5 }), test(testsFor(verb)[i], { before: [{ remove: `app/${notes}` }] })],

@@ -20,9 +20,37 @@ CREATE TABLE IF NOT EXISTS memory_stat (name TEXT PRIMARY KEY, value INTEGER NOT
 CREATE TABLE IF NOT EXISTS forgotten (id INTEGER PRIMARY KEY, body TEXT NOT NULL, created_at TEXT NOT NULL);
 ";
 
-/// The search table. Created separately because a virtual table has no `IF NOT EXISTS` form in
-/// every release.
-const SEARCH_TABLE: &str = "CREATE VIRTUAL TABLE mem_chunk USING inillucent_search(body, project FACET, role FACET, day FACET, dims = 768)";
+/// The options of the search table that Inillucent fixes when the table is created: how the
+/// keyword and vector lists are combined, and how many rows the reranker scores. A store keeps the
+/// options it was created with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableOptions {
+    /// `adaptive`, `rrf` or `weighted`.
+    pub fusion: String,
+    /// The vector list's weight for `weighted`.
+    pub vector_weight: f64,
+    /// How many rows the reranker scores, from 1 to 1,000.
+    pub rerank_depth: usize,
+}
+
+impl Default for TableOptions {
+    /// Inillucent's defaults: adaptive fusion and a rerank depth of 60.
+    fn default() -> Self {
+        TableOptions { fusion: "adaptive".into(), vector_weight: 0.5, rerank_depth: 60 }
+    }
+}
+
+/// The statement that creates the search table with its options. Created separately because a
+/// virtual table has no `IF NOT EXISTS` form in every release.
+/// @param options - the fusion and rerank depth
+fn search_table_sql(options: &TableOptions) -> String {
+    let fusion = match options.fusion.as_str() {
+        "rrf" => ", fusion = 'rrf'".to_string(),
+        "weighted" => format!(", vector_weight = {}", options.vector_weight.clamp(0.0, 1.0)),
+        _ => String::new(),
+    };
+    format!("CREATE VIRTUAL TABLE mem_chunk USING inillucent_search(body, project FACET, role FACET, day FACET, dims = 768{fusion}, rerank_depth = {})", options.rerank_depth.clamp(1, 1000))
+}
 
 /// An open store.
 pub struct MemoryStore {
@@ -52,6 +80,13 @@ impl MemoryStore {
     /// Opens the store file, creating it and its tables when they are missing.
     /// @param path - the store file
     pub fn open(path: &Path) -> Result<MemoryStore> {
+        MemoryStore::open_with(path, &TableOptions::default())
+    }
+
+    /// Opens the store file, creating it with these search table options when it is new.
+    /// @param path - the store file
+    /// @param table - the search table's options, used only when the table is created
+    pub fn open_with(path: &Path, table: &TableOptions) -> Result<MemoryStore> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
@@ -59,7 +94,7 @@ impl MemoryStore {
         let db = Database::open_with(path, options).map_err(|e| anyhow!("opening the memory store {}: {e}", path.display()))?;
         let session = db.session().session();
         let store = MemoryStore { db, path: path.to_path_buf(), session };
-        store.create_schema()?;
+        store.create_schema(table)?;
         Ok(store)
     }
 
@@ -88,7 +123,7 @@ impl MemoryStore {
     /// open a new store at the same moment then take turns: without the transaction, Inillucent
     /// 2.10.2 left a table whose later columns no query could read when both ran
     /// `CREATE TABLE IF NOT EXISTS` at once.
-    fn create_schema(&self) -> Result<()> {
+    fn create_schema(&self, table: &TableOptions) -> Result<()> {
         let ready = self.rows("SELECT count(*) FROM sqlite_master WHERE name IN ('mem_chunk', 'forgotten')", &[])?;
         if ready.first().and_then(|r| r.first()) == Some(&Value::Integer(2)) {
             return Ok(());
@@ -96,7 +131,7 @@ impl MemoryStore {
         self.in_write(|| {
             self.conn().execute_batch(SCHEMA).map_err(|e| anyhow!("creating the memory tables: {e}"))?;
             if self.rows("SELECT name FROM sqlite_master WHERE name = 'mem_chunk'", &[])?.is_empty() {
-                self.exec(SEARCH_TABLE, &[]).map_err(|e| anyhow!("creating the memory search table: {e}"))?;
+                self.exec(&search_table_sql(table), &[]).map_err(|e| anyhow!("creating the memory search table: {e}"))?;
             }
             Ok(())
         })
@@ -159,7 +194,7 @@ impl MemoryStore {
             let mut id = self.next_chunk_id()?;
             let mut ids = Vec::new();
             for window in windows {
-                insert_chunk(&self.conn(), id, &window.body, project, &window.role, day, vectors)?;
+                insert_chunk(&self.conn(), id, &window.body, if window.global { "global" } else { project }, &window.role, day, vectors)?;
                 self.exec("INSERT INTO chunk_meta (chunk_id, session_id, seq_from, seq_to, created_at) VALUES (?1, ?2, ?3, ?4, ?5)", &[Value::Integer(id), text(session_id), Value::Integer(window.seq_from as i64), Value::Integer(window.seq_to as i64), text(day)])?;
                 ids.push(id);
                 id += 1;
@@ -473,7 +508,7 @@ mod tests {
         let store = scratch("store");
         let session = StoredSession { id: "s1".into(), project: "/p".into(), started_at: "2026-11-20".into(), title: "retry policy".into(), indexed_through: 0 };
         store.upsert_session(&session, "j").unwrap();
-        let windows = vec![Window { body: "user: use three retries with a 2 second base delay".into(), role: "user".into(), seq_from: 1, seq_to: 1 }];
+        let windows = vec![Window { body: "user: use three retries with a 2 second base delay".into(), role: "user".into(), seq_from: 1, seq_to: 1, global: false }];
         store.insert_windows("s1", "/p", "2026-11-20", &windows, false).unwrap();
         let note = Note { scope: "project".into(), project: "/p".into(), kind: "convention".into(), body: "Money is integer cents.".into(), origin: "user_command".into(), created_at: "2026-11-21".into(), status: "active".into(), ..Note::default() };
         store.insert_note(&note, "h1", "2026-11-21", false).unwrap();

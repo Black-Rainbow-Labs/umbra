@@ -16,15 +16,25 @@ pub struct SearchFeatures {
     pub rerank: bool,
 }
 
-/// The roles a search reads, by the `records` setting.
+/// The roles a search reads, by the `records` and `inject_roles` settings. An empty list reads
+/// every role.
 /// @param records - `raw_and_notes`, `raw_only` or `notes_only`
-fn roles_for(records: &str) -> &'static [&'static str] {
-    match records {
-        "raw_only" => &["user", "assistant", "tool", "summary"],
-        "notes_only" => &["note"],
+/// @param roles - `all`, `no_tool` or `user`
+fn roles_for(records: &str, roles: &str) -> &'static [&'static str] {
+    match (records, roles) {
+        ("notes_only", _) => &["note"],
+        ("raw_only", "user") => &["user"],
+        ("raw_only", "no_tool") => &["user", "assistant", "summary"],
+        ("raw_only", _) => &["user", "assistant", "tool", "summary"],
+        (_, "user") => &["user", "note"],
+        (_, "no_tool") => &["user", "assistant", "summary", "note"],
         _ => &[],
     }
 }
+
+/// Words nearly every coding request holds, which match command output in every session rather
+/// than the earlier message a request needs.
+const QUERY_STOPWORDS: &[&str] = &["add", "make", "write", "create", "change", "fix", "file", "files", "function", "functions", "return", "returns", "src", "js", "mjs", "ts", "json", "txt", "md", "into", "use", "using", "new", "please", "now", "sure", "should", "would", "could", "want", "need", "thing", "things"];
 
 /// The projects a search reads, by the `scope` setting. An empty list reads every project.
 /// @param config - the memory settings
@@ -57,16 +67,23 @@ pub fn recall(store: &MemoryStore, config: &MemoryConfig, features: SearchFeatur
         text.push(' ');
         text.push_str(scope.project.rsplit('/').next().unwrap_or(""));
     }
-    let words = keyword_query(&text);
+    let mut words = keyword_query(&text);
+    if config.query_stopwords {
+        words = words.split(' ').filter(|w| !QUERY_STOPWORDS.contains(w)).collect::<Vec<_>>().join(" ");
+    }
     let question: String = query.chars().take(1000).collect();
     let projects = projects_for(config, scope);
-    let spec = SearchSpec { words: &words, vector_text: features.vectors.then_some(question.as_str()), question: features.rerank.then_some(question.as_str()), projects: &projects, roles: roles_for(&config.records), k: config.k };
+    let spec = SearchSpec { words: &words, vector_text: features.vectors.then_some(question.as_str()), question: features.rerank.then_some(question.as_str()), projects: &projects, roles: roles_for(&config.records, &config.inject_roles), k: config.k };
     let hits = search_with_fallback(store, &spec)?;
     let hidden = store.hidden_note_chunks()?;
     let forgotten = store.forgotten()?;
     let mut items: Vec<RecallItem> = hits.into_iter().filter(|h| !hidden.contains(&h.id) && !super::note_service::is_forgotten(&h.body, &forgotten)).collect();
     apply_recency(&mut items, config.recency_half_life_days);
     items.retain(|item| threshold_value(config, item) >= limits.min_confidence);
+    if config.max_per_session > 0 {
+        let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        items.retain(|item| item.session_id.is_empty() || { let n = seen.entry(item.session_id.clone()).or_insert(0); *n += 1; *n <= config.max_per_session });
+    }
     Ok(within_budget(items, limits))
 }
 

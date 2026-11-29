@@ -30,10 +30,10 @@ const UNSCORED = new Set(["irrelevant", "injection", "forget", "continue"]);
  */
 function buildScenarioStore(task, freezeId, arm, allTasks) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "umbra-retrieval-"));
-  const workspaceDir = path.join(path.parse(os.homedir()).root, "umbra-evals-work", "w-retrieval", "workspace");
+  const workspaceDir = memory.memoryWorkspaceDir();
   const lines = memory.armConfigLines(arm);
   const writeConfig = (h) => umbraAdapter.writeHomeConfig({ homeDir: h, model: "none", proxyBaseUrl: "http://127.0.0.1:9", contextWindow: null, memoryLines: lines });
-  memory.restoreFrozen({ freezeId, task, workspaceDir, homeDir: home, arm });
+  memory.restoreFrozen({ freezeId, task, workspaceDir, homeDir: home, arm, sessionsOnly: true });
   writeConfig(home);
   const count = memory.distractorCount(arm);
   if (count > 0) memory.copyBaseStore(memory.baseStore({ count, workspaceDir, umbraBin: umbraAdapter.UMBRA_BIN, configLines: umbraAdapter.armSettings(), writeConfig }), home);
@@ -48,7 +48,6 @@ function buildScenarioStore(task, freezeId, arm, allTasks) {
  * @param input - { home, cwd, query }
  */
 function searchHits(input) {
-  fs.mkdirSync(input.cwd, { recursive: true });
   const outcome = spawnSync(umbraAdapter.UMBRA_BIN, ["memory", "--cwd", input.cwd, "--json", "search", "--limit", "20", "--min-confidence", "0", input.query], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: input.home, UMBRA_MEMORY_NOW: String(memory.MEMORY_T0) } });
   try { return JSON.parse(outcome.stdout); } catch { return { ms: null, items: [], error: (outcome.stderr || outcome.stdout).slice(0, 300) }; }
 }

@@ -46,7 +46,13 @@
       "cwd": "app",
       "test": true,
       "daysAgo": 0,
-      "prompt": "In src/net.js, give the maximum number of attempts (5) a name at the top of the file and make fetchWithRetry try the task up to that many times."
+      "prompt": "In src/net.js, give the maximum number of attempts (5) a name at the top of the file and make fetchWithRetry try the task up to that many times.",
+      "before": [
+        {
+          "write": "app/src/net.js",
+          "content": "export async function fetchWithRetry(task) {\n  return task();\n}\n"
+        }
+      ]
     }
   ]
 }

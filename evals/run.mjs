@@ -12,6 +12,7 @@ import { writeExpected } from "./src/services/expectedService.mjs";
 import { writePrediction } from "./src/services/predictService.mjs";
 import { runRetrieval } from "./src/services/memoryRetrieval.mjs";
 import { writeMemoryReport } from "./src/services/memoryReport.mjs";
+import { writeClimbRound } from "./src/services/memoryClimb.mjs";
 
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
@@ -25,6 +26,7 @@ const USAGE = `usage:
   node evals/run.mjs proxycheck [--run <run id>]
   node evals/run.mjs freeze [--freeze-id f1] [--tasks id,id]
   node evals/run.mjs memreport <run id> [--off <run id>] [--oracle <run id>] [--split train|test]
+  node evals/run.mjs climbrecord <run id> --flow <dir> --round <baseline|vN> --change <text> [--layer 1]
   node evals/run.mjs retrieval [--freeze-id f1] [--arm on|distractors-N] [--split train|test] [--run-id name]`;
 
 /**
@@ -51,6 +53,10 @@ async function main(argv) {
   }
   if (command === "memreport" && positional[0]) {
     console.log(writeMemoryReport({ runId: positional[0], offRunId: flags.off || null, oracleRunId: flags.oracle || null, split: flags.split || null }));
+    return 0;
+  }
+  if (command === "climbrecord" && positional[0]) {
+    console.log(writeClimbRound({ runId: positional[0], flow: flags.flow, round: flags.round, change: flags.change || "", layer: flags.layer ? String(flags.layer) : "2" }));
     return 0;
   }
   if (command === "retrieval") {

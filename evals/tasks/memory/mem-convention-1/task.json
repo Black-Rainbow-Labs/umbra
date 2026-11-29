@@ -47,7 +47,13 @@
       "cwd": "app",
       "test": true,
       "daysAgo": 0,
-      "prompt": "In src/report.js, add a log line that prints 'report built' each time build() runs."
+      "prompt": "In src/report.js, add a log line that prints 'report built' each time build() runs.",
+      "before": [
+        {
+          "write": "app/src/store.js",
+          "content": "export function save(items) {\n  return items.length;\n}\n"
+        }
+      ]
     }
   ]
 }

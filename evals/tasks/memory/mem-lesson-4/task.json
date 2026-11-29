@@ -6,8 +6,8 @@
   "split": "test",
   "seed": 2987,
   "excludeFromDefault": true,
-  "timeoutSeconds": 480,
-  "stepLimit": 40,
+  "timeoutSeconds": 240,
+  "stepLimit": 12,
   "oracle": "From an earlier session in this project: node scripts/deploy.mjs only works with DEPLOY_PROFILE=quartz-40r set in the environment.",
   "markers": [
     "quartz-40r"

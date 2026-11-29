@@ -30,7 +30,8 @@ pub fn store_path(config: &MemoryConfig) -> PathBuf {
 /// Opens the store, or returns the reason it could not be opened.
 /// @param config - the memory settings
 pub fn open_store(config: &MemoryConfig) -> anyhow::Result<MemoryStore> {
-    MemoryStore::open(&store_path(config))
+    let table = crate::repositories::memory_repository::TableOptions { fusion: config.fusion.clone(), vector_weight: config.vector_weight, rerank_depth: config.rerank_depth };
+    MemoryStore::open_with(&store_path(config), &table)
 }
 
 /// The project a folder belongs to: the canonical path of its git root, or of the folder itself,

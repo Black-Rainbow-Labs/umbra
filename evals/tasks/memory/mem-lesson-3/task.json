@@ -6,8 +6,8 @@
   "split": "train",
   "seed": 2987,
   "excludeFromDefault": true,
-  "timeoutSeconds": 480,
-  "stepLimit": 40,
+  "timeoutSeconds": 240,
+  "stepLimit": 12,
   "oracle": "From an earlier session in this project: node scripts/bundle.mjs only works with BUNDLE_PROFILE=saffron-70j set in the environment.",
   "markers": [
     "saffron-70j"

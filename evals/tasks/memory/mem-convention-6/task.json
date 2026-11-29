@@ -46,7 +46,13 @@
       "cwd": "app",
       "test": true,
       "daysAgo": 0,
-      "prompt": "formatDue in src/due.js should return the due date as text for the invoice."
+      "prompt": "formatDue in src/due.js should return the due date as text for the invoice.",
+      "before": [
+        {
+          "write": "app/src/when.js",
+          "content": "export function formatDate(date) {\n  return String(date);\n}\n"
+        }
+      ]
     }
   ]
 }

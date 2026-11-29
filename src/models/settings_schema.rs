@@ -75,6 +75,10 @@ pub const EXCLUDED: &[(&str, &str)] = &[
     ("memory.block_note", "a memory eval setting the hill climb chose; edited in the file"),
     ("memory.records", "a memory eval setting the hill climb chose; edited in the file"),
     ("memory.index_before_compaction", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.inject_roles", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.max_per_session", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.query_stopwords", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.global_hints", "a memory eval setting the hill climb chose; edited in the file"),
 ];
 
 use Applies::{Now, NextModelCall as Call, NextSession as Next};

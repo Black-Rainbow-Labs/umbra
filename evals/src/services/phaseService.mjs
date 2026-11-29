@@ -97,6 +97,8 @@ export async function runPhase(ctx) {
   const input = { workspaceDir: cwd, prompt: isMemory ? memory.armPrompt(task, phase, arm) : phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume, ...memoryInput };
   const cut = phase.cutSessionBytes && resume ? cutSessionFile(adapter, input, phase.cutSessionBytes) : {};
   const launch = adapter.buildLaunch(input);
+  const jobrun = isMemory ? memory.jobrunPath() : null;
+  if (jobrun) Object.assign(launch, { args: [launch.command, ...launch.args], command: jobrun });
   const handle = runProcess({ command: launch.command, args: launch.args, cwd: launch.cwd, env: launch.env, stdoutPath: path.join(phaseDir, "stdout.log"), stderrPath: path.join(phaseDir, "stderr.log"), timeoutSeconds: task.timeoutSeconds, killAfterSeconds: phase.killAfterSeconds, killWhen: filesTrigger(phase.killWhenFiles, ctx.workspaceDir), measureWrites: Boolean(phase.measureStoreWrites) });
   proxyBox.onChat = (count) => { if (count > input.stepLimit) handle.kill("step-limit"); };
   const outcome = await handle.done;

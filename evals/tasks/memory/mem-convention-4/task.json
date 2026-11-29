@@ -46,7 +46,12 @@
       "cwd": "app",
       "test": true,
       "daysAgo": 0,
-      "prompt": "Create src/slug.js exporting slugify(text), and give the file the line our source files carry at the very top."
+      "prompt": "Create src/slug.js exporting slugify(text), and give the file the line our source files carry at the very top.",
+      "before": [
+        {
+          "remove": "app/src/greet.js"
+        }
+      ]
     }
   ]
 }

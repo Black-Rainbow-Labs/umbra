@@ -30,9 +30,10 @@ pub struct MemoryConfig {
     pub vectors: String,
     /// `auto` reranks with the cross encoder when it is installed. `off` never reranks.
     pub rerank: String,
-    /// How many rows the reranker scores.
+    /// How many rows the reranker scores. Fixed when the store is created.
     pub rerank_depth: usize,
-    /// How the keyword and vector lists are combined: `adaptive`, `rrf` or `weighted`.
+    /// How the keyword and vector lists are combined: `adaptive`, `rrf` or `weighted`. Fixed when
+    /// the store is created.
     pub fusion: String,
     /// The vector weight for `fusion = "weighted"`.
     pub vector_weight: f64,
@@ -86,6 +87,16 @@ pub struct MemoryConfig {
     /// Index the whole session again before a summary compaction, so text it removes stays
     /// searchable.
     pub index_before_compaction: bool,
+    /// Which windows a search reads: `all`, `no_tool` (everything but command output) or `user`
+    /// (the person's messages and the notes).
+    pub inject_roles: String,
+    /// The most items one session may add to a block. 0 is no limit.
+    pub max_per_session: usize,
+    /// Leave words every coding request uses (add, make, file, function, src) out of the search.
+    pub query_stopwords: bool,
+    /// Store a second copy, under the global scope, of a person's message that states a rule for
+    /// every project ("in all my projects", "across all my projects").
+    pub global_hints: bool,
 }
 
 /// The block's first line when the config does not give one.
@@ -129,6 +140,10 @@ impl Default for MemoryConfig {
             block_note: String::new(),
             records: "raw_and_notes".into(),
             index_before_compaction: true,
+            inject_roles: "all".into(),
+            max_per_session: 0,
+            query_stopwords: false,
+            global_hints: false,
         }
     }
 }
@@ -146,6 +161,8 @@ pub struct Window {
     /// The first and last journal line the window came from.
     pub seq_from: u64,
     pub seq_to: u64,
+    /// Stored under the global scope, so a search in any project finds it.
+    pub global: bool,
 }
 
 /// One session as the memory store records it.

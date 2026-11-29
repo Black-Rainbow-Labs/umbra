@@ -6,8 +6,8 @@
   "split": "train",
   "seed": 2987,
   "excludeFromDefault": true,
-  "timeoutSeconds": 480,
-  "stepLimit": 40,
+  "timeoutSeconds": 240,
+  "stepLimit": 12,
   "oracle": "From an earlier session in this project: node scripts/render.mjs only works with RENDER_PROFILE=umber-95e set in the environment.",
   "markers": [
     "umber-95e"

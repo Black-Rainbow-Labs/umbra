@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { copyTree, readJson, writeJson, removeCreatedTree } from "../utils/files.mjs";
 import { RUNS_DIR } from "../repositories/runRepository.mjs";
 import { EVALS_DIR, taskPhases } from "../repositories/taskRepository.mjs";
+import { WORK_ROOT } from "../utils/config.mjs";
 
 /** The time a test phase runs at, in Unix seconds, so a stored session's age is the same in every arm. */
 export const MEMORY_T0 = Date.UTC(2026, 10, 27, 12, 0, 0) / 1000;
@@ -30,6 +31,30 @@ export const BASE_STORE_DIR = path.join(RUNS_DIR, "..", "memory-base-stores");
 export const POOL_DIR = process.env.EVAL_MEMORY_POOL || path.join(EVALS_DIR, "..", "_agent_output", "task-2987", "distractor-pool");
 /** The scratch name every memory cell's workspace is made from, so the projects have one path in every cell. */
 export const MEMORY_SCRATCH = "memory-scenario-workspace";
+
+/**
+ * The workspace every memory cell runs in, the same path `prepareWorkspace` makes from
+ * MEMORY_SCRATCH, so the projects stored in frozen histories match a cell's projects.
+ */
+export function memoryWorkspaceDir() {
+  return path.join(WORK_ROOT, `w-${createHash("sha1").update(MEMORY_SCRATCH).digest("hex").slice(0, 12)}`, "workspace");
+}
+
+/**
+ * The jobrun launcher (agents/jobrun.cs), compiled once with the .NET Framework compiler that
+ * ships with Windows. A memory phase runs inside its job object, so a process the agent detached
+ * cannot outlive the phase and keep the fixed workspace locked. Returns null off Windows or when
+ * it cannot be built.
+ */
+export function jobrunPath() {
+  if (process.platform !== "win32") return null;
+  const exe = path.join(BASE_STORE_DIR, "..", "bin", "jobrun.exe");
+  if (fs.existsSync(exe)) return exe;
+  fs.mkdirSync(path.dirname(exe), { recursive: true });
+  const csc = path.join(process.env.WINDIR || "C:\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+  spawnSync(csc, ["-nologo", `-out:${exe}`, path.join(EVALS_DIR, "agents", "jobrun.cs")], { windowsHide: true });
+  return fs.existsSync(exe) ? exe : null;
+}
 
 /**
  * True for a task of the memory category.
@@ -151,8 +176,10 @@ export function saveFrozen(dir, workspaceDir, phases) {
 export function restoreFrozen(input) {
   const dir = frozenTaskDir(input.freezeId, input.task.id);
   if (!fs.existsSync(path.join(dir, "phases.json"))) return null;
-  removeCreatedTree(input.workspaceDir);
-  copyTree(path.join(dir, "workspace"), input.workspaceDir);
+  if (!input.sessionsOnly) {
+    removeCreatedTree(input.workspaceDir);
+    copyTree(path.join(dir, "workspace"), input.workspaceDir);
+  }
   const phases = readJson(path.join(dir, "phases.json"));
   if (input.arm !== "irrelevant") copySessions(path.join(dir, "home"), input.homeDir, null);
   return phases;
@@ -211,7 +238,7 @@ function distractorCwd(workspaceDir, index) {
  * @param lines - the arm's config lines
  */
 function indexKey(lines) {
-  const keys = ["vectors", "index_tool_results", "unit", "window_tokens", "index_summaries"];
+  const keys = ["vectors", "index_tool_results", "unit", "window_tokens", "index_summaries", "fusion", "vector_weight", "rerank_depth", "global_hints"];
   const relevant = lines.filter((l) => keys.some((k) => l.startsWith(`memory.${k}`))).sort();
   return createHash("sha1").update(relevant.join(";")).digest("hex").slice(0, 8);
 }
@@ -274,7 +301,6 @@ export function addNearMisses(input) {
  * @param cwd - a working folder for the command
  */
 export function reindex(umbraBin, homeDir, cwd) {
-  fs.mkdirSync(cwd, { recursive: true });
   const outcome = spawnSync(umbraBin, ["memory", "--cwd", cwd, "reindex"], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: homeDir, UMBRA_MEMORY_NOW: String(MEMORY_T0) }, timeout: 3600 * 1000 });
   if (outcome.status !== 0) throw new Error(`umbra memory reindex failed: ${outcome.stderr || outcome.stdout}`);
   return outcome;

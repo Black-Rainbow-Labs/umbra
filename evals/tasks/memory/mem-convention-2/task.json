@@ -46,7 +46,13 @@
       "cwd": "app",
       "test": true,
       "daysAgo": 0,
-      "prompt": "Make parseDate in src/date.js throw an error message when the text is empty."
+      "prompt": "Make parseDate in src/date.js throw an error message when the text is empty.",
+      "before": [
+        {
+          "write": "app/src/qty.js",
+          "content": "export function parseQty(text) {\n  return Number(text);\n}\n"
+        }
+      ]
     }
   ]
 }

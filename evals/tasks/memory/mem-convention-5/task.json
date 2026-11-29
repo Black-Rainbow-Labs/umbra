@@ -46,7 +46,13 @@
       "cwd": "app",
       "test": true,
       "daysAgo": 0,
-      "prompt": "Orders should get a discount of 2.50 dollars. Add it to the object createOrder returns in src/order.js."
+      "prompt": "Orders should get a discount of 2.50 dollars. Add it to the object createOrder returns in src/order.js.",
+      "before": [
+        {
+          "write": "app/src/order.js",
+          "content": "export function createOrder(items) {\n  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);\n  return { items, total };\n}\n"
+        }
+      ]
     }
   ]
 }

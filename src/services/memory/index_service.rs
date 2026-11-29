@@ -80,6 +80,16 @@ pub fn index_pending(store: &MemoryStore, config: &MemoryConfig, vectors: bool, 
     Ok(outcome)
 }
 
+/// The phrases with which a person says a rule holds for every project, not only this one.
+const GLOBAL_PHRASES: &[&str] = &["all my projects", "all of my projects", "every project", "each of my projects", "across all my", "across my projects", "in everything i build", "everything i write", "every repository i", "every repo i", "all my repositories", "all my repos", "wherever i work", "in any project"];
+
+/// True when a person's message states a rule for every project.
+/// @param text - the message
+fn states_global_rule(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    GLOBAL_PHRASES.iter().any(|p| lower.contains(p))
+}
+
 /// The day a session's windows are filed under: the day it started.
 /// @param session - the session
 fn session_day(session: &StoredSession) -> String {
@@ -103,7 +113,11 @@ fn message_key(message: &Message) -> u64 {
 /// @param config - the memory settings
 /// @param messages - the messages with their journal offsets
 pub fn windows_from_messages(config: &MemoryConfig, messages: &[(u64, Message)]) -> Vec<Window> {
-    let pieces: Vec<Window> = messages.iter().filter_map(|(offset, m)| message_piece(config, *offset, m)).collect();
+    let mut pieces: Vec<Window> = messages.iter().filter_map(|(offset, m)| message_piece(config, *offset, m)).collect();
+    if config.global_hints {
+        let global: Vec<Window> = pieces.iter().filter(|w| w.role == "user" && states_global_rule(&w.body)).map(|w| Window { global: true, ..w.clone() }).collect();
+        pieces.extend(global);
+    }
     if config.unit == "tokens" {
         return token_windows(&pieces, config.window_tokens.max(32));
     }
@@ -125,7 +139,7 @@ fn message_piece(config: &MemoryConfig, offset: u64, message: &Message) -> Optio
         Role::Tool => ("tool", tool_text(&config.index_tool_results, &message.content)?),
     };
     let body = redact(body.trim());
-    (!body.is_empty()).then(|| Window { body: format!("{role}: {body}"), role: role.into(), seq_from: offset, seq_to: offset })
+    (!body.is_empty()).then(|| Window { body: format!("{role}: {body}"), role: role.into(), seq_from: offset, seq_to: offset, global: false })
 }
 
 /// The text of a user message: the person's own words (`extra.user_text`), the line they typed
@@ -225,7 +239,7 @@ fn token_windows(pieces: &[Window], limit: usize) -> Vec<Window> {
         }
         let text: String = run.iter().map(|w| w.body.as_str()).collect::<Vec<_>>().join("\n");
         let (from, to) = (run[0].seq_from, run[run.len() - 1].seq_to);
-        out.extend(overlapping(&text, limit * 4, limit / 2).into_iter().map(|body| Window { body, role: "user".into(), seq_from: from, seq_to: to }));
+        out.extend(overlapping(&text, limit * 4, limit / 2).into_iter().map(|body| Window { body, role: "user".into(), seq_from: from, seq_to: to, global: false }));
         run.clear();
     };
     for piece in pieces {
