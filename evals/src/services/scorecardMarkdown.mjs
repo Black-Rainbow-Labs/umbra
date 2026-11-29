@@ -1,7 +1,9 @@
 // Renders a scorecard object as markdown.
 
 /**
- * Formats a metric value for a table: rates as percentages, large numbers with separators.
+ * Formats a metric value for a table: rates as percentages, large numbers with separators. A
+ * small count that is a mean over reps and not a whole number, such as 1 run in 3 reps, gets two
+ * decimals, so the value the verdict was decided on is the one printed (task-3026).
  * @param value - the number, or null
  * @param key - the metric path, used to tell rates from counts
  */
@@ -9,6 +11,7 @@ export function formatValue(value, key) {
   if (value === null || value === undefined || Number.isNaN(value)) return "n/a";
   if (/Rate|meanScore|MeanScore/.test(key)) return `${(value * 100).toFixed(1)}%`;
   if (/Seconds|Ms/.test(key)) return value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  if (Math.abs(value) < 10 && !Number.isInteger(value)) return value.toFixed(2);
   return Math.round(value).toLocaleString("en-US");
 }
 

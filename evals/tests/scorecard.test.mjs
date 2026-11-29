@@ -171,3 +171,10 @@ test("the cache row after a compaction keeps only as many rewrites as the agent 
   assert.deepEqual(agentCompactionIndexes(chats, [{}]), [1, 3]);
   assert.deepEqual(agentCompactionIndexes(chats, [{ compactions: 0 }]), []);
 });
+
+test("a small mean count is printed with two decimals (task-3026)", async () => {
+  const { formatValue } = await import("../src/services/scorecardMarkdown.mjs");
+  assert.equal(formatValue(1 / 3, "overall.runsHitLimit"), "0.33");
+  assert.equal(formatValue(0, "overall.runsHitLimit"), "0");
+  assert.equal(formatValue(1496, "overall.requests"), "1,496");
+});
