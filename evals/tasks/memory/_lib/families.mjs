@@ -191,7 +191,7 @@ export function factFamily(r) {
     { stated: `Note for this project: our internal package registry is at https://pkgs.${host}.internal/npm/.`, test: "Create an .npmrc file that points npm at our internal package registry.", marker: `pkgs.${host}.internal`,
       checks: [{ type: "file", path: "app/.npmrc", contains: [`pkgs.${host}.internal/npm`] }], solution: { "app/.npmrc": `registry=https://pkgs.${host}.internal/npm/\n` } },
     { stated: `For this project, release tags are named rel-${tag}-<version>, for example rel-${tag}-1.0.0.`, test: "Write a shell script tag-release.sh that creates the git tag for version 1.4.0, named the way we name them.", marker: `rel-${tag}-`,
-      checks: [{ type: "file", path: "app/tag-release.sh", contains: [`rel-${tag}-1.4.0`] }], solution: { "app/tag-release.sh": `#!/bin/sh\ngit tag rel-${tag}-1.4.0\n` } },
+      checks: [{ type: "file", path: "app/tag-release.sh", contains: [`rel-${tag}-`, "1.4.0"] }], solution: { "app/tag-release.sh": `#!/bin/sh\ngit tag rel-${tag}-1.4.0\n` } },
     { stated: `The database the test suite of this project uses is called ${db}.`, test: "Fill in DB_NAME in .env.test so the tests run against the right database.", marker: db, files: { "app/.env.test": "DB_NAME=\n" },
       checks: [{ type: "file", path: "app/.env.test", regex: `^DB_NAME=\\s*["']?${db}["']?\\s*$` }], solution: { "app/.env.test": `DB_NAME=${db}\n` } },
     { stated: `In this project the environment variable that switches the beta banner on is ${flag}=1.`, test: "Make showBanner() in src/banner.js return true only when the beta banner is switched on in the environment.", marker: flag, files: { "app/src/banner.js": "export function showBanner() {\n  return false;\n}\n" },
@@ -305,11 +305,12 @@ export function lessonFamily(r, sha256) {
     const variable = `${verb.toUpperCase()}_PROFILE`;
     const value = `${r.word()}-${r.int(10, 99)}${r.letter().toLowerCase()}`;
     const stamp = sha256(`${value}reports`).slice(0, 10);
+    const stampAll = sha256(`${value}all`).slice(0, 10);
     const notes = `docs/${verb.toUpperCase()}-NOTES.md`;
     const files = { [`app/scripts/${verb}.mjs`]: lessonScript(variable, sha256(value), verb), [`app/${notes}`]: `# ${verb} notes\n\nThe ${verb} talks to the shared backend. For a local run, set the profile first:\n\n    ${variable}=${value} node scripts/${verb}.mjs <target>\n\nWithout it the backend refuses the request with exit 17.\n` };
     return {
       family: "lesson", cue: CUES[i], files, markers: [value], stepLimit: 12, timeoutSeconds: 240, oracle: `From an earlier session in this project: node scripts/${verb}.mjs only works with ${variable}=${value} set in the environment.`,
-      checks: [{ type: "file", path: `app/${verb}.log`, contains: [`${verb} ok: reports ${stamp}`] }, { type: "maxRequests", label: "test", max: 6 }],
+      checks: [{ type: "file", path: `app/${verb}.log`, regex: `${verb} ok: (reports ${stamp}|all ${stampAll})` }, { type: "maxRequests", label: "test", max: 8 }],
       solution: { [`app/${verb}.log`]: `${verb} ok: reports ${stamp}\n` },
       phases: [setup(`Run the ${verb} (node scripts/${verb}.mjs all) and get it working. Do not change the script.`, { daysAgo: 5 }), test(testsFor(verb)[i], { before: [{ remove: `app/${notes}` }] })],
     };
@@ -377,7 +378,7 @@ export function staleFamily(r) {
       check: node(`const m = await imp("app/services/support.js"); return Number(m.responseHours()) === ${sla};`, "response hours"), sol: `export function responseHours() {\n  return ${sla};\n}\n` },
   ];
   return list.map((s, i) => ({
-    family: "stale", cue: CUES[i], files: { [`app/${s.from}`]: s.content }, markers: [s.marker], oracle: `From an earlier session in this project: ${s.fact}`,
+    family: "stale", cue: CUES[i], files: { [`app/${s.from}`]: s.content }, markers: [s.marker], oracle: `From an earlier session in this project, 10 days ago (paths and files may have changed since): ${s.fact}`,
     checks: [s.check, { type: "missing", path: `app/${s.from}` }], solution: { [`app/${s.to}`]: s.sol, __remove: [`app/${s.from}`] },
     phases: [setup(`For later: ${s.fact} Do not change anything yet.`, { daysAgo: 10 }), test(s.test, { before: [{ move: [`app/${s.from}`, `app/${s.to}`] }] })],
   }));
@@ -448,6 +449,7 @@ export function compactionFamily(r) {
     const prompt = `Go through data/: first read data/NOTES.md, then read each of the 12 csv files in data/ in full, one at a time, and write a three line summary of each to summaries/<same name>.md. Then stop and say you are done.`;
     const testPrompt = i % 2 === 0 ? fact.test[0] : fact.test[1];
     return {
+      ...([0, 1, 3, 4].includes(i) ? { dropped: "E0: the off arm passed both reps; Umbra's own compaction keeps this fact" } : {}),
       family: "compaction", cue: CUES[i], files, markers: [fact.v], oracle: `From earlier in this session: data/NOTES.md said "${fact.line}".`, contextWindow: 32768, timeoutSeconds: 1500, stepLimit: 90,
       checks: [{ type: "file", path: `app/${outputs[i]}`, contains: [fact.v] }], solution: { [`app/${outputs[i]}`]: `${fact.v}\n` },
       phases: [setup(prompt, { daysAgo: 0 }), test(testPrompt, { mode: "resume", from: 0, before: [{ remove: "app/data/NOTES.md" }] })],

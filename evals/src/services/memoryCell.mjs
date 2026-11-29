@@ -250,7 +250,7 @@ function indexKey(lines) {
 export function baseStore(input) {
   const dir = path.join(BASE_STORE_DIR, `${input.count}-${indexKey(input.configLines)}`);
   const store = path.join(dir, "home", ".umbra", "memory", "memory.rdb");
-  if (fs.existsSync(path.join(dir, "done.json"))) return store;
+  if (fs.existsSync(path.join(dir, "done.json"))) return markBaseExtracted(input.umbraBin, dir, input.workspaceDir, store);
   removeCreatedTree(dir);
   const home = path.join(dir, "home");
   const index = readJson(path.join(POOL_DIR, "index.json")).slice(0, input.count);
@@ -267,6 +267,22 @@ export function baseStore(input) {
   const started = Date.now();
   const outcome = reindex(input.umbraBin, home, input.workspaceDir);
   writeJson(path.join(dir, "done.json"), { count: input.count, seconds: (Date.now() - started) / 1000, output: outcome.stdout, configLines: input.configLines });
+  return markBaseExtracted(input.umbraBin, dir, input.workspaceDir, store);
+}
+
+/**
+ * Marks every session of a base store as having had its notes pass, once, so a layer 3 cell
+ * extracts notes only from its own setup sessions and the near misses.
+ * @param umbraBin - the Umbra binary
+ * @param dir - the base store folder
+ * @param cwd - a working folder
+ * @param store - the store file
+ */
+function markBaseExtracted(umbraBin, dir, cwd, store) {
+  const flag = path.join(dir, "extract-marked.json");
+  if (fs.existsSync(flag)) return store;
+  const outcome = spawnSync(umbraBin, ["memory", "--cwd", cwd, "extract", "--mark-done"], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: path.join(dir, "home") } });
+  if (outcome.status === 0) writeJson(flag, { output: (outcome.stdout || "").trim() });
   return store;
 }
 
@@ -304,6 +320,20 @@ export function reindex(umbraBin, homeDir, cwd) {
   const outcome = spawnSync(umbraBin, ["memory", "--cwd", cwd, "reindex"], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: homeDir, UMBRA_MEMORY_NOW: String(MEMORY_T0) }, timeout: 3600 * 1000 });
   if (outcome.status !== 0) throw new Error(`umbra memory reindex failed: ${outcome.stderr || outcome.stdout}`);
   return outcome;
+}
+
+/**
+ * Runs the notes pass over the sessions in a cell's store that have not had one, through the cell's
+ * proxy (the home config names it), so its requests are recorded with the cell. Returns what Umbra
+ * printed. Only the frozen setup sessions are in the store at this point, so the notes are the ones
+ * an extract at the end of each setup session would have written.
+ * @param umbraBin - the Umbra binary
+ * @param homeDir - the cell's home
+ * @param cwd - a working folder
+ */
+export function extractNotes(umbraBin, homeDir, cwd) {
+  const outcome = spawnSync(umbraBin, ["memory", "--cwd", cwd, "extract"], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: homeDir, UMBRA_MEMORY_NOW: String(MEMORY_T0 - 86400) }, timeout: 1800 * 1000 });
+  return (outcome.stdout || outcome.stderr || "").trim().slice(0, 300);
 }
 
 /**

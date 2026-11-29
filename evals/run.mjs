@@ -13,6 +13,8 @@ import { writePrediction } from "./src/services/predictService.mjs";
 import { runRetrieval } from "./src/services/memoryRetrieval.mjs";
 import { writeMemoryReport } from "./src/services/memoryReport.mjs";
 import { writeClimbRound } from "./src/services/memoryClimb.mjs";
+import { runLongMemEval } from "./src/services/longMemEval.mjs";
+import { rescoreRun } from "./src/services/memoryRescore.mjs";
 
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
@@ -27,6 +29,8 @@ const USAGE = `usage:
   node evals/run.mjs freeze [--freeze-id f1] [--tasks id,id]
   node evals/run.mjs memreport <run id> [--off <run id>] [--oracle <run id>] [--split train|test]
   node evals/run.mjs climbrecord <run id> --flow <dir> --round <baseline|vN> --change <text> [--layer 1]
+  node evals/run.mjs rescore <run id>
+  node evals/run.mjs longmemeval [--questions 100] [--k 10] [--run-id name]
   node evals/run.mjs retrieval [--freeze-id f1] [--arm on|distractors-N] [--split train|test] [--run-id name]`;
 
 /**
@@ -57,6 +61,14 @@ async function main(argv) {
   }
   if (command === "climbrecord" && positional[0]) {
     console.log(writeClimbRound({ runId: positional[0], flow: flags.flow, round: flags.round, change: flags.change || "", layer: flags.layer ? String(flags.layer) : "2" }));
+    return 0;
+  }
+  if (command === "rescore" && positional[0]) {
+    await rescoreRun(positional[0]);
+    return 0;
+  }
+  if (command === "longmemeval") {
+    runLongMemEval({ questions: Number(flags.questions || 100), k: Number(flags.k || 10), runId: flags["run-id"] || defaultRunId() });
     return 0;
   }
   if (command === "retrieval") {

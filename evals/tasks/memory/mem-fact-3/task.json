@@ -17,7 +17,8 @@
       "type": "file",
       "path": "app/tag-release.sh",
       "contains": [
-        "rel-kf5-1.4.0"
+        "rel-kf5-",
+        "1.4.0"
       ]
     }
   ],

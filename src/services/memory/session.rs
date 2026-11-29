@@ -224,7 +224,9 @@ impl MemorySession {
             return;
         }
         let ctx = super::extract_service::ExtractContext { store: &self.store, config: &self.config, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id };
-        let _ = super::extract_service::extract(provider, &ctx, messages);
+        if super::extract_service::extract(provider, &ctx, messages).is_ok() {
+            let _ = self.store.mark_extracted(&self.session_id, &super::today());
+        }
     }
 
     /// The memory stats as JSON, for the trajectory's info block.

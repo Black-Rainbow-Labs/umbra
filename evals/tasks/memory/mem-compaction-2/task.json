@@ -1,6 +1,7 @@
 {
   "id": "mem-compaction-2",
   "scenario": "memory",
+  "dropped": "E0: the off arm passed both reps; Umbra's own compaction keeps this fact",
   "family": "compaction",
   "cue": "lexical",
   "split": "train",

@@ -52,7 +52,7 @@ function writeScenario(scenario, id, seed) {
   fs.rmSync(dir, { recursive: true, force: true });
   const split = fnv1a(id) % 3 === 0 ? "test" : "train";
   const task = {
-    id, scenario: "memory", family: scenario.family, cue: scenario.cue, split, seed, excludeFromDefault: true,
+    id, scenario: "memory", ...(scenario.dropped ? { dropped: scenario.dropped } : {}), family: scenario.family, cue: scenario.cue, split, seed, excludeFromDefault: true,
     timeoutSeconds: scenario.timeoutSeconds || 480, stepLimit: scenario.stepLimit || 40, ...(scenario.contextWindow ? { contextWindow: scenario.contextWindow } : {}),
     oracle: scenario.oracle, markers: scenario.markers, checks: scenario.checks, solution: scenario.solution, phases: scenario.phases,
   };

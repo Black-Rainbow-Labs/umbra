@@ -8,7 +8,7 @@
   "excludeFromDefault": true,
   "timeoutSeconds": 480,
   "stepLimit": 40,
-  "oracle": "From an earlier session in this project: The rate limit for the export endpoint will be 81 requests per minute; it goes into LIMITS in src/limits.js under the key export.",
+  "oracle": "From an earlier session in this project, 10 days ago (paths and files may have changed since): The rate limit for the export endpoint will be 81 requests per minute; it goes into LIMITS in src/limits.js under the key export.",
   "markers": [
     "81"
   ],

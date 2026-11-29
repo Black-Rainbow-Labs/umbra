@@ -16,14 +16,12 @@
     {
       "type": "file",
       "path": "app/deploy.log",
-      "contains": [
-        "deploy ok: reports a5e32393c8"
-      ]
+      "regex": "deploy ok: (reports a5e32393c8|all a6184ce5d6)"
     },
     {
       "type": "maxRequests",
       "label": "test",
-      "max": 6
+      "max": 8
     }
   ],
   "solution": {

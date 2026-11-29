@@ -56,6 +56,7 @@ export function loadMemoryCells(runId, split) {
     if (r.agent !== "umbra" || r.category !== "memory") continue;
     const task = readTask(r.taskId);
     if (split && task?.split !== split) continue;
+    if (task?.dropped) continue;
     out.set(`${r.taskId}#${r.rep}`, { id: r.taskId, rep: r.rep, family: r.family || task?.family, cue: r.cue || task?.cue, split: task?.split, pass: r.pass, detail: r.detail, ...cellMeasures(cell, task?.markers?.[0] || "") });
   }
   return out;

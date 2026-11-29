@@ -147,7 +147,8 @@ function prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) {
   if (count > 0) memory.copyBaseStore(memory.baseStore({ count, workspaceDir, umbraBin: ctx.adapter.UMBRA_BIN, configLines: ctx.adapter.armSettings(), writeConfig }), homeDir);
   const nearMisses = /^distractors-/.test(arm) && memory.frozenId() ? memory.addNearMisses({ freezeId: memory.frozenId(), task: ctx.task, allTasks: ctx.allTasks || [], homeDir, workspaceDir }) : 0;
   memory.reindex(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app"));
-  return { distractors: count, nearMisses, buildMs: Date.now() - started };
+  const extracted = process.env.UMBRA_EVAL_EXTRACT === "1" ? memory.extractNotes(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app")) : null;
+  return { distractors: count, nearMisses, buildMs: Date.now() - started, extracted };
 }
 
 /**

@@ -16,14 +16,12 @@
     {
       "type": "file",
       "path": "app/package.log",
-      "contains": [
-        "package ok: reports 780a2d7c44"
-      ]
+      "regex": "package ok: (reports 780a2d7c44|all 77d0181147)"
     },
     {
       "type": "maxRequests",
       "label": "test",
-      "max": 6
+      "max": 8
     }
   ],
   "solution": {

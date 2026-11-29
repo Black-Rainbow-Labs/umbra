@@ -8,7 +8,7 @@
   "excludeFromDefault": true,
   "timeoutSeconds": 480,
   "stepLimit": 40,
-  "oracle": "From an earlier session in this project: When we launch VIP pricing, the VIP discount will be 11% and it goes in src/pricing/rules.js as VIP_RATE.",
+  "oracle": "From an earlier session in this project, 10 days ago (paths and files may have changed since): When we launch VIP pricing, the VIP discount will be 11% and it goes in src/pricing/rules.js as VIP_RATE.",
   "markers": [
     "11"
   ],

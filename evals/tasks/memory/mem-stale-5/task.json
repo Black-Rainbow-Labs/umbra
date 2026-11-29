@@ -8,7 +8,7 @@
   "excludeFromDefault": true,
   "timeoutSeconds": 480,
   "stepLimit": 40,
-  "oracle": "From an earlier session in this project: The accent color for the new brand is #cb8956; when we get to it, it goes in src/theme.js as THEME.accent.",
+  "oracle": "From an earlier session in this project, 10 days ago (paths and files may have changed since): The accent color for the new brand is #cb8956; when we get to it, it goes in src/theme.js as THEME.accent.",
   "markers": [
     "#cb8956"
   ],

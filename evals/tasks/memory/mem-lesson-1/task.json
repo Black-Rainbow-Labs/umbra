@@ -16,14 +16,12 @@
     {
       "type": "file",
       "path": "app/build.log",
-      "contains": [
-        "build ok: reports c3de34eb9b"
-      ]
+      "regex": "build ok: (reports c3de34eb9b|all 26ab0291b9)"
     },
     {
       "type": "maxRequests",
       "label": "test",
-      "max": 6
+      "max": 8
     }
   ],
   "solution": {

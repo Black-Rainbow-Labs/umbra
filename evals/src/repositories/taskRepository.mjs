@@ -51,7 +51,8 @@ export function selectTasks(tasks, filters) {
     return tasks.filter((task) => filters.taskIds.includes(task.id));
   }
   // The memory category is left out of a default run and runs when it is named (task-2987).
-  return tasks.filter((task) => (!task.excludeFromDefault || (task.category === "memory" && filters.category === "memory")) && (!filters.category || task.category === filters.category));
+  // A memory scenario E0 dropped runs only when it is named by id.
+  return tasks.filter((task) => !task.dropped).filter((task) => (!task.excludeFromDefault || (task.category === "memory" && filters.category === "memory")) && (!filters.category || task.category === filters.category));
 }
 
 /**

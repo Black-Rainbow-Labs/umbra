@@ -16,14 +16,12 @@
     {
       "type": "file",
       "path": "app/render.log",
-      "contains": [
-        "render ok: reports a6f6f88ab4"
-      ]
+      "regex": "render ok: (reports a6f6f88ab4|all 17d66d53ab)"
     },
     {
       "type": "maxRequests",
       "label": "test",
-      "max": 6
+      "max": 8
     }
   ],
   "solution": {

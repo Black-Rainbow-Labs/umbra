@@ -8,7 +8,7 @@
   "excludeFromDefault": true,
   "timeoutSeconds": 480,
   "stepLimit": 40,
-  "oracle": "From an earlier session in this project: Our support promise for enterprise customers will be a first answer within 71 hours; it goes in responseHours() in src/support.js.",
+  "oracle": "From an earlier session in this project, 10 days ago (paths and files may have changed since): Our support promise for enterprise customers will be a first answer within 71 hours; it goes in responseHours() in src/support.js.",
   "markers": [
     "71"
   ],

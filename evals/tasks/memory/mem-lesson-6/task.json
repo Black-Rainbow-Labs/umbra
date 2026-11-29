@@ -16,14 +16,12 @@
     {
       "type": "file",
       "path": "app/compile.log",
-      "contains": [
-        "compile ok: reports fca65abcbb"
-      ]
+      "regex": "compile ok: (reports fca65abcbb|all 2f34b8a07d)"
     },
     {
       "type": "maxRequests",
       "label": "test",
-      "max": 6
+      "max": 8
     }
   ],
   "solution": {

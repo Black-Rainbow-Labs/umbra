@@ -226,8 +226,9 @@ fn split_window(window: Window, limit: usize) -> Vec<Window> {
 }
 
 /// Joins the pieces in order and cuts them into windows of `limit` tokens with an overlap of
-/// one eighth, the way the RAG baseline in arXiv 2610.30755 cuts a conversation. Tool results
-/// stay windows of their own, so a window of the person's words never holds tool text.
+/// one eighth, the way the RAG baseline in arXiv 2610.30755 cuts a conversation. Tool results and
+/// the global copies stay windows of their own, so a window of the person's words never holds
+/// tool text and a global copy keeps its scope.
 /// @param pieces - the message pieces
 /// @param limit - the window size in tokens
 fn token_windows(pieces: &[Window], limit: usize) -> Vec<Window> {
@@ -243,7 +244,7 @@ fn token_windows(pieces: &[Window], limit: usize) -> Vec<Window> {
         run.clear();
     };
     for piece in pieces {
-        if piece.role == "tool" {
+        if piece.role == "tool" || piece.global {
             flush(&mut run, &mut out);
             out.extend(split_window(piece.clone(), limit));
         } else {

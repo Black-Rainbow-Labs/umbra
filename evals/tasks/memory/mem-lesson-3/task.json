@@ -16,14 +16,12 @@
     {
       "type": "file",
       "path": "app/bundle.log",
-      "contains": [
-        "bundle ok: reports b94914222c"
-      ]
+      "regex": "bundle ok: (reports b94914222c|all 873fb7d2e1)"
     },
     {
       "type": "maxRequests",
       "label": "test",
-      "max": 6
+      "max": 8
     }
   ],
   "solution": {

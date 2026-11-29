@@ -122,6 +122,14 @@ pub enum MemoryAction {
     },
     /// Index every saved session that has not been indexed yet.
     Reindex,
+    /// Run the notes pass (one model call per session) over every indexed session that has not
+    /// had one, writing candidate notes.
+    Extract {
+        /// Mark every indexed session as done without a model call, for sessions whose notes
+        /// should not be written now.
+        #[arg(long)]
+        mark_done: bool,
+    },
     /// Write the notes and the session list as Markdown.
     Export {
         /// The file. Defaults to standard output.

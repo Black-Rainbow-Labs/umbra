@@ -28,6 +28,8 @@ pub fn memory_command(args: &MemoryArgs) -> Result<i32> {
         MemoryAction::Remember { text, kind, global } => remember(&store, &project, &text.join(" "), kind, *global),
         MemoryAction::Forget { what, session } => forget(&store, &what.join(" "), session.as_deref()),
         MemoryAction::Reindex => reindex(&store, &config),
+        MemoryAction::Extract { mark_done: true } => mark_done(&store),
+        MemoryAction::Extract { .. } => extract(&store, &cwd, &args.config),
         MemoryAction::Export { output } => export(&store, output.as_deref()),
         MemoryAction::Import { file } => import(&store, &project, file),
     }
@@ -156,6 +158,31 @@ fn reindex(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
     let vectors = config.vectors != "off" && store.embedding_works();
     let outcome = index_pending(store, config, vectors, "")?;
     println!("Indexed {} session(s), {} window(s){}.", outcome.sessions, outcome.windows, if vectors { " with vectors" } else { "" });
+    Ok(0)
+}
+
+/// Marks every indexed session's notes pass as done without running it.
+/// @param store - the memory store
+fn mark_done(store: &MemoryStore) -> Result<i32> {
+    let pending = store.sessions_to_extract()?;
+    for (session, _) in &pending {
+        store.mark_extracted(&session.id, &super::today())?;
+    }
+    println!("Marked {} session(s) done.", pending.len());
+    Ok(0)
+}
+
+/// Runs the notes pass over the sessions that have not had one, with the configured model.
+/// @param store - the memory store
+/// @param cwd - the working folder, for the config
+/// @param extra - more config files
+fn extract(store: &MemoryStore, cwd: &Path, extra: &[std::path::PathBuf]) -> Result<i32> {
+    let full = load_config(&crate::utils::paths::project_root(cwd), extra)?;
+    let mut provider = crate::services::providers::create_provider(&full, &full.model)?;
+    provider.set_reply_kind(crate::services::providers::ReplyKind::Summary);
+    let vectors = full.memory.vectors != "off" && store.embedding_works();
+    let (sessions, notes) = super::extract_service::extract_pending(provider.as_mut(), store, &full.memory, vectors, "")?;
+    println!("Read {sessions} session(s) and stored {notes} candidate note(s).");
     Ok(0)
 }
 

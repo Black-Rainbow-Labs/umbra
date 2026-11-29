@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS note (id INTEGER PRIMARY KEY, scope TEXT NOT NULL, pr
 CREATE TABLE IF NOT EXISTS note_use (item_kind TEXT, item_id INTEGER, session_id TEXT, used_at TEXT, path TEXT);
 CREATE TABLE IF NOT EXISTS memory_stat (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS forgotten (id INTEGER PRIMARY KEY, body TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS extracted_session (id TEXT PRIMARY KEY, extracted_at TEXT NOT NULL);
 ";
 
 /// The options of the search table that Inillucent fixes when the table is created: how the
@@ -124,8 +125,8 @@ impl MemoryStore {
     /// 2.10.2 left a table whose later columns no query could read when both ran
     /// `CREATE TABLE IF NOT EXISTS` at once.
     fn create_schema(&self, table: &TableOptions) -> Result<()> {
-        let ready = self.rows("SELECT count(*) FROM sqlite_master WHERE name IN ('mem_chunk', 'forgotten')", &[])?;
-        if ready.first().and_then(|r| r.first()) == Some(&Value::Integer(2)) {
+        let ready = self.rows("SELECT count(*) FROM sqlite_master WHERE name IN ('mem_chunk', 'forgotten', 'extracted_session')", &[])?;
+        if ready.first().and_then(|r| r.first()) == Some(&Value::Integer(3)) {
             return Ok(());
         }
         self.in_write(|| {
@@ -372,6 +373,21 @@ impl MemoryStore {
     /// Returns every forgotten text.
     pub fn forgotten(&self) -> Result<Vec<String>> {
         Ok(self.rows("SELECT body FROM forgotten", &[])?.iter().map(|r| s(r, 0)).collect())
+    }
+
+    /// Records that a session's notes pass ran, so it is not run again.
+    /// @param id - the session id
+    /// @param day - today
+    pub fn mark_extracted(&self, id: &str, day: &str) -> Result<()> {
+        self.exec("DELETE FROM extracted_session WHERE id = ?1", &[text(id)])?;
+        self.exec("INSERT INTO extracted_session (id, extracted_at) VALUES (?1, ?2)", &[text(id), text(day)]).map(|_| ())
+    }
+
+    /// The indexed sessions whose notes pass has not run, with their journal files, oldest first.
+    pub fn sessions_to_extract(&self) -> Result<Vec<(StoredSession, String)>> {
+        let done: Vec<String> = self.rows("SELECT id FROM extracted_session", &[])?.iter().map(|r| s(r, 0)).collect();
+        let rows = self.rows("SELECT id, project, started_at, title, indexed_through, journal FROM session ORDER BY started_at", &[])?;
+        Ok(rows.iter().filter(|r| !done.contains(&s(r, 0))).map(|r| (StoredSession { id: s(r, 0), project: s(r, 1), started_at: s(r, 2), title: s(r, 3), indexed_through: i(r, 4) as u64 }, s(r, 5))).collect())
     }
 
     /// Adds to a counter that `umbra memory stats` shows.

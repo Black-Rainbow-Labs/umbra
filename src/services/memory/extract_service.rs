@@ -178,6 +178,31 @@ fn compare(provider: &mut dyn Provider, old: &str, new: &str) -> String {
     ["repeats", "changes", "ends", "unrelated"].into_iter().find(|label| reply.contains(label)).unwrap_or("unrelated").to_string()
 }
 
+/// Runs the notes pass over every indexed session that has not had one, oldest first, and returns
+/// how many sessions it read and how many notes it stored. This is how sessions that ended before
+/// the pass could run, or ended in a process that had no model, get their notes later.
+/// @param provider - the model
+/// @param store - the memory store
+/// @param config - the memory settings
+/// @param vectors - true to store vectors with the notes
+/// @param skip_id - a session to leave for later, such as the running one
+pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, config: &MemoryConfig, vectors: bool, skip_id: &str) -> Result<(usize, usize)> {
+    let (mut sessions, mut notes) = (0, 0);
+    for (session, journal) in store.sessions_to_extract()? {
+        if session.id == skip_id || journal.is_empty() {
+            continue;
+        }
+        let Ok((messages, _)) = crate::repositories::journal_repository::appended_messages(std::path::Path::new(&journal), 0) else { continue };
+        let messages: Vec<Message> = messages.into_iter().map(|(_, m)| m).collect();
+        let ctx = ExtractContext { store, config, vectors, project: &session.project, session_id: &session.id };
+        let outcome = extract(provider, &ctx, &messages)?;
+        store.mark_extracted(&session.id, &super::today())?;
+        sessions += 1;
+        notes += outcome.stored;
+    }
+    Ok((sessions, notes))
+}
+
 /// Adds the pass's counts to the store's stats.
 /// @param store - the memory store
 /// @param outcome - the counts
