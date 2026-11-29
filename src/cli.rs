@@ -94,6 +94,12 @@ pub enum MemoryAction {
         /// Search every project.
         #[arg(long)]
         all: bool,
+        /// The most items to print. Defaults to the larger of `max_items` and 8.
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Print items down to this score instead of `min_confidence`.
+        #[arg(long)]
+        min_confidence: Option<f64>,
     },
     /// Save a note, as /remember does in a session.
     Remember {

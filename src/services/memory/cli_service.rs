@@ -24,7 +24,7 @@ pub fn memory_command(args: &MemoryArgs) -> Result<i32> {
         MemoryAction::Stats => print_stats(&store, &config),
         MemoryAction::List { all } => list_notes(&store, &project, *all, args.json),
         MemoryAction::Show { id } => show_note(&store, *id),
-        MemoryAction::Search { query, all } => search(&store, &config, &project, &query.join(" "), *all, args.json),
+        MemoryAction::Search { query, all, limit, min_confidence } => search(&store, &config, &project, &query.join(" "), &SearchOptions { all: *all, as_json: args.json, limit: *limit, min_confidence: *min_confidence }),
         MemoryAction::Remember { text, kind, global } => remember(&store, &project, &text.join(" "), kind, *global),
         MemoryAction::Forget { what, session } => forget(&store, &what.join(" "), session.as_deref()),
         MemoryAction::Reindex => reindex(&store, &config),
@@ -81,20 +81,33 @@ fn show_note(store: &MemoryStore, id: i64) -> Result<i32> {
     Ok(0)
 }
 
+/// What `umbra memory search` was asked for.
+struct SearchOptions {
+    all: bool,
+    as_json: bool,
+    limit: Option<usize>,
+    min_confidence: Option<f64>,
+}
+
 /// Runs the same search the inject step and the `recall` tool run, and prints what it found.
+/// With `--limit` or `--min-confidence` the token budget no longer cuts the list, so a retrieval
+/// check can read the whole ranking.
 /// @param store - the memory store
 /// @param config - the memory settings
 /// @param project - the current project
 /// @param query - the words
-/// @param all - search every project
-/// @param as_json - print JSON
-fn search(store: &MemoryStore, config: &MemoryConfig, project: &str, query: &str, all: bool, as_json: bool) -> Result<i32> {
-    let features = SearchFeatures { vectors: config.vectors != "off", rerank: config.rerank != "off" && config.vectors != "off" };
-    let scope = RecallScope { project: project.to_string(), all_projects: all };
-    let limits = RecallLimits { max_items: config.max_items.max(8), budget_tokens: config.inject_budget_tokens.max(2000), min_confidence: config.min_confidence };
+/// @param options - every project, JSON, the item count and the threshold
+fn search(store: &MemoryStore, config: &MemoryConfig, project: &str, query: &str, options: &SearchOptions) -> Result<i32> {
+    let features = SearchFeatures { vectors: config.vectors != "off" && store.embedding_works(), rerank: config.rerank != "off" && config.vectors != "off" };
+    let scope = RecallScope { project: project.to_string(), all_projects: options.all };
+    let open = options.limit.is_some() || options.min_confidence.is_some();
+    let limits = RecallLimits { max_items: options.limit.unwrap_or(config.max_items.max(8)), budget_tokens: if open { usize::MAX / 4 } else { config.inject_budget_tokens.max(2000) }, min_confidence: options.min_confidence.unwrap_or(config.min_confidence) };
+    let started = std::time::Instant::now();
     let items = recall(store, config, features, query, &scope, &limits)?;
+    let ms = started.elapsed().as_millis();
+    let as_json = options.as_json;
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&items)?);
+        println!("{}", serde_json::to_string_pretty(&json!({ "ms": ms, "vectors": features.vectors, "items": items }))?);
         return Ok(0);
     }
     match super::block_service::render_block(config, &super::block_service::BlockInput { items: &items, pinned: None, project }) {

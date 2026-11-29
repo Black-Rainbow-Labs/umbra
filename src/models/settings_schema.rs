@@ -54,6 +54,27 @@ pub const EXCLUDED: &[(&str, &str)] = &[
     ("output", "set per run with --output; the default folder is right for nearly everyone"),
     ("mcp_servers", "server definitions are JSON objects; the MCP section lists them but they are edited in the file"),
     ("providers", "edited one provider at a time through the providers.* settings"),
+    ("memory.rerank_depth", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.fusion", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.vector_weight", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.k", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.max_items", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.threshold_on", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.unit", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.window_tokens", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.index_summaries", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.hint", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.dates", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.stale_warning", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.order", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.placement", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.recency_half_life_days", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.query", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.index_on_start", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.recall_timeout_ms", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.block_note", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.records", "a memory eval setting the hill climb chose; edited in the file"),
+    ("memory.index_before_compaction", "a memory eval setting the hill climb chose; edited in the file"),
 ];
 
 use Applies::{Now, NextModelCall as Call, NextSession as Next};
@@ -206,6 +227,30 @@ const ENVIRONMENT_AND_DISCOVERY: &[SettingSpec] = &[
     s!("commands.enabled", Discovery, "Commands", "Load custom slash commands.", Toggle, Next),
 ];
 
+const INJECT_WHEN: &[&str] = &["off", "session_start", "every_user_message"];
+const AUTO_OFF: &[&str] = &["auto", "off"];
+const EXTRACT: &[&str] = &["off", "on_close"];
+const MEMORY_SCOPES: &[&str] = &["project_then_global", "project", "all"];
+const TOOL_RESULTS: &[&str] = &["none", "head_tail_600", "whole"];
+
+/// Memory between sessions. The settings the memory eval's hill climb chose between and that a
+/// person has no reason to change are in `EXCLUDED`.
+const MEMORY: &[SettingSpec] = &[
+    s!("memory.enabled", Behavior, "Memory", "Keep earlier sessions in a searchable store and add what matches each message to it. Off by default.", Toggle, Next),
+    s!("memory.store", Behavior, "Memory store", "The store file. Empty is ~/.umbra/memory/memory.rdb.", Text, Next),
+    s!("memory.inject", Behavior, "Memory delivery", "When the harness adds a memory block: off, at the first message, or at every message.", Choice(INJECT_WHEN), Next),
+    s!("memory.inject_budget_tokens", Behavior, "Memory budget", "Tokens. The most one memory block holds.", Integer { min: 0, max: 100_000 }, Next),
+    s!("memory.min_confidence", Behavior, "Memory threshold", "Items scored under this are left out, so a search with no good answer adds nothing.", Float { min: 0.0, max: 1.0 }, Next),
+    s!("memory.pinned_chars", Behavior, "Pinned notes", "Characters of preference and convention notes shown at the start of a session.", Integer { min: 0, max: 100_000 }, Next),
+    s!("memory.vectors", Behavior, "Memory vectors", "auto searches by meaning too when the embedding model is installed; off searches keywords only.", Choice(AUTO_OFF), Next),
+    s!("memory.rerank", Behavior, "Memory rerank", "auto reranks with the cross encoder when it is installed.", Choice(AUTO_OFF), Next),
+    s!("memory.extract", Behavior, "Memory notes pass", "on_close spends one model call when a session ends to write candidate notes.", Choice(EXTRACT), Next),
+    s!("memory.scope", Behavior, "Memory scope", "Which projects a search reads.", Choice(MEMORY_SCOPES), Next),
+    s!("memory.index_tool_results", Behavior, "Memory tool results", "How much of a command's output is stored.", Choice(TOOL_RESULTS), Next),
+    s!("memory.recall_tool", Behavior, "Recall tool", "Offer the recall tool, which searches earlier sessions.", Toggle, Next),
+    s!("memory.remember_tool", Behavior, "Remember tool", "Offer the remember tool, which saves a note.", Toggle, Next),
+];
+
 const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[
     s!("images.max_long_edge", Images, "Long edge", "Pixels. Larger images are scaled down. 0 never scales.", Integer { min: 0, max: 100_000 }, Now),
     s!("images.max_bytes", Images, "Largest image", "Bytes of base64 text. Larger images are refused.", Integer { min: 0, max: 2_000_000_000 }, Now),
@@ -216,7 +261,7 @@ const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[
 /// Every editable setting, in the order the modal lists them.
 pub fn settings() -> &'static [SettingSpec] {
     static ALL: std::sync::OnceLock<Vec<SettingSpec>> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| [MODELS_AND_PROVIDERS, COMPACTION_AND_MCP, BEHAVIOR_AND_DISPLAY, ENVIRONMENT_AND_DISCOVERY, IMAGES_AND_TEMPLATES].concat())
+    ALL.get_or_init(|| [MODELS_AND_PROVIDERS, COMPACTION_AND_MCP, BEHAVIOR_AND_DISPLAY, MEMORY, ENVIRONMENT_AND_DISCOVERY, IMAGES_AND_TEMPLATES].concat())
 }
 
 /// Returns true when a spec path, which may contain `*` segments, matches a concrete path.

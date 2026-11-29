@@ -30,7 +30,8 @@ pub struct IndexOutcome {
 /// @param journal - the session's journal file
 pub fn index_journal(store: &MemoryStore, config: &MemoryConfig, vectors: bool, session: &StoredSession, journal: &Path) -> Result<usize> {
     let from = store.session(&session.id)?.map(|s| s.indexed_through).unwrap_or(0);
-    store.upsert_session(session, &journal.to_string_lossy())?;
+    let titled = StoredSession { title: redact(&session.title), ..session.clone() };
+    store.upsert_session(&titled, &journal.to_string_lossy())?;
     let (messages, whole) = appended_messages(journal, 0)?;
     if whole <= from {
         return Ok(0);

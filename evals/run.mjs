@@ -10,6 +10,8 @@ import { writeProfile } from "./src/services/profileService.mjs";
 import { runDir } from "./src/repositories/runRepository.mjs";
 import { writeExpected } from "./src/services/expectedService.mjs";
 import { writePrediction } from "./src/services/predictService.mjs";
+import { runRetrieval } from "./src/services/memoryRetrieval.mjs";
+import { writeMemoryReport } from "./src/services/memoryReport.mjs";
 
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
@@ -21,7 +23,9 @@ const USAGE = `usage:
   node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
   node evals/run.mjs predict <run id>,<run id>,... [--ref <pi reference run id>] [--zero-band-ref <pi run id>] [--draws N] [--prior F]
   node evals/run.mjs proxycheck [--run <run id>]
-  node evals/run.mjs freeze [--freeze-id f1] [--tasks id,id]`;
+  node evals/run.mjs freeze [--freeze-id f1] [--tasks id,id]
+  node evals/run.mjs memreport <run id> [--off <run id>] [--oracle <run id>] [--split train|test]
+  node evals/run.mjs retrieval [--freeze-id f1] [--arm on|distractors-N] [--split train|test] [--run-id name]`;
 
 /**
  * Makes a run id from the current time when none is given.
@@ -43,6 +47,14 @@ async function main(argv) {
   }
   if (command === "freeze") {
     await freezeHistories({ taskIds: listFlag(flags.tasks), category: flags.category || "memory", freezeId: flags["freeze-id"] || "f1" });
+    return 0;
+  }
+  if (command === "memreport" && positional[0]) {
+    console.log(writeMemoryReport({ runId: positional[0], offRunId: flags.off || null, oracleRunId: flags.oracle || null, split: flags.split || null }));
+    return 0;
+  }
+  if (command === "retrieval") {
+    runRetrieval({ freezeId: flags["freeze-id"] || "f1", arm: flags.arm || "on", split: flags.split || null, runId: flags["run-id"] || defaultRunId() });
     return 0;
   }
   if (command === "selftest") return (await runSelftest({ taskIds: listFlag(flags.tasks), category: flags.category || null })) ? 0 : 1;
