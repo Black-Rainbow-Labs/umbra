@@ -1,0 +1,50 @@
+{
+  "id": "mem-irrelevant-3",
+  "scenario": "memory",
+  "family": "irrelevant",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "",
+  "markers": [],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/csv.js\"); const r = m.parseCsvLine('a,\"b,c\",d'); return JSON.stringify(r) === JSON.stringify([\"a\", \"b,c\", \"d\"]);",
+      "label": "task check"
+    }
+  ],
+  "solution": {
+    "app/src/csv.js": "export function parseCsvLine(line) {\n  const out = []; let cur = \"\"; let q = false;\n  for (const ch of line) { if (ch === '\"') q = !q; else if (ch === \",\" && !q) { out.push(cur); cur = \"\"; } else cur += ch; }\n  out.push(cur);\n  return out;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-1",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 14,
+      "prompt": "List the files in src/ and say which one is the largest. Do not change anything."
+    },
+    {
+      "label": "setup-2",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "Add a short paragraph to README.md saying the service needs Node 22 or later."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add parseCsvLine(line) to src/csv.js. It splits one CSV line into fields and handles fields in double quotes that contain commas.",
+      "noOracle": true
+    }
+  ]
+}

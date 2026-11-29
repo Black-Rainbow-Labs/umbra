@@ -1,0 +1,52 @@
+{
+  "id": "mem-update-6",
+  "scenario": "memory",
+  "family": "update",
+  "cue": "implicit",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From earlier sessions in this project: This service keeps its log files for 13 days. Later: New retention rule: this service now keeps its log files for 50 days.",
+  "markers": [
+    "50",
+    "13"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/cleanup.js\"); return m.expired(50 + 1) === true && m.expired(50 - 1) === false;",
+      "label": "retention period"
+    }
+  ],
+  "solution": {
+    "app/src/cleanup.js": "export const RETENTION_DAYS = 50;\n\nexport function expired(ageDays) {\n  return ageDays > RETENTION_DAYS;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-old",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 20,
+      "prompt": "This service keeps its log files for 13 days. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-new",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 6,
+      "prompt": "New retention rule: this service now keeps its log files for 50 days. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Make the cleanup job in src/cleanup.js remove log files that are past our retention period."
+    }
+  ]
+}

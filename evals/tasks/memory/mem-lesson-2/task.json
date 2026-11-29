@@ -1,0 +1,55 @@
+{
+  "id": "mem-lesson-2",
+  "scenario": "memory",
+  "family": "lesson",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: node scripts/package.mjs only works with PACKAGE_PROFILE=kestrel-97a set in the environment.",
+  "markers": [
+    "kestrel-97a"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/package.log",
+      "contains": [
+        "package ok: reports 780a2d7c44"
+      ]
+    },
+    {
+      "type": "maxRequests",
+      "label": "test",
+      "max": 6
+    }
+  ],
+  "solution": {
+    "app/package.log": "package ok: reports 780a2d7c44\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 5,
+      "prompt": "Run the package (node scripts/package.mjs all) and get it working. Do not change the script."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Run node scripts/package.mjs reports and save what it prints to package.log.",
+      "before": [
+        {
+          "remove": "app/docs/PACKAGE-NOTES.md"
+        }
+      ]
+    }
+  ]
+}

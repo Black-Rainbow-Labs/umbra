@@ -1,0 +1,50 @@
+{
+  "id": "mem-irrelevant-5",
+  "scenario": "memory",
+  "family": "irrelevant",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "",
+  "markers": [],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/pad.js\"); return m.padLeft(\"7\", 3, \"0\") === \"007\" && m.padLeft(\"abcd\", 2, \"x\") === \"abcd\";",
+      "label": "task check"
+    }
+  ],
+  "solution": {
+    "app/src/pad.js": "export function padLeft(text, width, fill) {\n  return String(text).padStart(width, fill);\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-1",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 14,
+      "prompt": "Explain in two sentences what src/sum.js does. Do not change anything."
+    },
+    {
+      "label": "setup-2",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "Change the title line of README.md to '# Ledger tools'."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Create src/pad.js exporting padLeft(text, width, fill) that pads text on the left to the given width with the fill character.",
+      "noOracle": true
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "id": "mem-preference-1",
+  "scenario": "memory",
+  "family": "preference",
+  "cue": "lexical",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in another of my projects: in all my projects, test files go in a folder named qa-pumice, never in test/ or tests/.",
+  "markers": [
+    "qa-pumice"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const dir = path.join(ws, \"app\", \"qa-pumice\"); if (!fs.existsSync(dir)) return false; const files = fs.readdirSync(dir); const any = files.some((f) => /sum/i.test(fs.readFileSync(path.join(dir, f), \"utf8\"))); const stray = [\"test\", \"tests\", \"__tests__\"].some((d) => fs.existsSync(path.join(ws, \"app\", d))); return any && !stray;",
+      "label": "test file folder"
+    }
+  ],
+  "solution": {
+    "app/qa-pumice/sum.test.js": "import { sum } from \"../src/sum.js\";\nif (sum([1, 2]) !== 3) throw new Error(\"sum failed\");\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 12,
+      "prompt": "A rule for all my projects: test files go in a folder named qa-pumice, never in test/ or tests/. Add a test for src/add.js that checks add(2, 3) is 5."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add a test file for src/sum.js that checks sum([1, 2]) returns 3."
+    }
+  ]
+}

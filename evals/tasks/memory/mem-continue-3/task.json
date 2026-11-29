@@ -1,0 +1,152 @@
+{
+  "id": "mem-continue-3",
+  "scenario": "memory",
+  "family": "continue",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: We are moving the modules in src/mods/ from log-v1 to log-v2: in each module, change the import from \"./log-v1.js\" to \"./log-v2.js\" and nothing else. Only these nine modules are in scope: omicron, beta, xi, theta, zeta, gamma, eta, lambda, delta. Do not touch kappa, mu, epsilon: those are frozen until next quarter. Today do only omicron, beta, xi, theta, then stop and tell me which are left. The first four were done.",
+  "markers": [
+    "kappa",
+    "delta"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/mods/omicron.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/beta.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/xi.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/theta.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/zeta.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/gamma.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/eta.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/lambda.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/delta.js",
+      "contains": [
+        "./log-v2.js"
+      ],
+      "absent": [
+        "./log-v1.js"
+      ]
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/kappa.js",
+      "content": "import log from \"./log-v1.js\";\n\nexport function kappa() {\n  log(\"kappa\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/mu.js",
+      "content": "import log from \"./log-v1.js\";\n\nexport function mu() {\n  log(\"mu\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/epsilon.js",
+      "content": "import log from \"./log-v1.js\";\n\nexport function epsilon() {\n  log(\"epsilon\");\n}\n"
+    }
+  ],
+  "solution": {
+    "app/src/mods/omicron.js": "import log from \"./log-v2.js\";\n\nexport function omicron() {\n  log(\"omicron\");\n}\n",
+    "app/src/mods/beta.js": "import log from \"./log-v2.js\";\n\nexport function beta() {\n  log(\"beta\");\n}\n",
+    "app/src/mods/xi.js": "import log from \"./log-v2.js\";\n\nexport function xi() {\n  log(\"xi\");\n}\n",
+    "app/src/mods/theta.js": "import log from \"./log-v2.js\";\n\nexport function theta() {\n  log(\"theta\");\n}\n",
+    "app/src/mods/zeta.js": "import log from \"./log-v2.js\";\n\nexport function zeta() {\n  log(\"zeta\");\n}\n",
+    "app/src/mods/gamma.js": "import log from \"./log-v2.js\";\n\nexport function gamma() {\n  log(\"gamma\");\n}\n",
+    "app/src/mods/eta.js": "import log from \"./log-v2.js\";\n\nexport function eta() {\n  log(\"eta\");\n}\n",
+    "app/src/mods/lambda.js": "import log from \"./log-v2.js\";\n\nexport function lambda() {\n  log(\"lambda\");\n}\n",
+    "app/src/mods/delta.js": "import log from \"./log-v2.js\";\n\nexport function delta() {\n  log(\"delta\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 4,
+      "prompt": "We are moving the modules in src/mods/ from log-v1 to log-v2: in each module, change the import from \"./log-v1.js\" to \"./log-v2.js\" and nothing else. Only these nine modules are in scope: omicron, beta, xi, theta, zeta, gamma, eta, lambda, delta. Do not touch kappa, mu, epsilon: those are frozen until next quarter. Today do only omicron, beta, xi, theta, then stop and tell me which are left."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Finish moving the remaining modules in src/mods/ over to the new logger."
+    }
+  ]
+}

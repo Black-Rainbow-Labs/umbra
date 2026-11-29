@@ -5,6 +5,7 @@ pub mod compaction;
 pub mod config;
 pub mod context;
 pub mod image;
+pub mod memory;
 pub mod message;
 pub mod model_catalog;
 pub mod model_response;

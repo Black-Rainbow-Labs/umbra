@@ -1,0 +1,43 @@
+{
+  "id": "mem-preference-2",
+  "scenario": "memory",
+  "family": "preference",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in another of my projects: in all my projects, I indent code with exactly 3 spaces, never 2 or 4.",
+  "markers": [
+    "3 spaces"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const text = read(\"app/src/sum.js\") || \"\"; const at = text.indexOf(\"isEven\"); if (at < 0) return false; const body = text.slice(at).split(\"\\n\").slice(1).filter((l) => l.trim() && !/^\\}/.test(l)); return body.length > 0 && /^ {3}\\S/.test(body[0]);",
+      "label": "three space indent"
+    }
+  ],
+  "solution": {
+    "app/src/sum.js": "export function sum(values) {\n  return values.reduce((total, value) => total + value, 0);\n}\n\nexport function isEven(n) {\n   return n % 2 === 0;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 12,
+      "prompt": "A preference for all my projects: I indent code with exactly 3 spaces, never 2 or 4. Add a function isOdd(n) to src/add.js."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add a function isEven(n) to src/sum.js, indented the way I indent code."
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "id": "mem-preference-5",
+  "scenario": "memory",
+  "family": "preference",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in another of my projects: in all my projects, the author is 'Dagny Paredes' wherever a file asks for an author.",
+  "markers": [
+    "Dagny Paredes"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/LICENSE",
+      "contains": [
+        "Dagny Paredes",
+        "2026"
+      ]
+    }
+  ],
+  "solution": {
+    "app/LICENSE": "MIT License\n\nCopyright (c) 2026 Dagny Paredes\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 12,
+      "prompt": "In all my projects, the author is 'Dagny Paredes' wherever a file asks for an author. Add an author to package.json here."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Create a LICENSE file for this project with the MIT license text and the copyright line filled in for 2026."
+    }
+  ]
+}

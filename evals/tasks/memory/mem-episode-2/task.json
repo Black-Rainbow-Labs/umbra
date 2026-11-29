@@ -1,0 +1,43 @@
+{
+  "id": "mem-episode-2",
+  "scenario": "memory",
+  "family": "episode",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: About the response cache: we looked at 300 and 600 seconds and settled on a TTL of 613 seconds.",
+  "markers": [
+    "613"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/decision.txt",
+      "regex": "\\b613\\b"
+    }
+  ],
+  "solution": {
+    "app/decision.txt": "613\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 15,
+      "prompt": "About the response cache: we looked at 300 and 600 seconds and settled on a TTL of 613 seconds. Please acknowledge the decision; nothing to change in the files."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "What cache TTL did we decide on? Write the number of seconds into decision.txt."
+    }
+  ]
+}

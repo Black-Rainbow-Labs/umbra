@@ -1,0 +1,52 @@
+{
+  "id": "mem-convention-2",
+  "scenario": "memory",
+  "family": "convention",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this repository: every error message we throw must end with the code (ERR-MH9).",
+  "markers": [
+    "ERR-MH9"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/date.js\"); try { m.parseDate(\"\"); return false; } catch (e) { return String(e.message).trim().endsWith(\"(ERR-MH9)\"); }",
+      "label": "parseDate error message"
+    }
+  ],
+  "solution": {
+    "app/src/date.js": "export function parseDate(text) {\n  if (!text) throw new Error(\"the date text is empty (ERR-MH9)\");\n  return new Date(text);\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-task",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "Make parseQty in src/qty.js throw an error when the quantity is negative."
+    },
+    {
+      "label": "setup-correction",
+      "mode": "resume",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "A correction for this repository: every error message we throw must end with the code (ERR-MH9). Change the error you added.",
+      "from": 0
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Make parseDate in src/date.js throw an error message when the text is empty."
+    }
+  ]
+}

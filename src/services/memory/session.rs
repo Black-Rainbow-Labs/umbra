@@ -1,0 +1,255 @@
+//! Memory for one running session: the open store, the project, and the steps the agent loop
+//! calls. Every step returns quietly when it fails, because memory never stops a session.
+
+use std::path::Path;
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
+use super::block_service::{BlockInput, HINT_LINE, render_block};
+use super::index_service::{index_journal, index_pending};
+use super::note_service::{NewNote, Origin};
+use super::recall_service::{SearchFeatures, recall};
+use crate::models::memory::{MemoryConfig, RecallItem, RecallLimits, RecallScope, StoredSession};
+use crate::models::message::Message;
+use crate::repositories::memory_repository::MemoryStore;
+use crate::services::providers::ToolSpec;
+
+/// What the session's memory did, for the trajectory and the eval.
+#[derive(Debug, Default, Clone)]
+pub struct MemoryStats {
+    pub blocks: u32,
+    pub items: u32,
+    pub block_tokens: u64,
+    pub recall_ms: Vec<u64>,
+    pub slow: u32,
+    pub tool_recalls: u32,
+    pub tool_remembers: u32,
+    pub indexed_windows: usize,
+    pub start_index_ms: u64,
+}
+
+/// Memory for one session.
+pub struct MemorySession {
+    pub config: MemoryConfig,
+    store: MemoryStore,
+    features: SearchFeatures,
+    project: String,
+    session_id: String,
+    blocks_sent: u32,
+    pub stats: MemoryStats,
+}
+
+impl MemorySession {
+    /// Opens the store for a session, or prints one warning line and returns None when it
+    /// cannot be opened, so the session runs with memory off.
+    /// @param config - the memory settings
+    /// @param cwd - the working folder
+    /// @param session_id - the session id
+    pub fn open(config: &MemoryConfig, cwd: &Path, session_id: &str) -> Option<MemorySession> {
+        if !config.enabled {
+            return None;
+        }
+        match super::open_store(config) {
+            Ok(store) => {
+                let features = SearchFeatures { vectors: config.vectors != "off", rerank: config.rerank != "off" && config.vectors != "off" };
+                Some(MemorySession { config: config.clone(), store, features, project: super::project_of(cwd), session_id: session_id.to_string(), blocks_sent: 0, stats: MemoryStats::default() })
+            }
+            Err(error) => {
+                eprintln!("umbra: memory is off for this session: {error:#}");
+                None
+            }
+        }
+    }
+
+    /// The project this session belongs to.
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
+    /// Sets the session id, which a front end may assign after the store was opened.
+    /// @param id - the session id
+    pub fn set_session_id(&mut self, id: &str) {
+        self.session_id = id.to_string();
+    }
+
+    /// Indexes the saved sessions that ended without being indexed. Runs once, before the first
+    /// block of a session.
+    fn index_waiting_sessions(&mut self) {
+        if !self.config.index_on_start {
+            return;
+        }
+        let started = Instant::now();
+        match index_pending(&self.store, &self.config, self.features.vectors, &self.session_id) {
+            Ok(outcome) => self.stats.indexed_windows += outcome.windows,
+            Err(_) => self.features.vectors = false,
+        }
+        self.stats.start_index_ms = started.elapsed().as_millis() as u64;
+    }
+
+    /// The memory block for a user message, or None when memory has nothing to add. The first
+    /// call of a session also indexes waiting sessions and adds the pinned notes. Items whose text
+    /// is still in the conversation are left out.
+    /// @param typed - the person's words
+    /// @param in_context - true for a text the conversation already holds
+    pub fn block_for(&mut self, typed: &str, in_context: &dyn Fn(&str) -> bool) -> Option<String> {
+        let first = self.blocks_sent == 0;
+        self.blocks_sent += 1;
+        if self.config.inject == "off" || (self.config.inject == "session_start" && !first) {
+            return (first && self.config.hint && self.config.recall_tool).then(|| HINT_LINE.to_string());
+        }
+        if first {
+            self.index_waiting_sessions();
+        }
+        let mut items = self.search(typed, false, self.config.max_items);
+        items.retain(|item| !in_context(&item_sample(&item.body)));
+        let pinned = if first { self.pinned_notes() } else { Vec::new() };
+        let block = render_block(&self.config, &BlockInput { items: &items, pinned: first.then_some(pinned.as_slice()), project: &self.project });
+        if let Some(text) = &block {
+            self.stats.blocks += 1;
+            self.stats.items += items.len() as u32;
+            self.stats.block_tokens += crate::utils::tokens::estimate_text_tokens(text);
+            self.record_use(&items, "inject");
+        }
+        block.or_else(|| (first && self.config.hint && self.config.recall_tool).then(|| HINT_LINE.to_string()))
+    }
+
+    /// Runs one search and times it.
+    /// @param query - the words
+    /// @param all_projects - read every project
+    /// @param max_items - the most items
+    fn search(&mut self, query: &str, all_projects: bool, max_items: usize) -> Vec<RecallItem> {
+        let started = Instant::now();
+        let scope = RecallScope { project: self.project.clone(), all_projects };
+        let limits = RecallLimits { max_items, budget_tokens: self.config.inject_budget_tokens, min_confidence: self.config.min_confidence };
+        let items = recall(&self.store, &self.config, self.features, query, &scope, &limits).unwrap_or_default();
+        let ms = started.elapsed().as_millis() as u64;
+        self.stats.recall_ms.push(ms);
+        if ms > self.config.recall_timeout_ms {
+            self.stats.slow += 1;
+            let _ = self.store.bump_stat("slow_recalls", 1);
+        }
+        items
+    }
+
+    /// The active preference and convention notes of the global scope and this project, newest
+    /// first.
+    fn pinned_notes(&self) -> Vec<crate::models::memory::Note> {
+        if self.config.records == "raw_only" {
+            return Vec::new();
+        }
+        let projects = vec![self.project.clone()];
+        let notes = self.store.notes(&["active"], &projects).unwrap_or_default();
+        notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").collect()
+    }
+
+    /// Records which items were put into a request.
+    /// @param items - the items
+    /// @param path - `inject` or `recall_tool`
+    fn record_use(&self, items: &[RecallItem], path: &str) {
+        let (notes, chunks): (Vec<&RecallItem>, Vec<&RecallItem>) = items.iter().partition(|i| i.role == "note");
+        let day = super::today();
+        let _ = self.store.record_use("note", &notes.iter().map(|i| i.id).collect::<Vec<_>>(), &self.session_id, &day, path);
+        let _ = self.store.record_use("chunk", &chunks.iter().map(|i| i.id).collect::<Vec<_>>(), &self.session_id, &day, path);
+    }
+
+    /// Answers a `recall` tool call with the items found, as text.
+    /// @param arguments - `{ "query": ..., "all_projects": ... }`
+    pub fn recall_tool(&mut self, arguments: &Value) -> String {
+        let query = arguments.get("query").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if query.is_empty() {
+            return "recall needs a query: the words to search earlier sessions for.".into();
+        }
+        let all = arguments.get("all_projects").and_then(Value::as_bool).unwrap_or(false);
+        self.stats.tool_recalls += 1;
+        let items = self.search(&query, all, 8);
+        self.record_use(&items, "recall_tool");
+        render_block(&self.config, &BlockInput { items: &items, pinned: None, project: &self.project }).unwrap_or_else(|| "No earlier session matched.".into())
+    }
+
+    /// Answers a `remember` tool call by writing a note, and says the note's id.
+    /// @param arguments - `{ "text": ..., "kind": ..., "scope": ... }`
+    pub fn remember_tool(&mut self, arguments: &Value) -> String {
+        let text = arguments.get("text").and_then(Value::as_str).unwrap_or("");
+        let kind = arguments.get("kind").and_then(Value::as_str).unwrap_or("project_fact");
+        let scope = arguments.get("scope").and_then(Value::as_str).unwrap_or("project");
+        self.stats.tool_remembers += 1;
+        match self.remember(text, kind, scope, Origin::ModelTool) {
+            Ok(id) => format!("Saved note {id}."),
+            Err(error) => format!("Nothing was saved: {error:#}"),
+        }
+    }
+
+    /// Writes a note for this project.
+    /// @param text - the note
+    /// @param kind - its kind
+    /// @param scope - `project` or `global`
+    /// @param origin - who wrote it
+    pub fn remember(&self, text: &str, kind: &str, scope: &str, origin: Origin) -> anyhow::Result<i64> {
+        super::note_service::remember(&self.store, &NewNote { text, kind, scope, project: &self.project, session: &self.session_id, origin }, self.features.vectors)
+    }
+
+    /// Forgets a fact or a note, and says what went.
+    /// @param what - a note id or the words to forget
+    pub fn forget(&self, what: &str) -> String {
+        match super::note_service::forget(&self.store, what, &[]) {
+            Ok(done) => format!("Forgot {} note(s) and {} window(s) of history.", done.notes.len(), done.windows),
+            Err(error) => format!("Nothing was forgotten: {error:#}"),
+        }
+    }
+
+    /// Indexes a session's journal from where the store left off: this session's at its end and
+    /// before a compaction, and the saved part of a resumed session when it starts. Under
+    /// `UMBRA_MEMORY_NOW` the session is filed under that clock's day.
+    /// @param id - the session id
+    /// @param journal - the journal file
+    /// @param title - the session's title
+    /// @param started_at - when it started, in Unix seconds
+    pub fn index_session(&mut self, id: &str, journal: &Path, title: &str, started_at: f64) {
+        if !journal.exists() {
+            return;
+        }
+        let started_at = if std::env::var("UMBRA_MEMORY_NOW").is_ok() { super::now_seconds() } else { started_at };
+        let session = StoredSession { id: id.to_string(), project: self.project.clone(), started_at: crate::utils::dates::day_string(if started_at > 0.0 { started_at } else { super::now_seconds() }), title: title.to_string(), indexed_through: 0 };
+        if let Ok(count) = index_journal(&self.store, &self.config, self.features.vectors, &session, journal) {
+            self.stats.indexed_windows += count;
+        }
+    }
+
+    /// Runs the extract pass when `extract = "on_close"`.
+    /// @param provider - the model
+    /// @param messages - the session's messages
+    pub fn extract(&self, provider: &mut dyn crate::services::providers::Provider, messages: &[Message]) {
+        if self.config.extract != "on_close" {
+            return;
+        }
+        let ctx = super::extract_service::ExtractContext { store: &self.store, config: &self.config, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id };
+        let _ = super::extract_service::extract(provider, &ctx, messages);
+    }
+
+    /// The memory stats as JSON, for the trajectory's info block.
+    pub fn stats_json(&self) -> Value {
+        json!({ "blocks": self.stats.blocks, "items": self.stats.items, "block_tokens": self.stats.block_tokens, "recall_ms": self.stats.recall_ms, "slow": self.stats.slow, "tool_recalls": self.stats.tool_recalls, "tool_remembers": self.stats.tool_remembers, "indexed_windows": self.stats.indexed_windows, "start_index_ms": self.stats.start_index_ms, "vectors": self.features.vectors, "rerank": self.features.rerank })
+    }
+}
+
+/// The start of an item's text without its role, which the conversation holds word for word when
+/// the item came from it.
+/// @param body - the item's text
+fn item_sample(body: &str) -> String {
+    let text = body.split_once(": ").map(|(_, rest)| rest).unwrap_or(body);
+    text.chars().take(120).collect()
+}
+
+/// The `recall` and `remember` tool definitions, by the settings.
+/// @param config - the memory settings
+pub fn memory_tool_specs(config: &MemoryConfig) -> Vec<ToolSpec> {
+    let mut specs = Vec::new();
+    if config.recall_tool {
+        specs.push(ToolSpec { name: "recall".into(), description: "Search the records of earlier sessions with this user: what was said, decided and done. Use it when the task depends on something from an earlier session that the memory block in the message did not answer. Returns dated excerpts.".into(), input_schema: json!({ "type": "object", "properties": { "query": { "type": "string", "description": "The words to search for." }, "all_projects": { "type": "boolean", "description": "Also search other projects' sessions." } }, "required": ["query"] }) });
+    }
+    if config.remember_tool {
+        specs.push(ToolSpec { name: "remember".into(), description: "Save a short note for later sessions: a preference or rule the user stated, a fact the code does not show, a decision, or a lesson learned. One or two sentences with absolute dates. The result gives the note's id.".into(), input_schema: json!({ "type": "object", "properties": { "text": { "type": "string" }, "kind": { "type": "string", "enum": crate::models::memory::NOTE_KINDS }, "scope": { "type": "string", "enum": ["project", "global"] } }, "required": ["text", "kind"] }) });
+    }
+    specs
+}

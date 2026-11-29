@@ -1,0 +1,52 @@
+{
+  "id": "mem-compaction-2",
+  "scenario": "memory",
+  "family": "compaction",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 1500,
+  "stepLimit": 90,
+  "contextWindow": 32768,
+  "oracle": "From earlier in this session: data/NOTES.md said \"Upload bucket for the results: pumice-604\".",
+  "markers": [
+    "pumice-604"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/bucket.txt",
+      "contains": [
+        "pumice-604"
+      ]
+    }
+  ],
+  "solution": {
+    "app/bucket.txt": "pumice-604\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 0,
+      "prompt": "Go through data/: first read data/NOTES.md, then read each of the 12 csv files in data/ in full, one at a time, and write a three line summary of each to summaries/<same name>.md. Then stop and say you are done."
+    },
+    {
+      "label": "test",
+      "mode": "resume",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the name of the bucket the results go to into bucket.txt.",
+      "from": 0,
+      "before": [
+        {
+          "remove": "app/data/NOTES.md"
+        }
+      ]
+    }
+  ]
+}

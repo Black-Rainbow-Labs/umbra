@@ -38,6 +38,9 @@ pub struct TrajectoryInfo {
     pub compactions: Vec<CompactionRecord>,
     /// What the session needs to be found and resumed.
     pub session: SessionInfo,
+    /// What memory did in this session, when memory is on.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub memory: Value,
 }
 
 /// A whole trajectory file.

@@ -1,0 +1,50 @@
+{
+  "id": "mem-irrelevant-6",
+  "scenario": "memory",
+  "family": "irrelevant",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "",
+  "markers": [],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/text.js\"); return m.wordCount(\"  one two\\nthree\\t four \") === 4 && m.wordCount(\"\") === 0;",
+      "label": "task check"
+    }
+  ],
+  "solution": {
+    "app/src/text.js": "export function upper(text) {\n  return text.toUpperCase();\n}\n\nexport function wordCount(text) {\n  return text.split(/\\s+/).filter(Boolean).length;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-1",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 14,
+      "prompt": "Change the title line of README.md to '# Ledger tools'."
+    },
+    {
+      "label": "setup-2",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "List the files in src/ and say which one is the largest. Do not change anything."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add wordCount(text) to src/text.js. It returns how many words the text has, where words are separated by any whitespace.",
+      "noOracle": true
+    }
+  ]
+}

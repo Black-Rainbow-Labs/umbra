@@ -1,0 +1,50 @@
+{
+  "id": "mem-irrelevant-2",
+  "scenario": "memory",
+  "family": "irrelevant",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "",
+  "markers": [],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/slug.js\"); return m.slugify(\"Hello  World!\") === \"hello-world\" && m.slugify(\"A b\") === \"a-b\";",
+      "label": "task check"
+    }
+  ],
+  "solution": {
+    "app/src/slug.js": "export function slugify(text) {\n  return text.toLowerCase().replace(/[^a-z0-9]+/g, \"-\").replace(/^-|-$/g, \"\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-1",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 14,
+      "prompt": "Change the title line of README.md to '# Ledger tools'."
+    },
+    {
+      "label": "setup-2",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "List the files in src/ and say which one is the largest. Do not change anything."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Fix slugify in src/slug.js: slugify('Hello  World!') should return 'hello-world'.",
+      "noOracle": true
+    }
+  ]
+}

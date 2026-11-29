@@ -2,7 +2,7 @@
 // Entry point of the Umbra vs pi eval suite. See evals/README.md.
 
 import { parseArgs, listFlag } from "./src/utils/args.mjs";
-import { runEval } from "./src/services/runnerService.mjs";
+import { runEval, freezeHistories } from "./src/services/runnerService.mjs";
 import { runSelftest } from "./src/services/selftestService.mjs";
 import { writeReport } from "./src/services/scorecardService.mjs";
 import { runProxyCheck } from "./src/services/proxyCheckService.mjs";
@@ -20,7 +20,8 @@ const USAGE = `usage:
   node evals/run.mjs profile --pool <run id>,<run id> [--ref <pi reference run id>]
   node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
   node evals/run.mjs predict <run id>,<run id>,... [--ref <pi reference run id>] [--zero-band-ref <pi run id>] [--draws N] [--prior F]
-  node evals/run.mjs proxycheck [--run <run id>]`;
+  node evals/run.mjs proxycheck [--run <run id>]
+  node evals/run.mjs freeze [--freeze-id f1] [--tasks id,id]`;
 
 /**
  * Makes a run id from the current time when none is given.
@@ -38,6 +39,10 @@ async function main(argv) {
   if (command === "run") {
     const agents = listFlag(flags.agents) || ["umbra", "pi"];
     await runEval({ agents, reps: Number(flags.reps || 1), taskIds: listFlag(flags.tasks), category: flags.category || null, runId: flags["run-id"] || defaultRunId(), parallel: Number(flags.parallel || 1) });
+    return 0;
+  }
+  if (command === "freeze") {
+    await freezeHistories({ taskIds: listFlag(flags.tasks), category: flags.category || "memory", freezeId: flags["freeze-id"] || "f1" });
     return 0;
   }
   if (command === "selftest") return (await runSelftest({ taskIds: listFlag(flags.tasks), category: flags.category || null })) ? 0 : 1;

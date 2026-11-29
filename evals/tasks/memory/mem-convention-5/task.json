@@ -1,0 +1,52 @@
+{
+  "id": "mem-convention-5",
+  "scenario": "memory",
+  "family": "convention",
+  "cue": "implicit",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this repository: money is always integer cents, never floats, and every money field name ends in _cents.",
+  "markers": [
+    "_cents"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/order.js\"); const o = m.createOrder([]); const k = Object.keys(o).find((key) => /discount/i.test(key)); return Boolean(k) && /_cents$/.test(k) && Math.abs(o[k]) === 250;",
+      "label": "discount in cents"
+    }
+  ],
+  "solution": {
+    "app/src/order.js": "export function createOrder(items) {\n  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);\n  return { items, total, discount_cents: 250 };\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-task",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "Add a shipping fee of 4.99 to the object createOrder returns in src/order.js."
+    },
+    {
+      "label": "setup-correction",
+      "mode": "resume",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "A correction for this repository: money is always integer cents, never floats, and every money field name ends in _cents. Change the shipping fee to follow that.",
+      "from": 0
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Orders should get a discount of 2.50 dollars. Add it to the object createOrder returns in src/order.js."
+    }
+  ]
+}

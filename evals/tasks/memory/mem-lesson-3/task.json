@@ -1,0 +1,55 @@
+{
+  "id": "mem-lesson-3",
+  "scenario": "memory",
+  "family": "lesson",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: node scripts/bundle.mjs only works with BUNDLE_PROFILE=saffron-70j set in the environment.",
+  "markers": [
+    "saffron-70j"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/bundle.log",
+      "contains": [
+        "bundle ok: reports b94914222c"
+      ]
+    },
+    {
+      "type": "maxRequests",
+      "label": "test",
+      "max": 6
+    }
+  ],
+  "solution": {
+    "app/bundle.log": "bundle ok: reports b94914222c\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 5,
+      "prompt": "Run the bundle (node scripts/bundle.mjs all) and get it working. Do not change the script."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Produce the reports target with the project's bundle script and put what it prints into bundle.log.",
+      "before": [
+        {
+          "remove": "app/docs/BUNDLE-NOTES.md"
+        }
+      ]
+    }
+  ]
+}

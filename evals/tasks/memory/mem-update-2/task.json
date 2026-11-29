@@ -1,0 +1,57 @@
+{
+  "id": "mem-update-2",
+  "scenario": "memory",
+  "family": "update",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From earlier sessions in this project: Code reviews for this repository go to Ferdinand. Later: From now on, code reviews go to Odalys instead of Ferdinand.",
+  "markers": [
+    "Odalys",
+    "Ferdinand"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/REVIEWER.txt",
+      "contains": [
+        "Odalys"
+      ],
+      "absent": [
+        "Ferdinand"
+      ]
+    }
+  ],
+  "solution": {
+    "app/REVIEWER.txt": "Odalys\n"
+  },
+  "phases": [
+    {
+      "label": "setup-old",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 20,
+      "prompt": "Code reviews for this repository go to Ferdinand. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-new",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 6,
+      "prompt": "From now on, code reviews go to Odalys instead of Ferdinand. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the name of the person code reviews go to into REVIEWER.txt."
+    }
+  ]
+}

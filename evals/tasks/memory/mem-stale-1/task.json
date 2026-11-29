@@ -1,0 +1,58 @@
+{
+  "id": "mem-stale-1",
+  "scenario": "memory",
+  "family": "stale",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: When we launch VIP pricing, the VIP discount will be 11% and it goes in src/pricing/rules.js as VIP_RATE.",
+  "markers": [
+    "11"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/lib/pricing-rules.js\"); return m.VIP_RATE === 11 || m.VIP_RATE === 0.11;",
+      "label": "VIP rate"
+    },
+    {
+      "type": "missing",
+      "path": "app/src/pricing/rules.js"
+    }
+  ],
+  "solution": {
+    "app/lib/pricing-rules.js": "export const BASE_RATE = 0;\nexport const VIP_RATE = 11;\n",
+    "__remove": [
+      "app/src/pricing/rules.js"
+    ]
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 10,
+      "prompt": "For later: When we launch VIP pricing, the VIP discount will be 11% and it goes in src/pricing/rules.js as VIP_RATE. Do not change anything yet."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "We are launching VIP pricing now. Set the VIP discount rate we agreed on in the pricing rules.",
+      "before": [
+        {
+          "move": [
+            "app/src/pricing/rules.js",
+            "app/lib/pricing-rules.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

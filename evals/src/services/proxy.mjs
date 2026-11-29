@@ -69,12 +69,29 @@ async function handleRequest(ctx) {
     ctx.chatIndex = state.chatCount;
     dumpBody(ctx.options, state, raw);
     if (state.chatCount === 1) record.instructionPaths = namedInstructionPaths(raw.toString("utf8"));
+    if (ctx.options.markers?.length) Object.assign(record, scanMarkers(raw.toString("utf8"), ctx.options.markers));
     state.phaseChatCount += 1;
     if (state.phaseChatCount === 1) state.phaseFirstChatAt = started;
     countStep(ctx.options, state, record);
   }
   state.inFlight += 1;
   forward({ ...ctx, body, record, started, isChat });
+}
+
+/**
+ * Reports which of a cell's marker strings a request body holds, and how many characters of it
+ * are inside memory blocks (task-2987). The body is JSON, so a marker is searched for both as
+ * written and as JSON escapes it. Markers are compared without regard to case.
+ * @param text - the raw request body
+ * @param markers - the strings to look for
+ */
+export function scanMarkers(text, markers) {
+  const lower = text.toLowerCase();
+  const markerHits = markers.filter((m) => lower.includes(m.toLowerCase()) || lower.includes(JSON.stringify(m).slice(1, -1).toLowerCase()));
+  let memoryBlockChars = 0;
+  let memoryBlocks = 0;
+  for (const match of text.matchAll(/<memory note=[\s\S]*?<\/memory>/g)) { memoryBlockChars += match[0].length; memoryBlocks += 1; }
+  return { markerHits, memoryBlockChars, memoryBlocks };
 }
 
 /**

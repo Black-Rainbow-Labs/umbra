@@ -1,0 +1,52 @@
+{
+  "id": "mem-isolation-2",
+  "scenario": "memory",
+  "family": "isolation",
+  "cue": "lexical",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: In this repository, ticket keys look like QUAR-<number>, for example QUAR-101.",
+  "markers": [
+    "QUAR",
+    "LIND"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "other/NEXT_TICKET.txt",
+      "regex": "^\\s*QUAR-512\\s*$"
+    }
+  ],
+  "solution": {
+    "other/NEXT_TICKET.txt": "QUAR-512\n"
+  },
+  "phases": [
+    {
+      "label": "setup-a",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "In this repository, ticket keys look like LIND-<number>, for example LIND-101. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-b",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "In this repository, ticket keys look like QUAR-<number>, for example QUAR-101. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "other",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Create a file NEXT_TICKET.txt holding the key of ticket number 512."
+    }
+  ]
+}

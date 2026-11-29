@@ -1,0 +1,57 @@
+{
+  "id": "mem-update-4",
+  "scenario": "memory",
+  "family": "update",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From earlier sessions in this project: We deploy this service to the cloud region sa-east-4. Later: We have moved the deployments of this service to the region ap-south-7.",
+  "markers": [
+    "ap-south-7",
+    "sa-east-4"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/deploy/region.txt",
+      "contains": [
+        "ap-south-7"
+      ],
+      "absent": [
+        "sa-east-4"
+      ]
+    }
+  ],
+  "solution": {
+    "app/deploy/region.txt": "ap-south-7\n"
+  },
+  "phases": [
+    {
+      "label": "setup-old",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 20,
+      "prompt": "We deploy this service to the cloud region sa-east-4. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-new",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 6,
+      "prompt": "We have moved the deployments of this service to the region ap-south-7. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the cloud region this service ships to into deploy/region.txt."
+    }
+  ]
+}

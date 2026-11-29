@@ -29,8 +29,10 @@ use super::image_service::images_in_text;
 use super::interaction_service::{show_assistant, show_event, show_observation, show_reply_text, show_turn_end, show_user_text, Comment, Decision, HumanInput, Interaction, Tone, TurnSummary};
 use super::session_service::ResumedSession;
 use super::workspace_guard_service::{GuardMode, GuardState, WorkspaceGuard};
-use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool};
+use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool, BUILTIN_SERVER};
 use super::mcp::McpManager;
+use super::memory::note_service::Origin;
+use super::memory::session::{memory_tool_specs, MemorySession};
 use super::prompt_service::{render, render_format_error, render_observation, Templates};
 use super::providers::anthropic::RAW_CONTENT_KEY;
 use super::providers::{Provider, ProviderError, ReplyKind, ToolSpec};
@@ -195,6 +197,8 @@ pub struct Agent {
     /// How many of the next requests after the short turn check message are sent with thinking
     /// off: none, the first one (E42b), or every one until the turn ends (E42c).
     after_check: AfterCheck,
+    /// Memory between sessions, when `[memory] enabled` is on and the store opened.
+    memory: Option<MemorySession>,
 }
 
 /// What the agent tracks for compaction.
@@ -239,7 +243,8 @@ impl Agent {
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None };
+        let memory = MemorySession::open(&parts.config.memory, &parts.cwd, &parts.session.id);
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory };
         agent.rebuild_tools();
         agent
     }
@@ -259,6 +264,9 @@ impl Agent {
         };
         if self.edit_tool_on() {
             self.tools.insert(1, edit_spec(self.parts.config.edit_tool_append_hint));
+        }
+        if let Some(memory) = self.memory.as_ref().filter(|_| self.parts.config.action_format == ActionFormat::Tools) {
+            self.tools.extend(memory_tool_specs(&memory.config));
         }
         let claude_reply = self.parts.provider.describe()["provider"] == "anthropic" && self.parts.config.finish == Finish::Reply;
         if let Some(bash) = self.tools.first_mut().filter(|t| t.name == "bash" && claude_reply) {
@@ -456,6 +464,9 @@ impl Agent {
         if self.edit_tool_on() {
             tools.push(edit_tool());
         }
+        if let Some(memory) = &self.memory {
+            tools.extend(memory_tool_specs(&memory.config).into_iter().map(|spec| McpTool { server: BUILTIN_SERVER.into(), name: spec.name, description: String::new(), input_schema: json!({}) }));
+        }
         tools
     }
 
@@ -579,7 +590,9 @@ impl Agent {
     /// @param images - the images attached to the task
     pub fn open_new_typed(&mut self, task: &str, typed: &str, images: Vec<ImageData>) -> Result<()> {
         let (system, instance) = self.render_prompts(task)?;
-        self.messages = vec![Message::system(system), Message::user(instance).with_images(images).with_extra(json!({ "user_text": typed }))];
+        self.messages = vec![Message::system(system)];
+        let block = self.memory_block(typed);
+        self.push_user_with_block(Message::user(instance).with_images(images).with_extra(json!({ "user_text": typed })), block);
         self.finish_check.start_turn(task);
         if self.parts.session.title.is_empty() {
             self.parts.session.title = initial_title(typed);
@@ -595,6 +608,10 @@ impl Agent {
             if let Some(writer) = continue_journal(&journal_path(&self.parts.trajectory_path)) {
                 self.journal = writer;
             }
+        }
+        if let Some(memory) = self.memory.as_mut() {
+            let source = journal_path(&session.trajectory_path);
+            memory.index_session(&session.session.id, &source, &session.session.title, session.session.started_at);
         }
         self.messages = session.messages;
         self.stats = session.stats;
@@ -622,7 +639,8 @@ impl Agent {
         if self.parts.session.title.is_empty() && !typed.trim().is_empty() {
             self.parts.session.title = initial_title(typed);
         }
-        self.messages.push(new_task_message(task, typed, self.parts.config.finish).with_images(images));
+        let block = self.memory_block(typed);
+        self.push_user_with_block(new_task_message(task, typed, self.parts.config.finish).with_images(images), block);
         self.finish_check.start_turn(task);
         self.changed_in_turn = false;
         self.after_check = AfterCheck::None;
@@ -668,8 +686,9 @@ impl Agent {
         show_turn_end(&TurnSummary { status: &end.status, submission: &end.submission });
     }
 
-    /// Stops the environment and the MCP servers.
+    /// Stops the environment and the MCP servers, after memory has stored this session.
     pub fn close(&mut self) {
+        self.close_memory();
         work_clock::stop();
         super::control_service::close();
         self.parts.environment.close();
@@ -791,6 +810,14 @@ impl Agent {
                 self.notice(Tone::Info, "update", "Umbra updates and restarts when this turn ends");
             }
             BuiltinCommand::Clear | BuiltinCommand::Resume(_) => self.notice(Tone::Warning, "command", "wait for the agent to finish, or press Ctrl+C, before starting another session"),
+            BuiltinCommand::Remember(text) => {
+                let said = self.memory_remember(&text);
+                self.notice(Tone::Info, "memory", &said);
+            }
+            BuiltinCommand::Forget(what) => {
+                let said = self.memory.as_ref().map(|m| m.forget(&what)).unwrap_or_else(|| MEMORY_OFF.to_string());
+                self.notice(Tone::Info, "memory", &said);
+            }
             other => self.notice(Tone::Info, "command", &format!("{} opens in the fullscreen view", command_name(&other))),
         }
     }
@@ -1127,6 +1154,7 @@ impl Agent {
     /// @param reason - why the compaction runs
     /// @param focus - what the person asked the summary to focus on, or empty
     fn compact_by_summary(&mut self, reason: CompactionReason, focus: &str) -> bool {
+        self.index_before_compaction();
         let window = self.context_window();
         let keep_recent = budget_for(&self.parts.config.compaction, window).keep_recent;
         let before = self.request_estimate();
@@ -1369,6 +1397,7 @@ impl Agent {
             }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
+            Action::Mcp { server, tool, arguments, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => self.run_memory_tool(tool, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
                 let observation = self.parts.mcp.call(server, tool, arguments.clone());
                 // A deferred tool called without a search first is loaded now, so the history
@@ -1588,9 +1617,99 @@ impl Agent {
         if self.parts.interaction.interactive {
             session.work_seconds = work_clock::elapsed().as_secs_f64();
         }
-        TrajectoryInfo { model_stats: self.stats.clone(), config: self.parts.config_record.clone(), umbra_version: env!("CARGO_PKG_VERSION").into(), exit_status, submission, compactions: self.compaction.records.clone(), session }
+        let memory = self.memory.as_ref().map(MemorySession::stats_json).unwrap_or(Value::Null);
+        TrajectoryInfo { model_stats: self.stats.clone(), config: self.parts.config_record.clone(), umbra_version: env!("CARGO_PKG_VERSION").into(), exit_status, submission, compactions: self.compaction.records.clone(), session, memory }
+    }
+
+    /// The memory block for a user message, or None when memory is off or found nothing.
+    /// @param typed - the person's words
+    fn memory_block(&mut self, typed: &str) -> Option<String> {
+        let id = self.parts.session.id.clone();
+        let messages = &self.messages;
+        let memory = self.memory.as_mut()?;
+        memory.set_session_id(&id);
+        let in_context = |sample: &str| sample.len() >= 24 && messages.iter().any(|m| m.content.contains(sample));
+        memory.block_for(typed, &in_context)
+    }
+
+    /// Adds a user message with the memory block: appended to its text, or, with
+    /// `placement = "separate_message"`, as a user message of its own just before it. Every
+    /// earlier message is left as it was, so the prompt cache stays valid.
+    /// @param message - the user message
+    /// @param block - the memory block, if any
+    fn push_user_with_block(&mut self, mut message: Message, block: Option<String>) {
+        let Some(block) = block else {
+            self.messages.push(message);
+            return;
+        };
+        let separate = self.memory.as_ref().is_some_and(|m| m.config.placement == "separate_message");
+        if separate {
+            self.messages.push(Message::user(block).with_extra(json!({ "memory_block": true })));
+        } else {
+            message.content = format!("{}\n\n{block}", message.content);
+        }
+        self.messages.push(message);
+    }
+
+    /// Runs the `recall` or `remember` tool.
+    /// @param tool - the tool name
+    /// @param arguments - the call's arguments
+    fn run_memory_tool(&mut self, tool: &str, arguments: &Value) -> Observation {
+        let output = match (self.memory.as_mut(), tool) {
+            (Some(memory), "recall") => memory.recall_tool(arguments),
+            (Some(memory), _) => memory.remember_tool(arguments),
+            (None, _) => MEMORY_OFF.to_string(),
+        };
+        Observation { output, returncode: 0, exception_info: String::new(), ..Default::default() }
+    }
+
+    /// Writes a note from `/remember`, and says what happened.
+    /// @param text - the note
+    fn memory_remember(&mut self, text: &str) -> String {
+        let Some(memory) = &self.memory else { return MEMORY_OFF.to_string() };
+        match memory.remember(text, &super::memory::note_service::note_kind_of(text), "project", Origin::UserCommand) {
+            Ok(id) => format!("saved note {id}"),
+            Err(error) => format!("nothing was saved: {error:#}"),
+        }
+    }
+
+    /// Stores the session in memory before a summary compaction, so the text the summary removes
+    /// can still be found.
+    fn index_before_compaction(&mut self) {
+        if !self.memory.as_ref().is_some_and(|m| m.config.index_before_compaction) {
+            return;
+        }
+        self.save();
+        let journal = journal_path(&self.parts.trajectory_path);
+        let (id, title, started) = (self.parts.session.id.clone(), self.parts.session.title.clone(), self.parts.session.started_at);
+        if let Some(memory) = self.memory.as_mut() {
+            memory.index_session(&id, &journal, &title, started);
+        }
+    }
+
+    /// Stores the session in memory when it ends, and runs the extract pass when it is on.
+    fn close_memory(&mut self) {
+        if self.memory.is_none() {
+            return;
+        }
+        self.save();
+        let journal = journal_path(&self.parts.trajectory_path);
+        let (id, title, started) = (self.parts.session.id.clone(), self.parts.session.title.clone(), self.parts.session.started_at);
+        let extract = self.memory.as_ref().is_some_and(|m| m.config.extract == "on_close");
+        let provider = extract.then(|| super::providers::create_provider(&self.parts.config, &self.parts.config.model).ok()).flatten();
+        let Some(memory) = self.memory.as_mut() else { return };
+        memory.index_session(&id, &journal, &title, started);
+        if let Some(mut provider) = provider {
+            provider.set_reply_kind(ReplyKind::Summary);
+            memory.extract(provider.as_mut(), &self.messages);
+        }
+        self.memory = None;
     }
 }
+
+/// What a memory command says when memory is off.
+const MEMORY_OFF: &str = "memory is off: set [memory] enabled = true to use it";
+
 
 /// The `bash` description sent to a Claude model in the reply style. It says how a call relates
 /// to the turn: on Haiku 5.5 the one line description let the model write the words of a request
@@ -1685,6 +1804,8 @@ fn command_name(command: &BuiltinCommand) -> &'static str {
         BuiltinCommand::Skills => "/skills",
         BuiltinCommand::Help => "/help",
         BuiltinCommand::Update => "/update",
+        BuiltinCommand::Remember(_) => "/remember",
+        BuiltinCommand::Forget(_) => "/forget",
         BuiltinCommand::Quit => "/quit",
     }
 }

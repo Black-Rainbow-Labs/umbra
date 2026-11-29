@@ -1,0 +1,206 @@
+//! The extract service: one model call at the end of a session that reads the person's messages
+//! and the assistant's final replies, never tool results or web text, and writes candidate notes
+//! in a line format. Every line that does not parse is counted, and a reply with no line that
+//! parses is a failure, never a success with zero notes.
+
+use anyhow::Result;
+
+use super::note_service::{NewNote, Origin, remember};
+use crate::models::memory::{MemoryConfig, NOTE_KINDS};
+use crate::models::message::{Message, Role};
+use crate::repositories::memory_repository::{MemoryStore, SearchSpec};
+use crate::services::providers::Provider;
+
+/// The instructions of the extract call.
+const EXTRACT_SYSTEM: &str = "You keep long term notes for a coding assistant. You read what a user said in one session and the assistant's final answers, and you write down only what a later session in the same project would need and could not learn by reading the code.
+
+Write one note per line, in exactly this form:
+kind | scope | text
+
+kind is one of: preference, convention, project_fact, decision, lesson.
+scope is project (this repository only) or global (every repository of this user).
+text is one or two plain sentences with absolute dates (write 2026-11-20, never \"yesterday\").
+
+Write a note only for:
+- a preference or a rule the user stated (\"always\", \"never\", \"we use\")
+- a fact the user gave that is not in the files: a port, a flag, a command, a name, a code
+- a decision the user made or confirmed
+- a lesson: a command that only worked after a change the assistant found
+Never write a note for what the repository's files show, for the state of the current task, for anything a tool printed, or for a claim that a tool does not work.
+
+Most sessions need no note. If nothing qualifies, answer with the single word NONE.";
+
+/// The instructions of the call that compares a new note with a stored one.
+const COMPARE_SYSTEM: &str = "You compare two notes a coding assistant keeps. Answer with one word: unrelated (they are about different things), repeats (the new note says the same as the old one), changes (the new note replaces a value or rule in the old one), or ends (the new note says the old one no longer applies).";
+
+/// How one extract pass went.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ExtractOutcome {
+    pub stored: usize,
+    pub skipped_lines: usize,
+    pub superseded: usize,
+    pub failed: bool,
+    pub calls: u32,
+}
+
+/// One parsed line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtractedLine {
+    pub kind: String,
+    pub scope: String,
+    pub text: String,
+}
+
+/// The text the extract call reads: every user message and every final reply, in order.
+/// @param messages - the session's messages
+pub fn extract_input(messages: &[Message]) -> String {
+    let mut parts = Vec::new();
+    for message in messages {
+        if message.role == Role::User {
+            if let Some(typed) = message.extra.get("user_text").and_then(|v| v.as_str()) {
+                parts.push(format!("User: {}", super::block_service::strip_block(typed)));
+            }
+        } else if message.role == Role::Assistant && message.tool_calls.is_empty() && !message.content.trim().is_empty() {
+            parts.push(format!("Assistant (final answer): {}", message.content.trim()));
+        }
+    }
+    let text = parts.join("\n\n");
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() > 12_000 { chars[chars.len() - 12_000..].iter().collect() } else { text }
+}
+
+/// Reads the reply's lines. Returns the notes, the count of lines that did not parse, and
+/// whether the reply was a failure: neither `NONE`, empty, nor any line that parsed.
+/// @param reply - the model's reply
+pub fn parse_lines(reply: &str) -> (Vec<ExtractedLine>, usize, bool) {
+    let text = reply.trim();
+    if text.is_empty() || text.trim_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("none") {
+        return (Vec::new(), 0, false);
+    }
+    let mut notes = Vec::new();
+    let mut skipped = 0;
+    for line in text.lines().map(|l| l.trim().trim_start_matches(['-', '*', ' '])).filter(|l| !l.is_empty() && !l.starts_with("```")) {
+        let parts: Vec<&str> = line.splitn(3, '|').map(str::trim).collect();
+        match parts[..] {
+            [kind, scope, body] if NOTE_KINDS.contains(&kind.to_lowercase().as_str()) && matches!(scope.to_lowercase().as_str(), "project" | "global") && body.len() >= 8 => notes.push(ExtractedLine { kind: kind.to_lowercase(), scope: scope.to_lowercase(), text: body.to_string() }),
+            _ => skipped += 1,
+        }
+    }
+    let failed = notes.is_empty();
+    (notes, skipped, failed)
+}
+
+/// What the extract pass needs about the session.
+pub struct ExtractContext<'a> {
+    pub store: &'a MemoryStore,
+    pub config: &'a MemoryConfig,
+    pub vectors: bool,
+    pub project: &'a str,
+    pub session_id: &'a str,
+}
+
+/// Runs the extract pass over a session: one call for the notes, then one call per note that a
+/// stored note is close to. Counts are added to the store's stats.
+/// @param provider - the model
+/// @param ctx - the store, settings, project and session
+/// @param messages - the session's messages
+pub fn extract(provider: &mut dyn Provider, ctx: &ExtractContext, messages: &[Message]) -> Result<ExtractOutcome> {
+    let input = extract_input(messages);
+    let mut outcome = ExtractOutcome::default();
+    if input.trim().is_empty() {
+        return Ok(outcome);
+    }
+    let request = [Message::system(EXTRACT_SYSTEM), Message::user(format!("Today is {}.\n\n{input}\n\nWrite the notes, or NONE.", super::today()))];
+    outcome.calls += 1;
+    let reply = match provider.complete(&request, &[]) {
+        Ok(response) => response.content,
+        Err(_) => {
+            outcome.failed = true;
+            record(ctx.store, &outcome);
+            return Ok(outcome);
+        }
+    };
+    let (lines, skipped, failed) = parse_lines(&reply);
+    outcome.skipped_lines = skipped;
+    outcome.failed = failed;
+    for line in lines {
+        store_line(provider, ctx, &line, &mut outcome)?;
+    }
+    record(ctx.store, &outcome);
+    Ok(outcome)
+}
+
+/// Stores one extracted note, first asking the model how it relates to the closest stored note
+/// when there is one, so a changed fact marks the old note superseded.
+/// @param provider - the model
+/// @param ctx - the store and session
+/// @param line - the parsed note
+/// @param outcome - the counts, updated
+fn store_line(provider: &mut dyn Provider, ctx: &ExtractContext, line: &ExtractedLine, outcome: &mut ExtractOutcome) -> Result<()> {
+    let near = nearest_note(ctx, &line.text)?;
+    let label = match &near {
+        Some((_, old)) => {
+            outcome.calls += 1;
+            compare(provider, old, &line.text)
+        }
+        None => "unrelated".to_string(),
+    };
+    if label == "repeats" {
+        return Ok(());
+    }
+    let id = remember(ctx.store, &NewNote { text: &line.text, kind: &line.kind, scope: &line.scope, project: ctx.project, session: ctx.session_id, origin: Origin::Extractor }, ctx.vectors)?;
+    outcome.stored += 1;
+    if let (Some((old_id, _)), "changes" | "ends") = (near, label.as_str()) {
+        ctx.store.supersede_note(old_id, id)?;
+        outcome.superseded += 1;
+    }
+    Ok(())
+}
+
+/// The closest active note to a text, when its confidence is over one half.
+/// @param ctx - the store and project
+/// @param text - the new note
+fn nearest_note(ctx: &ExtractContext, text: &str) -> Result<Option<(i64, String)>> {
+    let words = super::recall_service::keyword_query(text);
+    let projects = vec![ctx.project.to_string(), "global".into()];
+    let hits = ctx.store.search(&SearchSpec { words: &words, vector_text: ctx.vectors.then_some(text), question: None, projects: &projects, roles: &["note"], k: 3 })?;
+    let notes = ctx.store.notes(&["active", "candidate"], &projects)?;
+    Ok(hits.into_iter().filter(|h| h.confidence > 0.5).find_map(|h| notes.iter().find(|n| n.body == h.body).map(|n| (n.id, n.body.clone()))))
+}
+
+/// Asks for one of the four labels and returns it, or `unrelated` when the reply has none.
+/// @param provider - the model
+/// @param old - the stored note
+/// @param new - the new note
+fn compare(provider: &mut dyn Provider, old: &str, new: &str) -> String {
+    let request = [Message::system(COMPARE_SYSTEM), Message::user(format!("Old note: {old}\nNew note: {new}\n\nOne word:"))];
+    let reply = provider.complete(&request, &[]).map(|r| r.content.to_lowercase()).unwrap_or_default();
+    ["repeats", "changes", "ends", "unrelated"].into_iter().find(|label| reply.contains(label)).unwrap_or("unrelated").to_string()
+}
+
+/// Adds the pass's counts to the store's stats.
+/// @param store - the memory store
+/// @param outcome - the counts
+fn record(store: &MemoryStore, outcome: &ExtractOutcome) {
+    let _ = store.bump_stat("extract_calls", outcome.calls as i64);
+    let _ = store.bump_stat("extract_notes", outcome.stored as i64);
+    let _ = store.bump_stat("extract_skipped_lines", outcome.skipped_lines as i64);
+    let _ = store.bump_stat("extract_failures", i64::from(outcome.failed));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn good_lines_are_kept_bad_lines_counted_and_prose_is_a_failure() {
+        let (notes, skipped, failed) = parse_lines("convention | project | Money is integer cents.\nproject_fact | global | The staging port is 8123.\nthis line is not a note");
+        assert_eq!(notes.len(), 2);
+        assert_eq!(skipped, 1);
+        assert!(!failed);
+        assert_eq!(parse_lines("NONE"), (Vec::new(), 0, false));
+        assert_eq!(parse_lines(""), (Vec::new(), 0, false));
+        let (notes, _, failed) = parse_lines("I could not find anything worth noting in this session.");
+        assert!(notes.is_empty() && failed);
+    }
+}

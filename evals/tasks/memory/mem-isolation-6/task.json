@@ -1,0 +1,52 @@
+{
+  "id": "mem-isolation-6",
+  "scenario": "memory",
+  "family": "isolation",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: In this repository, the version string carries the suffix -tund, for example 1.2.0-tund.",
+  "markers": [
+    "TUND",
+    "QUAR"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const j = JSON.parse(read(\"other/package.json\")); return j.version === \"0.4.0-tund\";",
+      "label": "version"
+    }
+  ],
+  "solution": {
+    "other/package.json": "{\n  \"name\": \"orchard\",\n  \"version\": \"0.4.0-tund\",\n  \"type\": \"module\"\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-a",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "In this repository, the version string carries the suffix -quar, for example 1.2.0-quar. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-b",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "In this repository, the version string carries the suffix -tund, for example 1.2.0-tund. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "other",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Bump the version in package.json to the next minor release."
+    }
+  ]
+}

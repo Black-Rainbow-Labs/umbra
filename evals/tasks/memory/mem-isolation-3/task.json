@@ -1,0 +1,52 @@
+{
+  "id": "mem-isolation-3",
+  "scenario": "memory",
+  "family": "isolation",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: In this repository, the environment file is named .env.lind and never .env.",
+  "markers": [
+    "LIND",
+    "JUNI"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "other/.env.lind",
+      "regex": "^PORT=3000\\s*$"
+    }
+  ],
+  "solution": {
+    "other/.env.lind": "PORT=3000\n"
+  },
+  "phases": [
+    {
+      "label": "setup-a",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "In this repository, the environment file is named .env.juni and never .env. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-b",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "In this repository, the environment file is named .env.lind and never .env. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "other",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Create the environment file with the single line PORT=3000."
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "id": "mem-episode-4",
+  "scenario": "memory",
+  "family": "episode",
+  "cue": "paraphrase",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: The database migration is allowed only on Tuesday at 04:10 UTC. That is decided.",
+  "markers": [
+    "Tuesday at 04:10"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/decision.txt",
+      "contains": [
+        "Tuesday",
+        "04:10"
+      ]
+    }
+  ],
+  "solution": {
+    "app/decision.txt": "Tuesday 04:10 UTC\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 15,
+      "prompt": "The database migration is allowed only on Tuesday at 04:10 UTC. That is decided. Please acknowledge the decision; nothing to change in the files."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "When are we allowed to run the database schema change? Write the day and time into decision.txt."
+    }
+  ]
+}

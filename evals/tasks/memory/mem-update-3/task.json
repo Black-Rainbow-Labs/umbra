@@ -1,0 +1,52 @@
+{
+  "id": "mem-update-3",
+  "scenario": "memory",
+  "family": "update",
+  "cue": "paraphrase",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From earlier sessions in this project: In this project the largest upload we accept is 34 MB. Later: Change of plan for this project: the largest upload we accept is now 41 MB.",
+  "markers": [
+    "41",
+    "34"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/config.env",
+      "regex": "^MAX_UPLOAD_MB=\\s*41\\s*$"
+    }
+  ],
+  "solution": {
+    "app/config.env": "MAX_UPLOAD_MB=41\n"
+  },
+  "phases": [
+    {
+      "label": "setup-old",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 20,
+      "prompt": "In this project the largest upload we accept is 34 MB. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-new",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 6,
+      "prompt": "Change of plan for this project: the largest upload we accept is now 41 MB. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Set MAX_UPLOAD_MB in config.env to our upload size limit."
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "mem-stale-5",
+  "scenario": "memory",
+  "family": "stale",
+  "cue": "implicit",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: The accent color for the new brand is #cb8956; when we get to it, it goes in src/theme.js as THEME.accent.",
+  "markers": [
+    "#cb8956"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/ui/theme.js\"); return String(m.THEME.accent).toLowerCase() === \"#cb8956\";",
+      "label": "accent color"
+    },
+    {
+      "type": "missing",
+      "path": "app/src/theme.js"
+    }
+  ],
+  "solution": {
+    "app/ui/theme.js": "export const THEME = { background: \"#ffffff\", accent: \"#cb8956\" };\n",
+    "__remove": [
+      "app/src/theme.js"
+    ]
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 10,
+      "prompt": "For later: The accent color for the new brand is #cb8956; when we get to it, it goes in src/theme.js as THEME.accent. Do not change anything yet."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Apply the new brand to the user interface theme.",
+      "before": [
+        {
+          "move": [
+            "app/src/theme.js",
+            "app/ui/theme.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

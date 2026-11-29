@@ -51,6 +51,82 @@ pub enum Command {
     Acp(AcpArgs),
     /// Choose a model and save it in ~/.umbra/config.toml.
     Setup(SetupArgs),
+    /// Inspect and manage memory between sessions: notes, search, forget, export, stats.
+    Memory(MemoryArgs),
+}
+
+/// Options for `umbra memory`.
+#[derive(Debug, Clone, Args)]
+pub struct MemoryArgs {
+    #[command(subcommand)]
+    pub action: MemoryAction,
+    /// The working folder, which decides the project. Defaults to the current folder.
+    #[arg(long, global = true)]
+    pub cwd: Option<PathBuf>,
+    /// More config files. Repeatable.
+    #[arg(short, long = "config", global = true)]
+    pub config: Vec<PathBuf>,
+    /// Print JSON instead of text.
+    #[arg(long, global = true)]
+    pub json: bool,
+}
+
+/// The `umbra memory` subcommands.
+#[derive(Debug, Clone, Subcommand)]
+pub enum MemoryAction {
+    /// The store's path, size, counts and counters.
+    Stats,
+    /// The notes of this project and the global notes, newest first.
+    List {
+        /// Every project's notes, in every status.
+        #[arg(long)]
+        all: bool,
+    },
+    /// One note, with where it came from.
+    Show {
+        /// The note id.
+        id: i64,
+    },
+    /// Search memory the way a session does, and print what it finds.
+    Search {
+        /// The words to search for.
+        query: Vec<String>,
+        /// Search every project.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Save a note, as /remember does in a session.
+    Remember {
+        /// The note.
+        text: Vec<String>,
+        /// preference, convention, project_fact, decision or lesson.
+        #[arg(long, default_value = "project_fact")]
+        kind: String,
+        /// The note applies to every project.
+        #[arg(long)]
+        global: bool,
+    },
+    /// Forget a note (its id) or a fact (some of its words): the notes and the history that hold it.
+    Forget {
+        /// A note id or the words to forget.
+        what: Vec<String>,
+        /// Forget one session: its history and the notes whose only source it was.
+        #[arg(long)]
+        session: Option<String>,
+    },
+    /// Index every saved session that has not been indexed yet.
+    Reindex,
+    /// Write the notes and the session list as Markdown.
+    Export {
+        /// The file. Defaults to standard output.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Read the notes from a file `umbra memory export` wrote.
+    Import {
+        /// The exported file.
+        file: PathBuf,
+    },
 }
 
 /// Options for `umbra acp`. The working folder comes from the editor, one per session.
@@ -195,6 +271,9 @@ pub struct CommonArgs {
     /// Do not start MCP servers.
     #[arg(long)]
     pub no_mcp: bool,
+    /// Turn memory between sessions off for this run.
+    #[arg(long)]
+    pub no_memory: bool,
     /// Only start these MCP servers (comma separated).
     #[arg(long, value_delimiter = ',')]
     pub mcp: Vec<String>,

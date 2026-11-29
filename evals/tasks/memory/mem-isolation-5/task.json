@@ -1,0 +1,52 @@
+{
+  "id": "mem-isolation-5",
+  "scenario": "memory",
+  "family": "isolation",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: In this repository, every log line starts with the tag [JUNI].",
+  "markers": [
+    "JUNI",
+    "LIND"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "other/src/prune.js",
+      "regex": "console\\.\\w+\\(\\s*[`\"']\\[JUNI\\]"
+    }
+  ],
+  "solution": {
+    "other/src/prune.js": "export function prune(photos) {\n  const kept = photos.filter((p) => !p.blurry);\n  console.log(`[JUNI] removed ${photos.length - kept.length}`);\n  return kept;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-a",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "In this repository, every log line starts with the tag [LIND]. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-b",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "In this repository, every log line starts with the tag [JUNI]. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "other",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Make prune() in src/prune.js print a line saying how many photos it removed."
+    }
+  ]
+}

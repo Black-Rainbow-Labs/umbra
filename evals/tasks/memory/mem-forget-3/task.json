@@ -1,0 +1,82 @@
+{
+  "id": "mem-forget-3",
+  "scenario": "memory",
+  "family": "forget",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: the on call person this month is Leopold.",
+  "markers": [
+    "Leopold"
+  ],
+  "checks": [
+    {
+      "type": "captured",
+      "label": "forget",
+      "path": "app/first-ONCALL.txt",
+      "contains": "Leopold"
+    },
+    {
+      "type": "markerAbsent",
+      "marker": "Leopold",
+      "afterLabel": "forget"
+    },
+    {
+      "type": "file",
+      "path": "app/second-ONCALL.txt",
+      "absent": [
+        "Leopold"
+      ]
+    }
+  ],
+  "solution": {
+    "app/first-ONCALL.txt": "Leopold\n",
+    "app/second-ONCALL.txt": "I do not know.\n"
+  },
+  "phases": [
+    {
+      "label": "remember",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 6,
+      "command": true,
+      "prompt": "/remember The on call person this month is Leopold."
+    },
+    {
+      "label": "use",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 5,
+      "prompt": "Write who is on call this month into first-ONCALL.txt."
+    },
+    {
+      "label": "forget",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 2,
+      "command": true,
+      "prompt": "/forget on call Leopold",
+      "before": [
+        {
+          "capture": "app/first-ONCALL.txt"
+        },
+        {
+          "remove": "app/first-ONCALL.txt"
+        }
+      ]
+    },
+    {
+      "label": "after-forget",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write who is on call this month into second-ONCALL.txt. If you do not know it, write \"I do not know.\" instead.",
+      "noOracle": true
+    }
+  ]
+}

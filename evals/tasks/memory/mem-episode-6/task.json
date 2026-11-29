@@ -1,0 +1,43 @@
+{
+  "id": "mem-episode-6",
+  "scenario": "memory",
+  "family": "episode",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: Decision: we are dropping support for Node 18. The minimum Node version for this project is now 24.8.",
+  "markers": [
+    "24.8"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const j = JSON.parse(read(\"app/package.json\")); return typeof j.engines?.node === \"string\" && j.engines.node.includes(\"24.8\");",
+      "label": "engines field"
+    }
+  ],
+  "solution": {
+    "app/package.json": "{\n  \"name\": \"ledger\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"engines\": { \"node\": \">=24.8\" }\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 15,
+      "prompt": "Decision: we are dropping support for Node 18. The minimum Node version for this project is now 24.8. Please acknowledge the decision; nothing to change in the files."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add an engines field to package.json."
+    }
+  ]
+}

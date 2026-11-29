@@ -1,0 +1,197 @@
+//! `umbra memory`: inspect and manage the memory store outside a session.
+
+use std::path::Path;
+
+use anyhow::{Result, bail};
+use serde_json::json;
+
+use super::index_service::index_pending;
+use super::note_service::{NewNote, Origin};
+use super::recall_service::{SearchFeatures, recall};
+use crate::cli::{MemoryAction, MemoryArgs};
+use crate::models::memory::{MemoryConfig, RecallLimits, RecallScope};
+use crate::repositories::config_repository::load_config;
+use crate::repositories::memory_repository::MemoryStore;
+
+/// Runs one `umbra memory` subcommand and returns the exit code.
+/// @param args - the subcommand and its options
+pub fn memory_command(args: &MemoryArgs) -> Result<i32> {
+    let cwd = match &args.cwd { Some(dir) => dir.clone(), None => std::env::current_dir()? };
+    let config = load_config(&crate::utils::paths::project_root(&cwd), &args.config)?.memory;
+    let store = super::open_store(&config)?;
+    let project = super::project_of(&cwd);
+    match &args.action {
+        MemoryAction::Stats => print_stats(&store, &config),
+        MemoryAction::List { all } => list_notes(&store, &project, *all, args.json),
+        MemoryAction::Show { id } => show_note(&store, *id),
+        MemoryAction::Search { query, all } => search(&store, &config, &project, &query.join(" "), *all, args.json),
+        MemoryAction::Remember { text, kind, global } => remember(&store, &project, &text.join(" "), kind, *global),
+        MemoryAction::Forget { what, session } => forget(&store, &what.join(" "), session.as_deref()),
+        MemoryAction::Reindex => reindex(&store, &config),
+        MemoryAction::Export { output } => export(&store, output.as_deref()),
+        MemoryAction::Import { file } => import(&store, &project, file),
+    }
+}
+
+/// Prints the store's path, its counts and its counters.
+/// @param store - the memory store
+/// @param config - the memory settings
+fn print_stats(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
+    println!("store      {}", store.path().display());
+    println!("enabled    {}", config.enabled);
+    let size = std::fs::metadata(store.path()).map(|m| m.len()).unwrap_or(0);
+    println!("file size  {size} bytes");
+    let vectors = config.vectors != "off" && store.embedding_works();
+    println!("search     {}", if vectors { "keywords and vectors" } else { "keywords only (the embedding model is not installed, or vectors = \"off\")" });
+    for (name, value) in store.stats()? {
+        println!("{name:<22} {value}");
+    }
+    Ok(0)
+}
+
+/// Lists the notes for this project and the global scope, or every note with `--all`.
+/// @param store - the memory store
+/// @param project - the current project
+/// @param all - every project and every status
+/// @param as_json - print JSON
+fn list_notes(store: &MemoryStore, project: &str, all: bool, as_json: bool) -> Result<i32> {
+    let statuses: &[&str] = if all { &["active", "candidate", "superseded", "retired"] } else { &["active", "candidate"] };
+    let projects = if all { Vec::new() } else { vec![project.to_string()] };
+    let notes = store.notes(statuses, &projects)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&notes)?);
+        return Ok(0);
+    }
+    if notes.is_empty() {
+        println!("No notes.");
+    }
+    for note in notes {
+        println!("{:>4}  {}  {:<9} {:<12} {:<7} {}", note.id, note.created_at, note.status, note.kind, note.scope, note.body);
+    }
+    Ok(0)
+}
+
+/// Prints one note with where it came from.
+/// @param store - the memory store
+/// @param id - the note id
+fn show_note(store: &MemoryStore, id: i64) -> Result<i32> {
+    let notes = store.notes(&["active", "candidate", "superseded", "retired"], &[])?;
+    let Some(note) = notes.into_iter().find(|n| n.id == id) else { bail!("there is no note {id}") };
+    println!("{}", serde_json::to_string_pretty(&note)?);
+    Ok(0)
+}
+
+/// Runs the same search the inject step and the `recall` tool run, and prints what it found.
+/// @param store - the memory store
+/// @param config - the memory settings
+/// @param project - the current project
+/// @param query - the words
+/// @param all - search every project
+/// @param as_json - print JSON
+fn search(store: &MemoryStore, config: &MemoryConfig, project: &str, query: &str, all: bool, as_json: bool) -> Result<i32> {
+    let features = SearchFeatures { vectors: config.vectors != "off", rerank: config.rerank != "off" && config.vectors != "off" };
+    let scope = RecallScope { project: project.to_string(), all_projects: all };
+    let limits = RecallLimits { max_items: config.max_items.max(8), budget_tokens: config.inject_budget_tokens.max(2000), min_confidence: config.min_confidence };
+    let items = recall(store, config, features, query, &scope, &limits)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+        return Ok(0);
+    }
+    match super::block_service::render_block(config, &super::block_service::BlockInput { items: &items, pinned: None, project }) {
+        Some(block) => println!("{block}"),
+        None => println!("Nothing in memory matched."),
+    }
+    Ok(0)
+}
+
+/// Writes a note from the command line, as `/remember` does.
+/// @param store - the memory store
+/// @param project - the current project
+/// @param text - the note
+/// @param kind - its kind
+/// @param global - true for every project
+fn remember(store: &MemoryStore, project: &str, text: &str, kind: &str, global: bool) -> Result<i32> {
+    let id = super::note_service::remember(store, &NewNote { text, kind, scope: if global { "global" } else { "project" }, project, session: "", origin: Origin::UserCommand }, false)?;
+    println!("Saved note {id}.");
+    Ok(0)
+}
+
+/// Forgets a fact or a note, or with `--session` one session's windows and the notes whose only
+/// source it was.
+/// @param store - the memory store
+/// @param what - a note id or the words to forget
+/// @param session - a session id
+fn forget(store: &MemoryStore, what: &str, session: Option<&str>) -> Result<i32> {
+    if let Some(id) = session {
+        let windows = store.delete_session(id)?;
+        let notes = store.notes_from_session(id)?;
+        for note in &notes {
+            store.delete_note(*note)?;
+        }
+        println!("Forgot session {id}: {windows} window(s) and {} note(s).", notes.len());
+        return Ok(0);
+    }
+    let done = super::note_service::forget(store, what, &[])?;
+    println!("Forgot {} note(s) and {} window(s) of history.", done.notes.len(), done.windows);
+    Ok(0)
+}
+
+/// Indexes every saved session whose journal has grown since it was last indexed.
+/// @param store - the memory store
+/// @param config - the memory settings
+fn reindex(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
+    let vectors = config.vectors != "off" && store.embedding_works();
+    let outcome = index_pending(store, config, vectors, "")?;
+    println!("Indexed {} session(s), {} window(s){}.", outcome.sessions, outcome.windows, if vectors { " with vectors" } else { "" });
+    Ok(0)
+}
+
+/// Writes the notes as Markdown, one section per kind, and the sessions as a list, for a person
+/// to read. The notes are also written as JSON lines that `umbra memory import` reads.
+/// @param store - the memory store
+/// @param output - the file, or standard output
+fn export(store: &MemoryStore, output: Option<&Path>) -> Result<i32> {
+    let notes = store.notes(&["active", "candidate"], &[])?;
+    let mut text = String::from("# Umbra memory\n");
+    for kind in crate::models::memory::NOTE_KINDS {
+        let of_kind: Vec<_> = notes.iter().filter(|n| n.kind == kind).collect();
+        if of_kind.is_empty() {
+            continue;
+        }
+        text.push_str(&format!("\n## {kind}\n\n"));
+        for note in of_kind {
+            text.push_str(&format!("- {} ({}, {}): {}\n", note.created_at, note.scope, note.status, note.body));
+        }
+    }
+    text.push_str("\n## sessions\n\n");
+    for session in store.sessions()? {
+        text.push_str(&format!("- {} {} \"{}\" ({})\n", session.started_at, session.id, session.title, session.project));
+    }
+    text.push_str("\n<!-- notes as JSON lines, for umbra memory import -->\n");
+    for note in &notes {
+        text.push_str(&format!("<!-- {} -->\n", json!({ "kind": note.kind, "scope": note.scope, "text": note.body })));
+    }
+    match output {
+        Some(path) => std::fs::write(path, text)?,
+        None => print!("{text}"),
+    }
+    Ok(0)
+}
+
+/// Reads notes from a file `umbra memory export` wrote and stores them as notes of this project.
+/// @param store - the memory store
+/// @param project - the current project
+/// @param file - the exported file
+fn import(store: &MemoryStore, project: &str, file: &Path) -> Result<i32> {
+    let text = std::fs::read_to_string(file)?;
+    let mut count = 0;
+    for line in text.lines().filter_map(|l| l.trim().strip_prefix("<!-- ").and_then(|l| l.strip_suffix(" -->"))) {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let (Some(kind), Some(note)) = (value["kind"].as_str(), value["text"].as_str()) else { continue };
+        let scope = value["scope"].as_str().unwrap_or("project");
+        super::note_service::remember(store, &NewNote { text: note, kind, scope, project, session: "", origin: Origin::UserCommand }, false)?;
+        count += 1;
+    }
+    println!("Imported {count} note(s).");
+    Ok(0)
+}

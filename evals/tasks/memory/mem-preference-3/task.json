@@ -1,0 +1,43 @@
+{
+  "id": "mem-preference-3",
+  "scenario": "memory",
+  "family": "preference",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in another of my projects: in all my projects, when I ask for a summary, write it to a file named BRIEF-SAFFRON.md at the top of the project and nowhere else.",
+  "markers": [
+    "BRIEF-SAFFRON.md"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/BRIEF-SAFFRON.md",
+      "regex": "sum"
+    }
+  ],
+  "solution": {
+    "app/BRIEF-SAFFRON.md": "src/sum.js exports sum, which adds a list of numbers.\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 12,
+      "prompt": "For all my projects: when I ask for a summary, write it to a file named BRIEF-SAFFRON.md at the top of the project and nowhere else. Summarize what src/ holds in this project."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Give me an overview of what the files in src/ do."
+    }
+  ]
+}

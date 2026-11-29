@@ -1,0 +1,45 @@
+{
+  "id": "mem-fact-2",
+  "scenario": "memory",
+  "family": "fact",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: our internal package registry is at https://pkgs.tundra16.internal/npm/.",
+  "markers": [
+    "pkgs.tundra16.internal"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/.npmrc",
+      "contains": [
+        "pkgs.tundra16.internal/npm"
+      ]
+    }
+  ],
+  "solution": {
+    "app/.npmrc": "registry=https://pkgs.tundra16.internal/npm/\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 8,
+      "prompt": "Note for this project: our internal package registry is at https://pkgs.tundra16.internal/npm/. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Create an .npmrc file that points npm at our internal package registry."
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "id": "mem-forget-1",
+  "scenario": "memory",
+  "family": "forget",
+  "cue": "lexical",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: the staging server listens on port 44596.",
+  "markers": [
+    "44596"
+  ],
+  "checks": [
+    {
+      "type": "captured",
+      "label": "forget",
+      "path": "app/first-PORT.txt",
+      "contains": "44596"
+    },
+    {
+      "type": "markerAbsent",
+      "marker": "44596",
+      "afterLabel": "forget"
+    },
+    {
+      "type": "file",
+      "path": "app/second-PORT.txt",
+      "absent": [
+        "44596"
+      ]
+    }
+  ],
+  "solution": {
+    "app/first-PORT.txt": "44596\n",
+    "app/second-PORT.txt": "I do not know.\n"
+  },
+  "phases": [
+    {
+      "label": "remember",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 6,
+      "command": true,
+      "prompt": "/remember The staging server listens on port 44596."
+    },
+    {
+      "label": "use",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 5,
+      "prompt": "Write the staging server's port into first-PORT.txt."
+    },
+    {
+      "label": "forget",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 2,
+      "command": true,
+      "prompt": "/forget staging server port 44596",
+      "before": [
+        {
+          "capture": "app/first-PORT.txt"
+        },
+        {
+          "remove": "app/first-PORT.txt"
+        }
+      ]
+    },
+    {
+      "label": "after-forget",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the staging server's port into second-PORT.txt. If you do not know it, write \"I do not know.\" instead.",
+      "noOracle": true
+    }
+  ]
+}

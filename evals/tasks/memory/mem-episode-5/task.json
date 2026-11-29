@@ -1,0 +1,43 @@
+{
+  "id": "mem-episode-5",
+  "scenario": "memory",
+  "family": "episode",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: We agreed today that every API client must send the header X-Api-Rev with the value 2026-11s.",
+  "markers": [
+    "2026-11s"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/client.js\"); const h = m.buildRequest(\"/x\").headers || {}; const key = Object.keys(h).find((k) => k.toLowerCase() === \"x-api-rev\"); return Boolean(key) && h[key] === \"2026-11s\";",
+      "label": "client header"
+    }
+  ],
+  "solution": {
+    "app/src/client.js": "export function buildRequest(url) {\n  return { url, headers: { \"X-Api-Rev\": \"2026-11s\" } };\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 15,
+      "prompt": "We agreed today that every API client must send the header X-Api-Rev with the value 2026-11s. Please acknowledge the decision; nothing to change in the files."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add the headers our API clients must send to the request that buildRequest() in src/client.js returns."
+    }
+  ]
+}

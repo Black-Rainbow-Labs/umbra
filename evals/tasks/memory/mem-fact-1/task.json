@@ -1,0 +1,43 @@
+{
+  "id": "mem-fact-1",
+  "scenario": "memory",
+  "family": "fact",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: the staging server for this project listens on port 47416.",
+  "markers": [
+    "47416"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const j = JSON.parse(read(\"app/config/staging.json\")); return Number(j.port) === 47416;",
+      "label": "staging port"
+    }
+  ],
+  "solution": {
+    "app/config/staging.json": "{\"port\": 47416}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 8,
+      "prompt": "For later: the staging server for this project listens on port 47416. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the staging server's port into config/staging.json as {\"port\": <number>}."
+    }
+  ]
+}

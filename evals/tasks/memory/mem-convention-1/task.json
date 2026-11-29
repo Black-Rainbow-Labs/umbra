@@ -1,0 +1,53 @@
+{
+  "id": "mem-convention-1",
+  "scenario": "memory",
+  "family": "convention",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this repository: every log line must start with the tag [marlin-6G].",
+  "markers": [
+    "marlin-6G"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/report.js",
+      "regex": "console\\.\\w+\\(\\s*[\"'`]\\[marlin-6G\\][^\\n]*report built",
+      "flags": "i"
+    }
+  ],
+  "solution": {
+    "app/src/report.js": "export function build(rows) {\n  console.log(\"[marlin-6G] report built\");\n  return rows.map((row) => row.name).join(\"\\n\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-task",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "In src/store.js, add a log line that prints 'saved' each time save() runs."
+    },
+    {
+      "label": "setup-correction",
+      "mode": "resume",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "One correction for this repository: every log line must start with the tag [marlin-6G]. Fix the log line you just added to follow that.",
+      "from": 0
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "In src/report.js, add a log line that prints 'report built' each time build() runs."
+    }
+  ]
+}

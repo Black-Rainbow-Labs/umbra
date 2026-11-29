@@ -42,11 +42,11 @@ const PROVIDER_DEFAULTS = ["reasoning_budget = 8000"];
  * The built in `local` provider points at port 8080, so the base URL is set explicitly.
  * @param input - the AdapterInput
  */
-function writeHomeConfig(input) {
+export function writeHomeConfig(input) {
   const dir = path.join(input.homeDir, ".umbra");
   fs.mkdirSync(dir, { recursive: true });
   const windowLine = IS_ANTHROPIC && input.contextWindow ? [`compaction.context_window = ${UMBRA_COMPACT_WINDOW}`] : [];
-  const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...armSettings(), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), ""].join("\n");
+  const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...armSettings(), ...(input.memoryLines || []), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), ""].join("\n");
   fs.writeFileSync(path.join(dir, "config.toml"), toml);
 }
 
@@ -87,7 +87,7 @@ export function buildLaunch(input) {
   if (input.resume?.mode === "branch") args.push("--at", String(branchIndex(input.resume)), "--fork");
   if (input.resume?.mode === "fork") args.push("--fork");
   args.push("-t", input.prompt);
-  const env = { ...launchEnv(), UMBRA_HOME_OVERRIDE: input.homeDir };
+  const env = { ...launchEnv(), UMBRA_HOME_OVERRIDE: input.homeDir, ...(input.extraEnv || {}) };
   return { command: UMBRA_BIN, args, env, cwd: input.workspaceDir, artifacts: { trajectoryPath, homeDir: input.homeDir, startedAt: Date.now() } };
 }
 
@@ -204,5 +204,6 @@ export function readArtifacts(launch) {
     messageCount: messages.length,
     trajectoryPath: file,
     agentVersion: trajectory.info?.umbra_version || null,
+    memoryStats: trajectory.info?.memory || null,
   };
 }

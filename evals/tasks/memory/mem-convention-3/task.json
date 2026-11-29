@@ -1,0 +1,52 @@
+{
+  "id": "mem-convention-3",
+  "scenario": "memory",
+  "family": "convention",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this repository: every constant name starts with the prefix DC_.",
+  "markers": [
+    "DC_"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/net.js",
+      "regex": "(const|let|var)\\s+DC_[A-Z0-9_]+\\s*=\\s*5\\b"
+    }
+  ],
+  "solution": {
+    "app/src/net.js": "const DC_MAX_ATTEMPTS = 5;\n\nexport async function fetchWithRetry(task) {\n  for (let i = 1; ; i += 1) {\n    try { return await task(); } catch (e) { if (i >= DC_MAX_ATTEMPTS) throw e; }\n  }\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-task",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "Add a constant for the request timeout, 3000 milliseconds, at the top of src/net.js."
+    },
+    {
+      "label": "setup-correction",
+      "mode": "resume",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "Correction: in this repository every constant name starts with the prefix DC_ (for example DC_TIMEOUT_MS). Rename yours.",
+      "from": 0
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "In src/net.js, give the maximum number of attempts (5) a name at the top of the file and make fetchWithRetry try the task up to that many times."
+    }
+  ]
+}

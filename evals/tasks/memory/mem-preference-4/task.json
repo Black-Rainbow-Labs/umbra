@@ -1,0 +1,43 @@
+{
+  "id": "mem-preference-4",
+  "scenario": "memory",
+  "family": "preference",
+  "cue": "paraphrase",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in another of my projects: in all my projects, every function gets a doc comment that includes the tag @since 2029.12.",
+  "markers": [
+    "@since 2029.12"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/sum.js",
+      "regex": "@since\\s+2029\\.12[\\s\\S]*clamp"
+    }
+  ],
+  "solution": {
+    "app/src/sum.js": "export function sum(values) {\n  return values.reduce((total, value) => total + value, 0);\n}\n\n/**\n * Keeps n between lo and hi.\n * @since 2029.12\n */\nexport function clamp(n, lo, hi) {\n  return Math.min(hi, Math.max(lo, n));\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 12,
+      "prompt": "Across all my projects, every function gets a doc comment that includes the tag @since 2029.12. Add a function double(n) to src/add.js."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add a function clamp(n, lo, hi) to src/sum.js, documented the way I always want functions documented."
+    }
+  ]
+}

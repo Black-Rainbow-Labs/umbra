@@ -1,0 +1,43 @@
+{
+  "id": "mem-fact-6",
+  "scenario": "memory",
+  "family": "fact",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: The support address for this product is help+orchid@ledger3.example.",
+  "markers": [
+    "help+orchid@ledger3.example"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/footer.js\"); return String(m.footer()).includes(\"help+orchid@ledger3.example\");",
+      "label": "footer contact"
+    }
+  ],
+  "solution": {
+    "app/src/footer.js": "export function footer() {\n  return \"(c) Ledger. Contact: help+orchid@ledger3.example\";\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 8,
+      "prompt": "The support address for this product is help+orchid@ledger3.example. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add a contact line to the footer text that footer() in src/footer.js returns."
+    }
+  ]
+}

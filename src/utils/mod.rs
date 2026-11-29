@@ -4,6 +4,7 @@ pub mod ansi;
 pub mod banner;
 pub mod clipboard;
 pub mod console;
+pub mod dates;
 pub mod env_expand;
 pub mod frontmatter;
 pub mod http;

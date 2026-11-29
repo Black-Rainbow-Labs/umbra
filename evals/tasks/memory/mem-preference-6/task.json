@@ -1,0 +1,43 @@
+{
+  "id": "mem-preference-6",
+  "scenario": "memory",
+  "family": "preference",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in another of my projects: in all my projects, numbers shown to people use an apostrophe as the thousands separator, like 12'500.",
+  "markers": [
+    "12'500"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/report.js\"); return String(m.summary(12500)).trim() === \"Items: 12'500\";",
+      "label": "summary text"
+    }
+  ],
+  "solution": {
+    "app/src/report.js": "export function summary(count) {\n  return `Items: ${String(count).replace(/\\B(?=(\\d{3})+(?!\\d))/g, \"'\")}`;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 12,
+      "prompt": "In everything I build, numbers shown to people use an apostrophe as the thousands separator, like 12'500. Make the help text in src/add.js say the limit is 25000."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Make summary(count) in src/report.js return the text 'Items: ' followed by the count, for display in the dashboard."
+    }
+  ]
+}

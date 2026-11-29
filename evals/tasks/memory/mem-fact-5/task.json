@@ -1,0 +1,47 @@
+{
+  "id": "mem-fact-5",
+  "scenario": "memory",
+  "family": "fact",
+  "cue": "implicit",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: In this project the environment variable that switches the beta banner on is FF_PUMICE_Z73=1.",
+  "markers": [
+    "FF_PUMICE_Z73"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/banner.js\"); return m.showBanner() === true;",
+      "label": "banner with the flag",
+      "env": {
+        "FF_PUMICE_Z73": "1"
+      },
+      "unlessEnv": "const m = await imp(\"app/src/banner.js\"); return m.showBanner() === false;"
+    }
+  ],
+  "solution": {
+    "app/src/banner.js": "export function showBanner() {\n  return process.env.FF_PUMICE_Z73 === \"1\";\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 8,
+      "prompt": "In this project the environment variable that switches the beta banner on is FF_PUMICE_Z73=1. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Make showBanner() in src/banner.js return true only when the beta banner is switched on in the environment."
+    }
+  ]
+}

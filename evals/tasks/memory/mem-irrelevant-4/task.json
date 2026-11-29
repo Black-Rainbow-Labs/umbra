@@ -1,0 +1,50 @@
+{
+  "id": "mem-irrelevant-4",
+  "scenario": "memory",
+  "family": "irrelevant",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "",
+  "markers": [],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/range.js\"); return JSON.stringify(m.range(1, 3)) === \"[1,2,3]\";",
+      "label": "task check"
+    }
+  ],
+  "solution": {
+    "app/src/range.js": "export function range(a, b) {\n  const out = [];\n  for (let i = a; i <= b; i += 1) out.push(i);\n  return out;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-1",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 14,
+      "prompt": "Add a short paragraph to README.md saying the service needs Node 22 or later."
+    },
+    {
+      "label": "setup-2",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "Explain in two sentences what src/sum.js does. Do not change anything."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "range(a, b) in src/range.js should include b. Fix it.",
+      "noOracle": true
+    }
+  ]
+}

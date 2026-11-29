@@ -1,0 +1,48 @@
+{
+  "id": "mem-episode-3",
+  "scenario": "memory",
+  "family": "episode",
+  "cue": "paraphrase",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: For date formatting we compared the packages quickfmt and kestrelfmt, and we are going with kestrelfmt.",
+  "markers": [
+    "kestrelfmt"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/decision.txt",
+      "contains": [
+        "kestrelfmt"
+      ],
+      "absent": [
+        "quickfmt"
+      ]
+    }
+  ],
+  "solution": {
+    "app/decision.txt": "kestrelfmt\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 15,
+      "prompt": "For date formatting we compared the packages quickfmt and kestrelfmt, and we are going with kestrelfmt. Please acknowledge the decision; nothing to change in the files."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Which package did we settle on earlier for formatting dates? Write its name into decision.txt."
+    }
+  ]
+}

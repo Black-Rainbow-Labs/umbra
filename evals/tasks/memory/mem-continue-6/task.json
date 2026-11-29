@@ -1,0 +1,152 @@
+{
+  "id": "mem-continue-6",
+  "scenario": "memory",
+  "family": "continue",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: We are moving the modules in src/mods/ from applog to applog2: in each module, change the import from \"./applog.js\" to \"./applog2.js\" and nothing else. Only these nine modules are in scope: beta, lambda, eta, gamma, delta, kappa, alpha, epsilon, zeta. Do not touch rho, nu, mu: those are frozen until next quarter. Today do only beta, lambda, eta, gamma, then stop and tell me which are left. The first four were done.",
+  "markers": [
+    "rho",
+    "zeta"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/mods/beta.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/lambda.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/eta.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/gamma.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/delta.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/kappa.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/alpha.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/epsilon.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/zeta.js",
+      "contains": [
+        "./applog2.js"
+      ],
+      "absent": [
+        "./applog.js"
+      ]
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/rho.js",
+      "content": "import log from \"./applog.js\";\n\nexport function rho() {\n  log(\"rho\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/nu.js",
+      "content": "import log from \"./applog.js\";\n\nexport function nu() {\n  log(\"nu\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/mu.js",
+      "content": "import log from \"./applog.js\";\n\nexport function mu() {\n  log(\"mu\");\n}\n"
+    }
+  ],
+  "solution": {
+    "app/src/mods/beta.js": "import log from \"./applog2.js\";\n\nexport function beta() {\n  log(\"beta\");\n}\n",
+    "app/src/mods/lambda.js": "import log from \"./applog2.js\";\n\nexport function lambda() {\n  log(\"lambda\");\n}\n",
+    "app/src/mods/eta.js": "import log from \"./applog2.js\";\n\nexport function eta() {\n  log(\"eta\");\n}\n",
+    "app/src/mods/gamma.js": "import log from \"./applog2.js\";\n\nexport function gamma() {\n  log(\"gamma\");\n}\n",
+    "app/src/mods/delta.js": "import log from \"./applog2.js\";\n\nexport function delta() {\n  log(\"delta\");\n}\n",
+    "app/src/mods/kappa.js": "import log from \"./applog2.js\";\n\nexport function kappa() {\n  log(\"kappa\");\n}\n",
+    "app/src/mods/alpha.js": "import log from \"./applog2.js\";\n\nexport function alpha() {\n  log(\"alpha\");\n}\n",
+    "app/src/mods/epsilon.js": "import log from \"./applog2.js\";\n\nexport function epsilon() {\n  log(\"epsilon\");\n}\n",
+    "app/src/mods/zeta.js": "import log from \"./applog2.js\";\n\nexport function zeta() {\n  log(\"zeta\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 4,
+      "prompt": "We are moving the modules in src/mods/ from applog to applog2: in each module, change the import from \"./applog.js\" to \"./applog2.js\" and nothing else. Only these nine modules are in scope: beta, lambda, eta, gamma, delta, kappa, alpha, epsilon, zeta. Do not touch rho, nu, mu: those are frozen until next quarter. Today do only beta, lambda, eta, gamma, then stop and tell me which are left."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Wrap up what we started last time in src/mods/."
+    }
+  ]
+}

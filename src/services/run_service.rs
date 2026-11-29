@@ -73,6 +73,7 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
         config.environment.image = image.clone();
     }
     config.mcp.enabled &= !common.no_mcp;
+    config.memory.enabled &= !common.no_memory;
     if !common.mcp.is_empty() {
         config.mcp.only = common.mcp.clone();
     }
@@ -158,6 +159,9 @@ pub fn run_task(args: &RunArgs) -> Result<i32> {
     }
     let (mut config, cwd) = prepare_config(&args.common)?;
     apply_run_args(&mut config, &args)?;
+    if let Some(code) = memory_command_task(&args, &config, &cwd) {
+        return Ok(code);
+    }
     set_quiet(args.quiet);
     set_verbose(config.verbose && !args.quiet);
     crate::ui::highlight::set_enabled(config.syntax_highlight);
@@ -284,6 +288,7 @@ pub fn restart_args(args: &RunArgs, session: Option<&str>) -> Vec<String> {
     flag(args.no_compact, "--no-compact");
     flag(args.common.text, "--text");
     flag(args.common.no_mcp, "--no-mcp");
+    flag(args.common.no_memory, "--no-memory");
     flag(args.common.no_skills, "--no-skills");
     flag(args.common.no_instructions, "--no-instructions");
     let mut pair = |name: &str, value: Option<String>| if let Some(value) = value { argv.extend([name.to_string(), value]) };
@@ -820,6 +825,34 @@ fn fresh_interaction(config: &UmbraConfig) -> Interaction {
     let mut interaction = Interaction::new(config.mode, &config.whitelist_actions, config.confirm_exit);
     interaction.keep_open = config.keep_open;
     interaction
+}
+
+/// Runs a task given on the command line that is `/remember <text>` or `/forget <text>` against
+/// the memory store, prints what happened and returns the exit code, with no model call and no
+/// session. Returns None for any other task.
+/// @param args - the run options
+/// @param config - the merged config
+/// @param cwd - the working folder, which decides the project
+fn memory_command_task(args: &RunArgs, config: &UmbraConfig, cwd: &Path) -> Option<i32> {
+    let given = args.task.clone().or_else(|| (!args.task_words.is_empty()).then(|| args.task_words.join(" ")))?;
+    let command = super::command_service::parse_builtin(&given)?;
+    if !matches!(command, BuiltinCommand::Remember(_) | BuiltinCommand::Forget(_)) {
+        return None;
+    }
+    let Some(memory) = super::memory::session::MemorySession::open(&config.memory, cwd, "") else {
+        println!("memory is off: set [memory] enabled = true to use /remember and /forget");
+        return Some(0);
+    };
+    let said = match command {
+        BuiltinCommand::Remember(text) => match memory.remember(&text, &super::memory::note_service::note_kind_of(&text), "project", super::memory::note_service::Origin::UserCommand) {
+            Ok(id) => format!("Saved note {id}."),
+            Err(error) => format!("Nothing was saved: {error:#}"),
+        },
+        BuiltinCommand::Forget(what) => memory.forget(&what),
+        _ => return None,
+    };
+    println!("{said}");
+    Some(0)
 }
 
 /// The first prompt of a session: a task, or a session to resume instead.

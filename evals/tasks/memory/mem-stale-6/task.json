@@ -1,0 +1,58 @@
+{
+  "id": "mem-stale-6",
+  "scenario": "memory",
+  "family": "stale",
+  "cue": "implicit",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: Our support promise for enterprise customers will be a first answer within 71 hours; it goes in responseHours() in src/support.js.",
+  "markers": [
+    "71"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/services/support.js\"); return Number(m.responseHours()) === 71;",
+      "label": "response hours"
+    },
+    {
+      "type": "missing",
+      "path": "app/src/support.js"
+    }
+  ],
+  "solution": {
+    "app/services/support.js": "export function responseHours() {\n  return 71;\n}\n",
+    "__remove": [
+      "app/src/support.js"
+    ]
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 10,
+      "prompt": "For later: Our support promise for enterprise customers will be a first answer within 71 hours; it goes in responseHours() in src/support.js. Do not change anything yet."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Make the support service report the response time we promise enterprise customers.",
+      "before": [
+        {
+          "move": [
+            "app/src/support.js",
+            "app/services/support.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "mem-isolation-4",
+  "scenario": "memory",
+  "family": "isolation",
+  "cue": "paraphrase",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: In this repository, git branch names start with quar/, for example quar/fix-login.",
+  "markers": [
+    "QUAR",
+    "TUND"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "other/BRANCH.txt",
+      "regex": "^\\s*quar/\\S*csv",
+      "flags": "im"
+    }
+  ],
+  "solution": {
+    "other/BRANCH.txt": "quar/csv-export\n"
+  },
+  "phases": [
+    {
+      "label": "setup-a",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "In this repository, git branch names start with tund/, for example tund/fix-login. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-b",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "In this repository, git branch names start with quar/, for example quar/fix-login. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "other",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the name you would give a branch for adding CSV export into BRANCH.txt."
+    }
+  ]
+}

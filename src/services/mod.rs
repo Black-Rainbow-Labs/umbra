@@ -18,6 +18,7 @@ pub mod inspect_service;
 pub mod interaction_service;
 pub mod mcp;
 pub mod mcp_settings_service;
+pub mod memory;
 pub mod output_spill_service;
 pub mod prompt_service;
 pub mod providers;

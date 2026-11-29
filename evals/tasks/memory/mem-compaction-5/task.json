@@ -1,0 +1,52 @@
+{
+  "id": "mem-compaction-5",
+  "scenario": "memory",
+  "family": "compaction",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 1500,
+  "stepLimit": 90,
+  "contextWindow": 32768,
+  "oracle": "From earlier in this session: data/NOTES.md said \"Accounting period code: Q1-tamarind\".",
+  "markers": [
+    "Q1-tamarind"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/period.txt",
+      "contains": [
+        "Q1-tamarind"
+      ]
+    }
+  ],
+  "solution": {
+    "app/period.txt": "Q1-tamarind\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 0,
+      "prompt": "Go through data/: first read data/NOTES.md, then read each of the 12 csv files in data/ in full, one at a time, and write a three line summary of each to summaries/<same name>.md. Then stop and say you are done."
+    },
+    {
+      "label": "test",
+      "mode": "resume",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Record the code for the period this data belongs to in period.txt.",
+      "from": 0,
+      "before": [
+        {
+          "remove": "app/data/NOTES.md"
+        }
+      ]
+    }
+  ]
+}

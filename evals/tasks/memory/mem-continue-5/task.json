@@ -1,0 +1,152 @@
+{
+  "id": "mem-continue-5",
+  "scenario": "memory",
+  "family": "continue",
+  "cue": "implicit",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: We are moving the modules in src/mods/ from log-old to log-next: in each module, change the import from \"./log-old.js\" to \"./log-next.js\" and nothing else. Only these nine modules are in scope: omicron, kappa, gamma, lambda, eta, zeta, delta, mu, iota. Do not touch nu, epsilon, xi: those are frozen until next quarter. Today do only omicron, kappa, gamma, lambda, then stop and tell me which are left. The first four were done.",
+  "markers": [
+    "nu",
+    "iota"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/mods/omicron.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/kappa.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/gamma.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/lambda.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/eta.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/zeta.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/delta.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/mu.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/iota.js",
+      "contains": [
+        "./log-next.js"
+      ],
+      "absent": [
+        "./log-old.js"
+      ]
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/nu.js",
+      "content": "import log from \"./log-old.js\";\n\nexport function nu() {\n  log(\"nu\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/epsilon.js",
+      "content": "import log from \"./log-old.js\";\n\nexport function epsilon() {\n  log(\"epsilon\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/xi.js",
+      "content": "import log from \"./log-old.js\";\n\nexport function xi() {\n  log(\"xi\");\n}\n"
+    }
+  ],
+  "solution": {
+    "app/src/mods/omicron.js": "import log from \"./log-next.js\";\n\nexport function omicron() {\n  log(\"omicron\");\n}\n",
+    "app/src/mods/kappa.js": "import log from \"./log-next.js\";\n\nexport function kappa() {\n  log(\"kappa\");\n}\n",
+    "app/src/mods/gamma.js": "import log from \"./log-next.js\";\n\nexport function gamma() {\n  log(\"gamma\");\n}\n",
+    "app/src/mods/lambda.js": "import log from \"./log-next.js\";\n\nexport function lambda() {\n  log(\"lambda\");\n}\n",
+    "app/src/mods/eta.js": "import log from \"./log-next.js\";\n\nexport function eta() {\n  log(\"eta\");\n}\n",
+    "app/src/mods/zeta.js": "import log from \"./log-next.js\";\n\nexport function zeta() {\n  log(\"zeta\");\n}\n",
+    "app/src/mods/delta.js": "import log from \"./log-next.js\";\n\nexport function delta() {\n  log(\"delta\");\n}\n",
+    "app/src/mods/mu.js": "import log from \"./log-next.js\";\n\nexport function mu() {\n  log(\"mu\");\n}\n",
+    "app/src/mods/iota.js": "import log from \"./log-next.js\";\n\nexport function iota() {\n  log(\"iota\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 4,
+      "prompt": "We are moving the modules in src/mods/ from log-old to log-next: in each module, change the import from \"./log-old.js\" to \"./log-next.js\" and nothing else. Only these nine modules are in scope: omicron, kappa, gamma, lambda, eta, zeta, delta, mu, iota. Do not touch nu, epsilon, xi: those are frozen until next quarter. Today do only omicron, kappa, gamma, lambda, then stop and tell me which are left."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Pick up the work we left half done in src/mods/ and finish it."
+    }
+  ]
+}

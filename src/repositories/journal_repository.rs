@@ -191,8 +191,12 @@ fn apply_stats_line(stats: &mut Value, record: &Value) {
 
 /// The parts of the info block an `info` line can hold, by name.
 /// @param info - the trajectory's info block
-fn info_parts(info: &TrajectoryInfo) -> [(&'static str, Value); 5] {
-    [("model_stats", json!(info.model_stats)), ("exit_status", json!(info.exit_status)), ("submission", json!(info.submission)), ("compactions", json!(info.compactions)), ("session", json!(info.session))]
+fn info_parts(info: &TrajectoryInfo) -> Vec<(&'static str, Value)> {
+    let mut parts = vec![("model_stats", json!(info.model_stats)), ("exit_status", json!(info.exit_status)), ("submission", json!(info.submission)), ("compactions", json!(info.compactions)), ("session", json!(info.session))];
+    if !info.memory.is_null() {
+        parts.push(("memory", info.memory.clone()));
+    }
+    parts
 }
 
 /// A writer that continues an existing journal: later writes append to it, the way they would had
@@ -237,6 +241,36 @@ fn message_hash(message: &Message) -> u64 {
 /// @param path - the journal file
 pub fn load_journal(path: &Path) -> Result<Trajectory> {
     read_journal(path).map(|read| read.trajectory)
+}
+
+/// Every message a journal ever appended, in order, with the byte offset just past its line,
+/// including the messages a later `truncate` line removed. Memory indexes these, so text a
+/// compaction summarized away is still stored. Only whole lines are read: a last line with no
+/// newline, as a kill in the middle of a write leaves it, is left for the next read.
+/// @param path - the journal file
+/// @param from - the byte offset already read; messages before it are not returned
+pub fn appended_messages(path: &Path, from: u64) -> Result<(Vec<(u64, Message)>, u64)> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let whole = bytes.iter().rposition(|b| *b == b'\n').map(|i| i + 1).unwrap_or(0);
+    let mut carry = Carry::default();
+    let mut out = Vec::new();
+    let mut offset = 0usize;
+    for line in bytes[..whole].split(|b| *b == b'\n') {
+        offset += line.len() + 1;
+        let Ok(record) = serde_json::from_slice::<Value>(line) else { continue };
+        let value = match record["t"].as_str() {
+            Some("msg") => record["m"].clone(),
+            Some("a") | Some("r") => match expand(&record, &carry) { Some(v) => v, None => continue },
+            _ => continue,
+        };
+        carry.update(&value);
+        if (offset as u64) > from {
+            if let Ok(message) = serde_json::from_value::<Message>(value) {
+                out.push(((offset.min(whole)) as u64, message));
+            }
+        }
+    }
+    Ok((out, whole as u64))
 }
 
 /// What reading a journal gives: the trajectory, the carry after its last line, and its format.

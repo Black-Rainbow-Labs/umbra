@@ -7,7 +7,7 @@ import { readJson } from "../utils/files.mjs";
 
 export const EVALS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const TASKS_DIR = path.join(EVALS_DIR, "tasks");
-const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard"];
+const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory"];
 
 /**
  * Loads every task, sorted by category order and then by id.
@@ -50,7 +50,8 @@ export function selectTasks(tasks, filters) {
     if (missing.length) throw new Error(`unknown task ids: ${missing.join(", ")}`);
     return tasks.filter((task) => filters.taskIds.includes(task.id));
   }
-  return tasks.filter((task) => !task.excludeFromDefault && (!filters.category || task.category === filters.category));
+  // The memory category is left out of a default run and runs when it is named (task-2987).
+  return tasks.filter((task) => (!task.excludeFromDefault || (task.category === "memory" && filters.category === "memory")) && (!filters.category || task.category === filters.category));
 }
 
 /**

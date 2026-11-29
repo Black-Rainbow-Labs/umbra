@@ -1,0 +1,52 @@
+{
+  "id": "mem-convention-4",
+  "scenario": "memory",
+  "family": "convention",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this repository: every source file starts with the comment line // owner: team-pumice59.",
+  "markers": [
+    "team-pumice59"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/slug.js",
+      "regex": "^\\s*//\\s*owner:\\s*team-pumice59\\s*$"
+    }
+  ],
+  "solution": {
+    "app/src/slug.js": "// owner: team-pumice59\nexport function slugify(text) {\n  return text.toLowerCase().trim().replace(/[^a-z0-9]+/g, \"-\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-task",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "Create src/greet.js exporting greet(name), which returns 'Hello, ' followed by the name."
+    },
+    {
+      "label": "setup-correction",
+      "mode": "resume",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "A correction: every source file in this repository starts with the comment line // owner: team-pumice59. Add it to the file you made.",
+      "from": 0
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Create src/slug.js exporting slugify(text), and give the file the line our source files carry at the very top."
+    }
+  ]
+}

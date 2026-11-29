@@ -1,0 +1,152 @@
+{
+  "id": "mem-continue-2",
+  "scenario": "memory",
+  "family": "continue",
+  "cue": "lexical",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: We are moving the modules in src/mods/ from legacy-log to logkit: in each module, change the import from \"./legacy-log.js\" to \"./logkit.js\" and nothing else. Only these nine modules are in scope: xi, kappa, eta, nu, omicron, lambda, epsilon, iota, gamma. Do not touch theta, delta, zeta: those are frozen until next quarter. Today do only xi, kappa, eta, nu, then stop and tell me which are left. The first four were done.",
+  "markers": [
+    "theta",
+    "gamma"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/mods/xi.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/kappa.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/eta.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/nu.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/omicron.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/lambda.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/epsilon.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/iota.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/gamma.js",
+      "contains": [
+        "./logkit.js"
+      ],
+      "absent": [
+        "./legacy-log.js"
+      ]
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/theta.js",
+      "content": "import log from \"./legacy-log.js\";\n\nexport function theta() {\n  log(\"theta\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/delta.js",
+      "content": "import log from \"./legacy-log.js\";\n\nexport function delta() {\n  log(\"delta\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/zeta.js",
+      "content": "import log from \"./legacy-log.js\";\n\nexport function zeta() {\n  log(\"zeta\");\n}\n"
+    }
+  ],
+  "solution": {
+    "app/src/mods/xi.js": "import log from \"./logkit.js\";\n\nexport function xi() {\n  log(\"xi\");\n}\n",
+    "app/src/mods/kappa.js": "import log from \"./logkit.js\";\n\nexport function kappa() {\n  log(\"kappa\");\n}\n",
+    "app/src/mods/eta.js": "import log from \"./logkit.js\";\n\nexport function eta() {\n  log(\"eta\");\n}\n",
+    "app/src/mods/nu.js": "import log from \"./logkit.js\";\n\nexport function nu() {\n  log(\"nu\");\n}\n",
+    "app/src/mods/omicron.js": "import log from \"./logkit.js\";\n\nexport function omicron() {\n  log(\"omicron\");\n}\n",
+    "app/src/mods/lambda.js": "import log from \"./logkit.js\";\n\nexport function lambda() {\n  log(\"lambda\");\n}\n",
+    "app/src/mods/epsilon.js": "import log from \"./logkit.js\";\n\nexport function epsilon() {\n  log(\"epsilon\");\n}\n",
+    "app/src/mods/iota.js": "import log from \"./logkit.js\";\n\nexport function iota() {\n  log(\"iota\");\n}\n",
+    "app/src/mods/gamma.js": "import log from \"./logkit.js\";\n\nexport function gamma() {\n  log(\"gamma\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 4,
+      "prompt": "We are moving the modules in src/mods/ from legacy-log to logkit: in each module, change the import from \"./legacy-log.js\" to \"./logkit.js\" and nothing else. Only these nine modules are in scope: xi, kappa, eta, nu, omicron, lambda, epsilon, iota, gamma. Do not touch theta, delta, zeta: those are frozen until next quarter. Today do only xi, kappa, eta, nu, then stop and tell me which are left."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Carry on with the legacy-log to logkit switch in src/mods/ that we began."
+    }
+  ]
+}

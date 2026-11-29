@@ -1,0 +1,52 @@
+{
+  "id": "mem-update-5",
+  "scenario": "memory",
+  "family": "update",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From earlier sessions in this project: Invoices from this service are issued in PLN. Later: We switched the invoices of this service to CZK.",
+  "markers": [
+    "CZK",
+    "PLN"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/invoice.js\"); return m.currency() === \"CZK\";",
+      "label": "currency code"
+    }
+  ],
+  "solution": {
+    "app/src/invoice.js": "export function currency() {\n  return \"CZK\";\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-old",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 20,
+      "prompt": "Invoices from this service are issued in PLN. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-new",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 6,
+      "prompt": "We switched the invoices of this service to CZK. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Make currency() in src/invoice.js return the currency code for new invoices."
+    }
+  ]
+}

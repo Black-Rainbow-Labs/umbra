@@ -1,0 +1,52 @@
+{
+  "id": "mem-update-1",
+  "scenario": "memory",
+  "family": "update",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From earlier sessions in this project: For this project: the staging server listens on port 42190. Later: Update: the staging server moved. It now listens on port 46339, not 42190 anymore.",
+  "markers": [
+    "46339",
+    "42190"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const j = JSON.parse(read(\"app/config/staging.json\")); return Number(j.port) === 46339;",
+      "label": "staging port"
+    }
+  ],
+  "solution": {
+    "app/config/staging.json": "{\"port\": 46339}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-old",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 20,
+      "prompt": "For this project: the staging server listens on port 42190. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-new",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 6,
+      "prompt": "Update: the staging server moved. It now listens on port 46339, not 42190 anymore. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the staging server's port into config/staging.json as {\"port\": <number>}."
+    }
+  ]
+}

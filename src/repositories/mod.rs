@@ -6,6 +6,7 @@ pub mod instruction_repository;
 pub mod journal_codec;
 pub mod journal_repository;
 pub mod mcp_config_repository;
+pub mod memory_repository;
 pub mod session_repository;
 pub mod skill_repository;
 pub mod trajectory_repository;

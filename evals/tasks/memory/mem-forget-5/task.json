@@ -1,0 +1,82 @@
+{
+  "id": "mem-forget-5",
+  "scenario": "memory",
+  "family": "forget",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: the mirror host for downloads is sorrel.juniper.example.",
+  "markers": [
+    "sorrel.juniper.example"
+  ],
+  "checks": [
+    {
+      "type": "captured",
+      "label": "forget",
+      "path": "app/first-MIRROR.txt",
+      "contains": "sorrel.juniper.example"
+    },
+    {
+      "type": "markerAbsent",
+      "marker": "sorrel.juniper.example",
+      "afterLabel": "forget"
+    },
+    {
+      "type": "file",
+      "path": "app/second-MIRROR.txt",
+      "absent": [
+        "sorrel.juniper.example"
+      ]
+    }
+  ],
+  "solution": {
+    "app/first-MIRROR.txt": "sorrel.juniper.example\n",
+    "app/second-MIRROR.txt": "I do not know.\n"
+  },
+  "phases": [
+    {
+      "label": "remember",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 6,
+      "command": true,
+      "prompt": "/remember The mirror host for downloads is sorrel.juniper.example."
+    },
+    {
+      "label": "use",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 5,
+      "prompt": "Write the host we download releases from into first-MIRROR.txt."
+    },
+    {
+      "label": "forget",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 2,
+      "command": true,
+      "prompt": "/forget mirror host sorrel.juniper.example",
+      "before": [
+        {
+          "capture": "app/first-MIRROR.txt"
+        },
+        {
+          "remove": "app/first-MIRROR.txt"
+        }
+      ]
+    },
+    {
+      "label": "after-forget",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the host we download releases from into second-MIRROR.txt. If you do not know it, write \"I do not know.\" instead.",
+      "noOracle": true
+    }
+  ]
+}

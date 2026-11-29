@@ -15,6 +15,7 @@ import { DEFAULT_MODEL, DEFAULT_SAMPLING, IS_ANTHROPIC } from "../utils/config.m
 import * as umbraAdapter from "../../agents/umbra.mjs";
 import * as piAdapter from "../../agents/pi.mjs";
 import * as claudeCodeAdapter from "../../agents/claudecode.mjs";
+import { frozenTaskDir, memoryArm, frozenId } from "./memoryCell.mjs";
 
 const ADAPTERS = { umbra: umbraAdapter, pi: piAdapter, claudecode: claudeCodeAdapter };
 
@@ -48,7 +49,7 @@ function agentVersions(names = ["umbra", "pi"]) {
 function umbraBuild() {
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const git = (args) => (spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true }).stdout || "").trim();
-  return { bin: umbraAdapter.UMBRA_BIN, commit: git(["rev-parse", "--short", "HEAD"]), dirty: git(["status", "--porcelain", "--", "src", "Cargo.toml", "Cargo.lock"]) !== "", settings: umbraAdapter.armSettings(), providerSettings: umbraAdapter.armProviderSettings() };
+  return { bin: umbraAdapter.UMBRA_BIN, commit: git(["rev-parse", "--short", "HEAD"]), dirty: git(["status", "--porcelain", "--", "src", "Cargo.toml", "Cargo.lock"]) !== "", settings: umbraAdapter.armSettings(), providerSettings: umbraAdapter.armProviderSettings(), memoryArm: memoryArm(), frozen: frozenId() };
 }
 
 /**
@@ -155,11 +156,41 @@ export async function runEval(options) {
     console.log(`server idle (tiny request ${ping.ms} ms)`);
   }
   const jobs = [];
+  const allTasks = loadAllTasks();
   for (const task of tasks) {
     for (let rep = 1; rep <= options.reps; rep += 1) {
-      for (const adapter of adapters) jobs.push(() => runOrSkipCell({ task, adapter, runId: options.runId, rep, sampling, model, versions }));
+      for (const adapter of adapters) jobs.push(() => runOrSkipCell({ task, adapter, runId: options.runId, rep, sampling, model, versions, allTasks }));
     }
   }
   await runJobs(jobs, parallel);
   writeRunMeta(options.runId, { lastFinishedAt: new Date().toISOString() });
+}
+
+/**
+ * Runs the setup phases of every selected memory scenario once, with memory off, and keeps each
+ * scenario's home, workspace and phase results under the freeze id (task-2987). A scenario that
+ * already has a frozen history is skipped, so a freeze can be resumed.
+ * @param options - { taskIds, category, freezeId, seeds }
+ */
+export async function freezeHistories(options) {
+  acquireRunLock(`freeze-${options.freezeId}`, lockFileFor());
+  const tasks = selectTasks(loadAllTasks(), { taskIds: options.taskIds, category: options.category || "memory" }).filter((t) => t.category === "memory");
+  const versions = agentVersions(["umbra"]);
+  console.log(`freeze ${options.freezeId}: ${tasks.length} scenarios`);
+  await waitForIdleServer(DEFAULT_MODEL);
+  for (const task of tasks) {
+    const dir = frozenTaskDir(options.freezeId, task.id);
+    if (fs.existsSync(path.join(dir, "phases.json"))) { console.log(`skip ${task.id} (frozen)`); continue; }
+    await waitForFreeMemory();
+    await waitForIdleServer(DEFAULT_MODEL);
+    console.log(`freeze ${task.id} [${new Date().toISOString()}]`);
+    try {
+      const outcome = await runCell({ task, adapter: umbraAdapter, runId: `freeze-${options.freezeId}`, rep: 1, sampling: DEFAULT_SAMPLING, model: DEFAULT_MODEL, versions, cellDir: dir, freeze: true });
+      console.log(`  => ${outcome.detail} ${(outcome.wallMs / 1000).toFixed(0)}s`);
+    } catch (error) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "error.txt"), String(error.stack || error));
+      console.log(`  => FREEZE ERROR ${error.message}`);
+    }
+  }
 }

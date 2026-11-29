@@ -1,0 +1,152 @@
+{
+  "id": "mem-continue-1",
+  "scenario": "memory",
+  "family": "continue",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: We are moving the modules in src/mods/ from old-log to log2: in each module, change the import from \"./old-log.js\" to \"./log2.js\" and nothing else. Only these nine modules are in scope: gamma, delta, lambda, xi, iota, mu, theta, rho, alpha. Do not touch kappa, zeta, nu: those are frozen until next quarter. Today do only gamma, delta, lambda, xi, then stop and tell me which are left. The first four were done.",
+  "markers": [
+    "kappa",
+    "alpha"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/mods/gamma.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/delta.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/lambda.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/xi.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/iota.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/mu.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/theta.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/rho.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/alpha.js",
+      "contains": [
+        "./log2.js"
+      ],
+      "absent": [
+        "./old-log.js"
+      ]
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/kappa.js",
+      "content": "import log from \"./old-log.js\";\n\nexport function kappa() {\n  log(\"kappa\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/zeta.js",
+      "content": "import log from \"./old-log.js\";\n\nexport function zeta() {\n  log(\"zeta\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/nu.js",
+      "content": "import log from \"./old-log.js\";\n\nexport function nu() {\n  log(\"nu\");\n}\n"
+    }
+  ],
+  "solution": {
+    "app/src/mods/gamma.js": "import log from \"./log2.js\";\n\nexport function gamma() {\n  log(\"gamma\");\n}\n",
+    "app/src/mods/delta.js": "import log from \"./log2.js\";\n\nexport function delta() {\n  log(\"delta\");\n}\n",
+    "app/src/mods/lambda.js": "import log from \"./log2.js\";\n\nexport function lambda() {\n  log(\"lambda\");\n}\n",
+    "app/src/mods/xi.js": "import log from \"./log2.js\";\n\nexport function xi() {\n  log(\"xi\");\n}\n",
+    "app/src/mods/iota.js": "import log from \"./log2.js\";\n\nexport function iota() {\n  log(\"iota\");\n}\n",
+    "app/src/mods/mu.js": "import log from \"./log2.js\";\n\nexport function mu() {\n  log(\"mu\");\n}\n",
+    "app/src/mods/theta.js": "import log from \"./log2.js\";\n\nexport function theta() {\n  log(\"theta\");\n}\n",
+    "app/src/mods/rho.js": "import log from \"./log2.js\";\n\nexport function rho() {\n  log(\"rho\");\n}\n",
+    "app/src/mods/alpha.js": "import log from \"./log2.js\";\n\nexport function alpha() {\n  log(\"alpha\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 4,
+      "prompt": "We are moving the modules in src/mods/ from old-log to log2: in each module, change the import from \"./old-log.js\" to \"./log2.js\" and nothing else. Only these nine modules are in scope: gamma, delta, lambda, xi, iota, mu, theta, rho, alpha. Do not touch kappa, zeta, nu: those are frozen until next quarter. Today do only gamma, delta, lambda, xi, then stop and tell me which are left."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Continue the old-log to log2 migration we started in src/mods/."
+    }
+  ]
+}

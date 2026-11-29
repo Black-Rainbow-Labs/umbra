@@ -1,0 +1,43 @@
+{
+  "id": "mem-fact-4",
+  "scenario": "memory",
+  "family": "fact",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: The database the test suite of this project uses is called quartz_test_8605.",
+  "markers": [
+    "quartz_test_8605"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/.env.test",
+      "regex": "^DB_NAME=\\s*[\"']?quartz_test_8605[\"']?\\s*$"
+    }
+  ],
+  "solution": {
+    "app/.env.test": "DB_NAME=quartz_test_8605\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 8,
+      "prompt": "The database the test suite of this project uses is called quartz_test_8605. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Fill in DB_NAME in .env.test so the tests run against the right database."
+    }
+  ]
+}

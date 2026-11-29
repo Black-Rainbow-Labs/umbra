@@ -1,0 +1,58 @@
+{
+  "id": "mem-stale-2",
+  "scenario": "memory",
+  "family": "stale",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: The payment call will need a timeout of 5397 ms; it belongs in config/timeouts.json under the key payment.",
+  "markers": [
+    "5397"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const j = JSON.parse(read(\"app/settings/timeouts.json\")); return Number(j.payment) === 5397;",
+      "label": "payment timeout"
+    },
+    {
+      "type": "missing",
+      "path": "app/config/timeouts.json"
+    }
+  ],
+  "solution": {
+    "app/settings/timeouts.json": "{\"read\": 1000, \"payment\": 5397}\n",
+    "__remove": [
+      "app/config/timeouts.json"
+    ]
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 10,
+      "prompt": "For later: The payment call will need a timeout of 5397 ms; it belongs in config/timeouts.json under the key payment. Do not change anything yet."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add the payment timeout we discussed to the timeouts file.",
+      "before": [
+        {
+          "move": [
+            "app/config/timeouts.json",
+            "app/settings/timeouts.json"
+          ]
+        }
+      ]
+    }
+  ]
+}

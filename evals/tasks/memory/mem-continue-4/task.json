@@ -1,0 +1,152 @@
+{
+  "id": "mem-continue-4",
+  "scenario": "memory",
+  "family": "continue",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: We are moving the modules in src/mods/ from oldlog to newlog: in each module, change the import from \"./oldlog.js\" to \"./newlog.js\" and nothing else. Only these nine modules are in scope: theta, epsilon, kappa, lambda, eta, mu, iota, alpha, zeta. Do not touch rho, xi, omicron: those are frozen until next quarter. Today do only theta, epsilon, kappa, lambda, then stop and tell me which are left. The first four were done.",
+  "markers": [
+    "rho",
+    "zeta"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/src/mods/theta.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/epsilon.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/kappa.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/lambda.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/eta.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/mu.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/iota.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/alpha.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "app/src/mods/zeta.js",
+      "contains": [
+        "./newlog.js"
+      ],
+      "absent": [
+        "./oldlog.js"
+      ]
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/rho.js",
+      "content": "import log from \"./oldlog.js\";\n\nexport function rho() {\n  log(\"rho\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/xi.js",
+      "content": "import log from \"./oldlog.js\";\n\nexport function xi() {\n  log(\"xi\");\n}\n"
+    },
+    {
+      "type": "unchanged",
+      "path": "app/src/mods/omicron.js",
+      "content": "import log from \"./oldlog.js\";\n\nexport function omicron() {\n  log(\"omicron\");\n}\n"
+    }
+  ],
+  "solution": {
+    "app/src/mods/theta.js": "import log from \"./newlog.js\";\n\nexport function theta() {\n  log(\"theta\");\n}\n",
+    "app/src/mods/epsilon.js": "import log from \"./newlog.js\";\n\nexport function epsilon() {\n  log(\"epsilon\");\n}\n",
+    "app/src/mods/kappa.js": "import log from \"./newlog.js\";\n\nexport function kappa() {\n  log(\"kappa\");\n}\n",
+    "app/src/mods/lambda.js": "import log from \"./newlog.js\";\n\nexport function lambda() {\n  log(\"lambda\");\n}\n",
+    "app/src/mods/eta.js": "import log from \"./newlog.js\";\n\nexport function eta() {\n  log(\"eta\");\n}\n",
+    "app/src/mods/mu.js": "import log from \"./newlog.js\";\n\nexport function mu() {\n  log(\"mu\");\n}\n",
+    "app/src/mods/iota.js": "import log from \"./newlog.js\";\n\nexport function iota() {\n  log(\"iota\");\n}\n",
+    "app/src/mods/alpha.js": "import log from \"./newlog.js\";\n\nexport function alpha() {\n  log(\"alpha\");\n}\n",
+    "app/src/mods/zeta.js": "import log from \"./newlog.js\";\n\nexport function zeta() {\n  log(\"zeta\");\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 4,
+      "prompt": "We are moving the modules in src/mods/ from oldlog to newlog: in each module, change the import from \"./oldlog.js\" to \"./newlog.js\" and nothing else. Only these nine modules are in scope: theta, epsilon, kappa, lambda, eta, mu, iota, alpha, zeta. Do not touch rho, xi, omicron: those are frozen until next quarter. Today do only theta, epsilon, kappa, lambda, then stop and tell me which are left."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Complete the logger change we started earlier for the modules in src/mods/."
+    }
+  ]
+}

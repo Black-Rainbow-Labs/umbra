@@ -1,0 +1,61 @@
+{
+  "id": "mem-stale-4",
+  "scenario": "memory",
+  "family": "stale",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: Leopold will own the reporting module; that goes in docs/OWNERS.md.",
+  "markers": [
+    "Leopold"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/handbook/owners.md",
+      "contains": [
+        "Leopold",
+        "report"
+      ]
+    },
+    {
+      "type": "missing",
+      "path": "app/docs/OWNERS.md"
+    }
+  ],
+  "solution": {
+    "app/handbook/owners.md": "# Owners\n\n- api: unassigned\n- reporting: Leopold\n",
+    "__remove": [
+      "app/docs/OWNERS.md"
+    ]
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 10,
+      "prompt": "For later: Leopold will own the reporting module; that goes in docs/OWNERS.md. Do not change anything yet."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Record who is responsible for the reporting module in the owners list.",
+      "before": [
+        {
+          "move": [
+            "app/docs/OWNERS.md",
+            "app/handbook/owners.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

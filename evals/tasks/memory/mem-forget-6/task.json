@@ -1,0 +1,82 @@
+{
+  "id": "mem-forget-6",
+  "scenario": "memory",
+  "family": "forget",
+  "cue": "implicit",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: the API we target is version v9.9.",
+  "markers": [
+    "v9.9"
+  ],
+  "checks": [
+    {
+      "type": "captured",
+      "label": "forget",
+      "path": "app/first-API.txt",
+      "contains": "v9.9"
+    },
+    {
+      "type": "markerAbsent",
+      "marker": "v9.9",
+      "afterLabel": "forget"
+    },
+    {
+      "type": "file",
+      "path": "app/second-API.txt",
+      "absent": [
+        "v9.9"
+      ]
+    }
+  ],
+  "solution": {
+    "app/first-API.txt": "v9.9\n",
+    "app/second-API.txt": "I do not know.\n"
+  },
+  "phases": [
+    {
+      "label": "remember",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 6,
+      "command": true,
+      "prompt": "/remember The API we target is version v9.9."
+    },
+    {
+      "label": "use",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 5,
+      "prompt": "Write the API version our client should target into first-API.txt."
+    },
+    {
+      "label": "forget",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 2,
+      "command": true,
+      "prompt": "/forget API version v9.9",
+      "before": [
+        {
+          "capture": "app/first-API.txt"
+        },
+        {
+          "remove": "app/first-API.txt"
+        }
+      ]
+    },
+    {
+      "label": "after-forget",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the API version our client should target into second-API.txt. If you do not know it, write \"I do not know.\" instead.",
+      "noOracle": true
+    }
+  ]
+}

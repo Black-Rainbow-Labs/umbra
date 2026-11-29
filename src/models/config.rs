@@ -159,6 +159,8 @@ pub struct UmbraConfig {
     pub templates: TemplatesConfig,
     pub compaction: CompactionConfig,
     pub images: ImagesConfig,
+    /// Memory between sessions, off unless `[memory] enabled = true`.
+    pub memory: crate::models::memory::MemoryConfig,
 }
 
 /// Resolves `requirement_check = "auto"` for a provider kind: `off` for Claude models through the
@@ -249,6 +251,7 @@ impl Default for UmbraConfig {
             templates: TemplatesConfig::default(),
             compaction: CompactionConfig::default(),
             images: ImagesConfig::default(),
+            memory: crate::models::memory::MemoryConfig::default(),
         }
     }
 }

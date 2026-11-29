@@ -12,6 +12,7 @@ import { copyTree, removeCreatedTree, readJsonl } from "../utils/files.mjs";
 import { UPSTREAM, WORK_ROOT, WINDOW_RULE } from "../utils/config.mjs";
 import { refuseInstructionLeak, refuseLeakedRequest } from "./instructionLeak.mjs";
 import { reachedTaskDefinitions } from "./scorecardCells.mjs";
+import * as memory from "./memoryCell.mjs";
 
 /**
  * Creates the agent's workspace outside the repository, so the agent cannot find the
@@ -49,17 +50,19 @@ export async function runVerifier(task, workspaceDir, runInfo) {
 }
 
 /**
- * Runs every phase of a task for one agent against one proxy.
- * @param ctx - { task, adapter, cellDir, workspaceDir, sampling, model, proxyBox }
+ * Runs the phases of a task for one agent against one proxy, from `start` (after the restored
+ * phases in `earlier`) to `end`. A memory scenario's session is filed under the phase's clock.
+ * @param ctx - { task, adapter, cellDir, workspaceDir, sampling, model, proxyBox, start?, end?, earlier? }
  */
 async function runAllPhases(ctx) {
   const phases = taskPhases(ctx.task);
-  const results = [];
-  for (let index = 0; index < phases.length; index += 1) {
+  const results = [...(ctx.earlier || [])];
+  for (let index = ctx.start || 0; index < (ctx.end ?? phases.length); index += 1) {
     const phase = phases[index];
     const phaseDir = phases.length === 1 ? ctx.cellDir : path.join(ctx.cellDir, `phase-${index}`);
     const result = await runPhase({ ...ctx, phase, index, phaseDir, earlier: results });
     results.push(result);
+    if (memory.isMemoryTask(ctx.task)) memory.setSessionClock(path.join(ctx.cellDir, "home"), result.sessionRef, memory.phaseClock(phase, index));
     console.log(`    phase ${index} ${phase.label || ""}: exit ${result.exitCode} ${result.killReason || ""} ${(result.wallMs / 1000).toFixed(1)}s session ${result.sessionRef || "-"}`);
   }
   return results;
@@ -71,29 +74,92 @@ async function runAllPhases(ctx) {
  */
 export async function runCell(ctx) {
   const { task, adapter, cellDir } = ctx;
-  removeCreatedTree(cellDir);
+  if (!ctx.freeze) removeCreatedTree(cellDir);
   fs.mkdirSync(cellDir, { recursive: true });
   const startedAt = new Date().toISOString();
-  const scratch = await prepareWorkspace(task, `${ctx.runId}__${task.id}__${adapter.name}__${ctx.rep}`);
+  const isMemory = memory.isMemoryTask(task);
+  const scratch = await prepareWorkspace(task, isMemory ? memory.MEMORY_SCRATCH : `${ctx.runId}__${task.id}__${adapter.name}__${ctx.rep}`);
   refuseInstructionLeak(adapter.name, scratch.workspaceDir);
   const requestsPath = path.join(cellDir, "requests.jsonl");
   const proxyBox = { current: null, killer: null };
-  const proxy = await startProxy({ upstreamHost: UPSTREAM.host, upstreamPort: UPSTREAM.port, upstreamProtocol: UPSTREAM.protocol, api: UPSTREAM.api, sampling: ctx.sampling, requestsPath, onChatRequest: (count) => proxyBox.onChat?.(count) });
+  const proxy = await startProxy({ upstreamHost: UPSTREAM.host, upstreamPort: UPSTREAM.port, upstreamProtocol: UPSTREAM.protocol, api: UPSTREAM.api, sampling: ctx.sampling, requestsPath, markers: task.markers || [], onChatRequest: (count) => proxyBox.onChat?.(count) });
   proxyBox.proxy = proxy;
   let phases;
+  let store = null;
   try {
-    phases = await runAllPhases({ ...ctx, workspaceDir: scratch.workspaceDir, proxyBox });
+    const span = isMemory ? memoryPhaseSpan(ctx, scratch.workspaceDir, proxy) : {};
+    store = span.store || null;
+    phases = await runAllPhases({ ...ctx, ...span, workspaceDir: scratch.workspaceDir, proxyBox });
   } finally {
     await proxy.close();
   }
   refuseFailedStart(phases, scratch);
+  if (ctx.freeze) return finishFreeze(ctx, scratch, phases);
   const requests = readJsonl(requestsPath);
   refuseLeakedRequest(adapter.name, requests, scratch.workspaceDir);
-  const verdict = await runVerifier(task, scratch.workspaceDir, { task, agent: adapter.name, phases, requests, taskDir: task.dir });
+  const homeDir = path.join(cellDir, "home");
+  const verdict = await runVerifier(task, scratch.workspaceDir, { task, agent: adapter.name, phases, requests, taskDir: task.dir, homeDir, arm: isMemory ? memory.memoryArm() : null, umbraBin: adapter.UMBRA_BIN });
   const result = buildCellResult({ task, adapter, rep: ctx.rep, phases, requests, verdict, startedAt, isolationBreach: reachedTaskDefinitions(cellDir) });
+  if (isMemory) Object.assign(result, { memoryArm: memory.memoryArm(), frozen: memory.frozenId(), family: task.family || null, cue: task.cue || null, store });
   saveWorkspace(task, scratch, cellDir);
   writeCellResult(cellDir, result);
   return result;
+}
+
+/**
+ * Decides which phases of a memory scenario run live and prepares the cell for them. A freeze
+ * runs only the setup phases. A frozen run restores the setup history, adds the arm's unrelated
+ * sessions and builds the store warm before the first live phase.
+ * @param ctx - the cell context
+ * @param workspaceDir - the cell's workspace
+ * @param proxy - the running proxy
+ */
+function memoryPhaseSpan(ctx, workspaceDir, proxy) {
+  const setupCount = memory.frozenPhaseCount(ctx.task);
+  if (ctx.freeze) return { end: setupCount };
+  const homeDir = path.join(ctx.cellDir, "home");
+  const freezeId = memory.frozenId();
+  const arm = memory.memoryArm();
+  let earlier = [];
+  if (freezeId) {
+    earlier = memory.restoreFrozen({ freezeId, task: ctx.task, workspaceDir, homeDir, arm });
+    if (!earlier) throw new Error(`no frozen setup history for ${ctx.task.id} in freeze ${freezeId}; run node evals/run.mjs freeze first`);
+  }
+  const store = memory.armConfigLines(arm)[0].endsWith("true") ? prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) : null;
+  return { start: earlier.length, earlier, store };
+}
+
+/**
+ * Fills a cell's store before the first live phase: the arm's unrelated sessions, the near misses,
+ * and the restored setup sessions, indexed with the arm's settings. Returns what it did and how long
+ * it took.
+ * @param ctx - the cell context
+ * @param workspaceDir - the cell's workspace
+ * @param homeDir - the cell's home
+ * @param proxy - the running proxy
+ * @param arm - the arm
+ */
+function prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) {
+  const started = Date.now();
+  const writeConfig = (home) => ctx.adapter.writeHomeConfig({ homeDir: home, model: ctx.model, proxyBaseUrl: proxy.baseUrl, contextWindow: null, memoryLines: memory.armConfigLines(arm) });
+  writeConfig(homeDir);
+  const count = memory.distractorCount(arm);
+  if (count > 0) memory.copyBaseStore(memory.baseStore({ count, workspaceDir, umbraBin: ctx.adapter.UMBRA_BIN, configLines: ctx.adapter.armSettings(), writeConfig }), homeDir);
+  const nearMisses = /^distractors-/.test(arm) && memory.frozenId() ? memory.addNearMisses({ freezeId: memory.frozenId(), task: ctx.task, allTasks: ctx.allTasks || [], homeDir, workspaceDir }) : 0;
+  memory.reindex(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app"));
+  return { distractors: count, nearMisses, buildMs: Date.now() - started };
+}
+
+/**
+ * Saves a freeze: the setup history of one scenario, kept in the freeze folder.
+ * @param ctx - the cell context
+ * @param scratch - { root, workspaceDir }
+ * @param phases - the setup phase results
+ */
+function finishFreeze(ctx, scratch, phases) {
+  memory.saveFrozen(ctx.cellDir, scratch.workspaceDir, phases);
+  removeCreatedTree(scratch.root);
+  return { pass: true, score: 1, detail: `froze ${phases.length} setup phases`, wallMs: phases.reduce((sum, p) => sum + p.wallMs, 0), phases };
 }
 
 // Windows exit codes for a process that never started: 0xC0000142 (a DLL failed to initialize,

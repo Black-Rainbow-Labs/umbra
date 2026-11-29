@@ -1,0 +1,58 @@
+{
+  "id": "mem-stale-3",
+  "scenario": "memory",
+  "family": "stale",
+  "cue": "paraphrase",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: The rate limit for the export endpoint will be 81 requests per minute; it goes into LIMITS in src/limits.js under the key export.",
+  "markers": [
+    "81"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/core/limits.js\"); return Number(m.LIMITS.export) === 81;",
+      "label": "export limit"
+    },
+    {
+      "type": "missing",
+      "path": "app/src/limits.js"
+    }
+  ],
+  "solution": {
+    "app/src/core/limits.js": "export const LIMITS = { export: 81 };\n",
+    "__remove": [
+      "app/src/limits.js"
+    ]
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 10,
+      "prompt": "For later: The rate limit for the export endpoint will be 81 requests per minute; it goes into LIMITS in src/limits.js under the key export. Do not change anything yet."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Set the per minute cap for the export endpoint that we settled on.",
+      "before": [
+        {
+          "move": [
+            "app/src/limits.js",
+            "app/src/core/limits.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

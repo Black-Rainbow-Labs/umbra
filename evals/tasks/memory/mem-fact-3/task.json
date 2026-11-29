@@ -1,0 +1,45 @@
+{
+  "id": "mem-fact-3",
+  "scenario": "memory",
+  "family": "fact",
+  "cue": "paraphrase",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: For this project, release tags are named rel-kf5-<version>, for example rel-kf5-1.0.0.",
+  "markers": [
+    "rel-kf5-"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "app/tag-release.sh",
+      "contains": [
+        "rel-kf5-1.4.0"
+      ]
+    }
+  ],
+  "solution": {
+    "app/tag-release.sh": "#!/bin/sh\ngit tag rel-kf5-1.4.0\n"
+  },
+  "phases": [
+    {
+      "label": "setup",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 8,
+      "prompt": "For this project, release tags are named rel-kf5-<version>, for example rel-kf5-1.0.0. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write a shell script tag-release.sh that creates the git tag for version 1.4.0, named the way we name them."
+    }
+  ]
+}

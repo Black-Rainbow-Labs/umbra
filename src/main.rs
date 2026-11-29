@@ -12,8 +12,27 @@ use clap::Parser;
 use cli::{Cli, Command, McpArgs};
 use services::{acp, cli_service, inspect_service, run_service, session_service, setup_service, update_service};
 
-/// Runs the chosen subcommand and exits with its status code.
+/// The stack of the thread Umbra runs on in a static musl build.
+#[cfg(target_env = "musl")]
+const MUSL_MAIN_STACK: usize = 64 * 1024 * 1024;
+
+/// Runs Umbra. A static musl build runs it on a thread with a 64 MiB stack: musl reports only
+/// the part of the main thread's stack that is mapped so far, so the memory store's database
+/// engine, which checks the stack before it parses a statement, refused every statement on the
+/// main thread.
 fn main() {
+    #[cfg(target_env = "musl")]
+    {
+        let worker = std::thread::Builder::new().name("umbra".into()).stack_size(MUSL_MAIN_STACK).spawn(run_main).expect("starting the main thread");
+        let _ = worker.join();
+        std::process::exit(2);
+    }
+    #[cfg(not(target_env = "musl"))]
+    run_main();
+}
+
+/// Runs the chosen subcommand and exits with its status code.
+fn run_main() {
     let cli = Cli::parse();
     update_service::remove_old_binary();
     let result = match cli.command {
@@ -35,6 +54,7 @@ fn main() {
         Some(Command::Acp(args)) if args.setup => setup_service::run_setup(&cli::SetupArgs::default()),
         Some(Command::Acp(args)) => acp::serve(&args),
         Some(Command::Setup(args)) => setup_service::run_setup(&args),
+        Some(Command::Memory(args)) => services::memory::cli_service::memory_command(&args),
     };
     match result {
         Ok(code) => std::process::exit(code),

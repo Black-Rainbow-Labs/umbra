@@ -1,0 +1,50 @@
+{
+  "id": "mem-irrelevant-1",
+  "scenario": "memory",
+  "family": "irrelevant",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "",
+  "markers": [],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/stats.js\"); return m.median([3, 1, 2]) === 2 && m.median([4, 1, 3, 2]) === 2.5;",
+      "label": "task check"
+    }
+  ],
+  "solution": {
+    "app/src/stats.js": "export function mean(values) {\n  return values.reduce((a, b) => a + b, 0) / values.length;\n}\n\nexport function median(values) {\n  const s = [...values].sort((a, b) => a - b);\n  const mid = Math.floor(s.length / 2);\n  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-1",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 14,
+      "prompt": "Explain in two sentences what src/sum.js does. Do not change anything."
+    },
+    {
+      "label": "setup-2",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "Change the title line of README.md to '# Ledger tools'."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Add a function median(values) to src/stats.js that returns the median of a list of numbers.",
+      "noOracle": true
+    }
+  ]
+}

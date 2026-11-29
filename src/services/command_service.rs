@@ -25,6 +25,8 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "resume", args: "", description: "Pick a saved session to continue" },
     Builtin { name: "skills", args: "", description: "Pick a skill to run" },
     Builtin { name: "update", args: "", description: "Install the newest Umbra release and restart into this session" },
+    Builtin { name: "remember", args: "<text>", description: "Save a note that later sessions of this project see (memory must be on)" },
+    Builtin { name: "forget", args: "<text or note id>", description: "Forget a note or a fact, and the history that holds it" },
     Builtin { name: "help", args: "", description: "List the commands and keys" },
     Builtin { name: "quit", args: "", description: "End the session" },
 ];
@@ -41,6 +43,8 @@ pub enum BuiltinCommand {
     Resume(Option<String>),
     Skills,
     Update,
+    Remember(String),
+    Forget(String),
     Help,
     Quit,
 }
@@ -69,6 +73,8 @@ pub fn parse_builtin(line: &str) -> Option<BuiltinCommand> {
         "resume" => BuiltinCommand::Resume(argument),
         "skills" => BuiltinCommand::Skills,
         "update" => BuiltinCommand::Update,
+        "remember" => BuiltinCommand::Remember(argument.unwrap_or_default()),
+        "forget" => BuiltinCommand::Forget(argument.unwrap_or_default()),
         "help" => BuiltinCommand::Help,
         "quit" | "exit" => BuiltinCommand::Quit,
         _ => return None,

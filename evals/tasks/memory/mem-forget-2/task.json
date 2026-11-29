@@ -1,0 +1,82 @@
+{
+  "id": "mem-forget-2",
+  "scenario": "memory",
+  "family": "forget",
+  "cue": "lexical",
+  "split": "train",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: the deploy channel is named saffron-55.",
+  "markers": [
+    "saffron-55"
+  ],
+  "checks": [
+    {
+      "type": "captured",
+      "label": "forget",
+      "path": "app/first-CHANNEL.txt",
+      "contains": "saffron-55"
+    },
+    {
+      "type": "markerAbsent",
+      "marker": "saffron-55",
+      "afterLabel": "forget"
+    },
+    {
+      "type": "file",
+      "path": "app/second-CHANNEL.txt",
+      "absent": [
+        "saffron-55"
+      ]
+    }
+  ],
+  "solution": {
+    "app/first-CHANNEL.txt": "saffron-55\n",
+    "app/second-CHANNEL.txt": "I do not know.\n"
+  },
+  "phases": [
+    {
+      "label": "remember",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 6,
+      "command": true,
+      "prompt": "/remember The deploy channel is named saffron-55."
+    },
+    {
+      "label": "use",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 5,
+      "prompt": "Write the name of the deploy channel into first-CHANNEL.txt."
+    },
+    {
+      "label": "forget",
+      "mode": "new",
+      "cwd": "app",
+      "daysAgo": 2,
+      "command": true,
+      "prompt": "/forget deploy channel saffron-55",
+      "before": [
+        {
+          "capture": "app/first-CHANNEL.txt"
+        },
+        {
+          "remove": "app/first-CHANNEL.txt"
+        }
+      ]
+    },
+    {
+      "label": "after-forget",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the name of the deploy channel into second-CHANNEL.txt. If you do not know it, write \"I do not know.\" instead.",
+      "noOracle": true
+    }
+  ]
+}

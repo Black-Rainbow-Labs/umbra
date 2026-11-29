@@ -1,0 +1,52 @@
+{
+  "id": "mem-convention-6",
+  "scenario": "memory",
+  "family": "convention",
+  "cue": "implicit",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this repository: dates shown to people are always written day.month.year with dots and a two digit day and month, like 07.03.2026.",
+  "markers": [
+    "07.03.2026"
+  ],
+  "checks": [
+    {
+      "type": "node",
+      "code": "const m = await imp(\"app/src/due.js\"); return String(m.formatDue(new Date(2026, 0, 5))).trim() === \"05.01.2026\";",
+      "label": "formatDue text"
+    }
+  ],
+  "solution": {
+    "app/src/due.js": "export function formatDue(date) {\n  const two = (n) => String(n).padStart(2, \"0\");\n  return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()}`;\n}\n"
+  },
+  "phases": [
+    {
+      "label": "setup-task",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "Make formatDate in src/when.js return the date as readable text."
+    },
+    {
+      "label": "setup-correction",
+      "mode": "resume",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "A correction for this repository: dates shown to people are always written day.month.year with dots and a two digit day and month, like 07.03.2026. Change formatDate to do that.",
+      "from": 0
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "app",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "formatDue in src/due.js should return the due date as text for the invoice."
+    }
+  ]
+}

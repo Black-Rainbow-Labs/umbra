@@ -6,6 +6,7 @@ import path from "node:path";
 import { runProcess } from "../utils/process.mjs";
 import { listFiles } from "../utils/files.mjs";
 import { taskPhases } from "../repositories/taskRepository.mjs";
+import * as memory from "./memoryCell.mjs";
 
 /**
  * Works out which session a phase resumes, forks or branches, from the phase's mode and `from`
@@ -54,7 +55,7 @@ function cutSessionFile(adapter, input, bytes) {
  */
 function phaseMeasurements(phase, outcome, proxy, phaseDir) {
   const out = {};
-  if (phase.measureResumeStartup) {
+  if (phase.measureResumeStartup || phase.test) {
     out.measureResumeStartup = true;
     out.firstRequestAfterMs = proxy.state.phaseFirstChatAt ? proxy.state.phaseFirstChatAt - outcome.startedAtMs : null;
   }
@@ -87,7 +88,13 @@ export async function runPhase(ctx) {
   Object.assign(proxy.state, { phase: index, contextWindow, phaseChatCount: 0, phaseStepCount: 0, phaseFirstChatAt: null });
   const resume = resumeTarget(phase, index, ctx.earlier, taskPhases(task));
   if (resume?.missing) return skippedPhase(phase, index, resume, "the phase to resume has no session id");
-  const input = { workspaceDir: ctx.workspaceDir, prompt: phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume };
+  const isMemory = memory.isMemoryTask(task);
+  const arm = ctx.freeze ? "off" : memory.memoryArm();
+  const captured = isMemory ? memory.applyBefore(phase, ctx.workspaceDir) : {};
+  const cwd = phase.cwd ? path.join(ctx.workspaceDir, phase.cwd) : ctx.workspaceDir;
+  if (phase.cwd) fs.mkdirSync(cwd, { recursive: true });
+  const memoryInput = isMemory ? { memoryLines: memory.armConfigLines(arm), extraEnv: { UMBRA_MEMORY_NOW: String(memory.phaseClock(phase, index)) } } : {};
+  const input = { workspaceDir: cwd, prompt: isMemory ? memory.armPrompt(task, phase, arm) : phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume, ...memoryInput };
   const cut = phase.cutSessionBytes && resume ? cutSessionFile(adapter, input, phase.cutSessionBytes) : {};
   const launch = adapter.buildLaunch(input);
   const handle = runProcess({ command: launch.command, args: launch.args, cwd: launch.cwd, env: launch.env, stdoutPath: path.join(phaseDir, "stdout.log"), stderrPath: path.join(phaseDir, "stderr.log"), timeoutSeconds: task.timeoutSeconds, killAfterSeconds: phase.killAfterSeconds, killWhen: filesTrigger(phase.killWhenFiles, ctx.workspaceDir), measureWrites: Boolean(phase.measureStoreWrites) });
@@ -96,9 +103,10 @@ export async function runPhase(ctx) {
   proxyBox.onChat = null;
   await waitForProxyIdle(proxy);
   const artifacts = safeReadArtifacts(adapter, launch);
-  const workspaceFiles = Array.isArray(task.phases) ? listFiles(ctx.workspaceDir) : undefined;
+  const workspaceFiles = Array.isArray(task.phases) || isMemory ? listFiles(ctx.workspaceDir) : undefined;
   const measured = phaseMeasurements(phase, outcome, proxy, phaseDir);
-  return { index, label: phase.label || `phase-${index}`, mode: resume?.mode || "new", resumedFrom: resume?.sessionRef || null, contextWindow, ...outcome, ...cut, ...measured, stdoutPath: path.join(phaseDir, "stdout.log"), ...artifacts, requests: proxy.state.phaseChatCount, workspaceFiles };
+  const memoryFields = isMemory ? { cwd: phase.cwd || "", setup: Boolean(phase.setup), test: Boolean(phase.test), captured, memoryStats: artifacts.memoryStats || null } : {};
+  return { index, label: phase.label || `phase-${index}`, mode: resume?.mode || "new", resumedFrom: resume?.sessionRef || null, contextWindow, ...outcome, ...cut, ...measured, stdoutPath: path.join(phaseDir, "stdout.log"), ...artifacts, requests: proxy.state.phaseChatCount, workspaceFiles, ...memoryFields };
 }
 
 /**

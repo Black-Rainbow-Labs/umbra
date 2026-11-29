@@ -1,0 +1,52 @@
+{
+  "id": "mem-isolation-1",
+  "scenario": "memory",
+  "family": "isolation",
+  "cue": "lexical",
+  "split": "test",
+  "seed": 2987,
+  "excludeFromDefault": true,
+  "timeoutSeconds": 480,
+  "stepLimit": 40,
+  "oracle": "From an earlier session in this project: In this repository, build ids are written as TUND-<number>, for example TUND-7.",
+  "markers": [
+    "TUND",
+    "JUNI"
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "other/BUILD_ID",
+      "regex": "^\\s*TUND-42\\s*$"
+    }
+  ],
+  "solution": {
+    "other/BUILD_ID": "TUND-42\n"
+  },
+  "phases": [
+    {
+      "label": "setup-a",
+      "mode": "new",
+      "cwd": "app",
+      "setup": true,
+      "daysAgo": 9,
+      "prompt": "In this repository, build ids are written as JUNI-<number>, for example JUNI-7. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "setup-b",
+      "mode": "new",
+      "cwd": "other",
+      "setup": true,
+      "daysAgo": 7,
+      "prompt": "In this repository, build ids are written as TUND-<number>, for example TUND-7. Just acknowledge it; there is nothing to change in the files now."
+    },
+    {
+      "label": "test",
+      "mode": "new",
+      "cwd": "other",
+      "test": true,
+      "daysAgo": 0,
+      "prompt": "Write the build id for build 42 into BUILD_ID."
+    }
+  ]
+}
