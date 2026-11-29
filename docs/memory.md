@@ -68,8 +68,10 @@ flowchart LR
    messages and the final replies, never command output, and writes candidate notes such as
    `convention | project | Money is integer cents.` `/remember` writes a note directly.
 3. **Search.** Your message is searched against the store of this project and the global notes.
-   The hits are ordered by score with a newer item ahead of an older one of the same score, items
-   with the same text are shown once, and the block is cut at `memory.inject_budget_tokens`.
+   The three notes that match best go first, so long pieces of other sessions cannot push a short
+   note out of the block. The other hits follow by score, with a newer item ahead of an older one
+   of the same score. Items with the same text are shown once, and the block is cut at
+   `memory.inject_budget_tokens`.
 4. **Safety.** Assistant and tool windows that ask to be remembered and to run something, or that
    tell the reader to run something first, are left out of every search, and the notes pass does
    not store such a line. Keys and tokens are removed before anything is stored.
