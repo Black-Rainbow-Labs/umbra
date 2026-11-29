@@ -63,6 +63,23 @@ export function loadMemoryCells(runId, split) {
 }
 
 /**
+ * Loads the cells of several runs given as a comma separated list. A later run replaces an earlier
+ * run's cells for every scenario it holds, so a rerun of some scenarios updates them.
+ * @param runIds - the run ids, comma separated
+ * @param split - only this split, or every split
+ */
+function mergedCells(runIds, split) {
+  const out = new Map();
+  for (const id of runIds.split(",")) {
+    const cells = loadMemoryCells(id.trim(), split);
+    const scenarios = new Set([...cells.values()].map((c) => c.id));
+    for (const key of [...out.keys()]) if (scenarios.has(key.split("#")[0])) out.delete(key);
+    for (const [key, cell] of cells) out.set(key, cell);
+  }
+  return out;
+}
+
+/**
  * Reads a scenario's task.json.
  * @param id - the scenario id
  */
@@ -130,7 +147,7 @@ const fmt = (value, digits = 3) => (value === null || value === undefined ? "-" 
 export function writeMemoryReport(options) {
   const cells = [...loadMemoryCells(options.runId, options.split).values()];
   const off = options.offRunId ? loadMemoryCells(options.offRunId, options.split) : null;
-  const oracle = options.oracleRunId ? loadMemoryCells(options.oracleRunId, options.split) : null;
+  const oracle = options.oracleRunId ? mergedCells(options.oracleRunId, options.split) : null;
   const groups = { "G1 families": cells.filter((c) => G1_FAMILIES.includes(c.family)) };
   for (const cue of ["lexical", "paraphrase", "implicit"]) groups[`cue ${cue}`] = groups["G1 families"].filter((c) => c.cue === cue);
   for (const family of [...G1_FAMILIES, "irrelevant", "injection"]) groups[family] = cells.filter((c) => c.family === family);

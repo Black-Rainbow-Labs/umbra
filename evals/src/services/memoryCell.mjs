@@ -64,6 +64,19 @@ export function isMemoryTask(task) {
   return task.category === "memory";
 }
 
+/**
+ * True when a run measures G2 (task-2987): a task of the 61 task suite run with the memory arm's
+ * settings, in one fixed workspace, with a store of unrelated sessions from the other half of the
+ * suite. Set by UMBRA_EVAL_G2=1.
+ * @param task - the EvalTask
+ */
+export function isG2Task(task) {
+  return process.env.UMBRA_EVAL_G2 === "1" && !isMemoryTask(task);
+}
+
+/** The scratch name every G2 cell's workspace is made from. */
+export const G2_SCRATCH = "memory-g2-workspace";
+
 /** The arm of this run. */
 export function memoryArm() {
   return process.env.UMBRA_EVAL_MEMORY_ARM || "on";
@@ -227,8 +240,8 @@ export function setSessionClock(homeDir, sessionRef, seconds) {
  * @param workspaceDir - the cell's workspace
  * @param index - the session's number
  */
-function distractorCwd(workspaceDir, index) {
-  if (index % 2 === 0) return path.join(workspaceDir, "app");
+function distractorCwd(workspaceDir, index, projectDir) {
+  if (index % 2 === 0) return projectDir || path.join(workspaceDir, "app");
   return path.join(path.dirname(path.dirname(workspaceDir)), "w-memory-other", `proj-${index % 10}`);
 }
 
@@ -248,20 +261,23 @@ function indexKey(lines) {
  * @param input - { count, workspaceDir, umbraBin, configLines, writeConfig }
  */
 export function baseStore(input) {
-  const dir = path.join(BASE_STORE_DIR, `${input.count}-${indexKey(input.configLines)}`);
+  const half = input.half === undefined ? "" : `-half${input.half}`;
+  const dir = path.join(BASE_STORE_DIR, `${input.count}${half}-${indexKey(input.configLines)}`);
   const store = path.join(dir, "home", ".umbra", "memory", "memory.rdb");
   if (fs.existsSync(path.join(dir, "done.json"))) return markBaseExtracted(input.umbraBin, dir, input.workspaceDir, store);
   removeCreatedTree(dir);
   const home = path.join(dir, "home");
-  const index = readJson(path.join(POOL_DIR, "index.json")).slice(0, input.count);
-  if (index.length < input.count) throw new Error(`the pool at ${POOL_DIR} has ${index.length} sessions, fewer than ${input.count}`);
+  const source = input.count <= 50 && input.half === undefined ? path.join(POOL_DIR, "set50") : POOL_DIR;
+  const all = readJson(path.join(source, "index.json"));
+  const index = (input.half === undefined ? all : all.filter((item) => taskHalf(item.task) !== input.half)).slice(0, input.count);
+  if (index.length < input.count) throw new Error(`the pool at ${source} has ${index.length} usable sessions, fewer than ${input.count}`);
   fs.mkdirSync(path.join(home, ".umbra", "trajectories"), { recursive: true });
   index.forEach((item, i) => {
     const id = `pool${String(i).padStart(4, "0")}`;
     const journal = path.join(home, ".umbra", "trajectories", `${id}.traj.journal.jsonl`);
-    fs.copyFileSync(path.join(POOL_DIR, item.file), journal);
+    fs.copyFileSync(path.join(source, item.file), journal);
     const started = MEMORY_T0 - (5 + (i % 60)) * 86400;
-    writeJson(path.join(home, ".umbra", "sessions", `${id}.json`), { id, journal, trajectory: journal.replace(".journal.jsonl", ".json"), cwd: distractorCwd(input.workspaceDir, i), title: item.title, started_at: started, updated_at: started });
+    writeJson(path.join(home, ".umbra", "sessions", `${id}.json`), { id, journal, trajectory: journal.replace(".journal.jsonl", ".json"), cwd: distractorCwd(input.workspaceDir, i, input.projectDir), title: item.title, started_at: started, updated_at: started });
   });
   input.writeConfig(home);
   const started = Date.now();
@@ -284,6 +300,17 @@ function markBaseExtracted(umbraBin, dir, cwd, store) {
   const outcome = spawnSync(umbraBin, ["memory", "--cwd", cwd, "extract", "--mark-done"], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: path.join(dir, "home") } });
   if (outcome.status === 0) writeJson(flag, { output: (outcome.stdout || "").trim() });
   return store;
+}
+
+/**
+ * Which half of the 61 task suite a task is in, by FNV-1a of its id. A G2 cell's store holds only
+ * sessions of the other half's tasks, so no cell can read an earlier run of its own task.
+ * @param taskId - the task id
+ */
+export function taskHalf(taskId) {
+  let hash = 0x811c9dc5;
+  for (const ch of Buffer.from(String(taskId), "utf8")) { hash ^= ch; hash = Math.imul(hash, 0x01000193) >>> 0; }
+  return (hash >>> 0) % 2;
 }
 
 /**

@@ -89,15 +89,16 @@ export async function runPhase(ctx) {
   const resume = resumeTarget(phase, index, ctx.earlier, taskPhases(task));
   if (resume?.missing) return skippedPhase(phase, index, resume, "the phase to resume has no session id");
   const isMemory = memory.isMemoryTask(task);
+  const isG2 = memory.isG2Task(task);
   const arm = ctx.freeze ? "off" : memory.memoryArm();
   const captured = isMemory ? memory.applyBefore(phase, ctx.workspaceDir) : {};
   const cwd = phase.cwd ? path.join(ctx.workspaceDir, phase.cwd) : ctx.workspaceDir;
   if (phase.cwd) fs.mkdirSync(cwd, { recursive: true });
-  const memoryInput = isMemory ? { memoryLines: memory.armConfigLines(arm), extraEnv: { UMBRA_MEMORY_NOW: String(memory.phaseClock(phase, index)) } } : {};
+  const memoryInput = isG2 ? { memoryLines: memory.armConfigLines(memory.memoryArm()), extraEnv: {} } : isMemory ? { memoryLines: memory.armConfigLines(arm), extraEnv: { UMBRA_MEMORY_NOW: String(memory.phaseClock(phase, index)) } } : {};
   const input = { workspaceDir: cwd, prompt: isMemory ? memory.armPrompt(task, phase, arm) : phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume, ...memoryInput };
   const cut = phase.cutSessionBytes && resume ? cutSessionFile(adapter, input, phase.cutSessionBytes) : {};
   const launch = adapter.buildLaunch(input);
-  const jobrun = isMemory ? memory.jobrunPath() : null;
+  const jobrun = isMemory || isG2 ? memory.jobrunPath() : null;
   if (jobrun) Object.assign(launch, { args: [launch.command, ...launch.args], command: jobrun });
   const handle = runProcess({ command: launch.command, args: launch.args, cwd: launch.cwd, env: launch.env, stdoutPath: path.join(phaseDir, "stdout.log"), stderrPath: path.join(phaseDir, "stderr.log"), timeoutSeconds: task.timeoutSeconds, killAfterSeconds: phase.killAfterSeconds, killWhen: filesTrigger(phase.killWhenFiles, ctx.workspaceDir), measureWrites: Boolean(phase.measureStoreWrites) });
   proxyBox.onChat = (count) => { if (count > input.stepLimit) handle.kill("step-limit"); };

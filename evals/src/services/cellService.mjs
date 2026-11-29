@@ -78,7 +78,8 @@ export async function runCell(ctx) {
   fs.mkdirSync(cellDir, { recursive: true });
   const startedAt = new Date().toISOString();
   const isMemory = memory.isMemoryTask(task);
-  const scratch = await prepareWorkspace(task, isMemory ? memory.MEMORY_SCRATCH : `${ctx.runId}__${task.id}__${adapter.name}__${ctx.rep}`);
+  const isG2 = memory.isG2Task(task);
+  const scratch = await prepareWorkspace(task, isMemory ? memory.MEMORY_SCRATCH : isG2 ? memory.G2_SCRATCH : `${ctx.runId}__${task.id}__${adapter.name}__${ctx.rep}`);
   refuseInstructionLeak(adapter.name, scratch.workspaceDir);
   const requestsPath = path.join(cellDir, "requests.jsonl");
   const proxyBox = { current: null, killer: null };
@@ -87,7 +88,7 @@ export async function runCell(ctx) {
   let phases;
   let store = null;
   try {
-    const span = isMemory ? memoryPhaseSpan(ctx, scratch.workspaceDir, proxy) : {};
+    const span = isMemory ? memoryPhaseSpan(ctx, scratch.workspaceDir, proxy) : isG2 ? g2Store(ctx, scratch.workspaceDir, proxy) : {};
     store = span.store || null;
     phases = await runAllPhases({ ...ctx, ...span, workspaceDir: scratch.workspaceDir, proxyBox });
   } finally {
@@ -100,7 +101,7 @@ export async function runCell(ctx) {
   const homeDir = path.join(cellDir, "home");
   const verdict = await runVerifier(task, scratch.workspaceDir, { task, agent: adapter.name, phases, requests, taskDir: task.dir, homeDir, arm: isMemory ? memory.memoryArm() : null, umbraBin: adapter.UMBRA_BIN });
   const result = buildCellResult({ task, adapter, rep: ctx.rep, phases, requests, verdict, startedAt, isolationBreach: reachedTaskDefinitions(cellDir) });
-  if (isMemory) Object.assign(result, { memoryArm: memory.memoryArm(), frozen: memory.frozenId(), family: task.family || null, cue: task.cue || null, store });
+  if (isMemory || isG2) Object.assign(result, { memoryArm: memory.memoryArm(), frozen: memory.frozenId(), family: task.family || null, cue: task.cue || null, store });
   saveWorkspace(task, scratch, cellDir);
   writeCellResult(cellDir, result);
   return result;
@@ -149,6 +150,26 @@ function prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) {
   memory.reindex(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app"));
   const extracted = process.env.UMBRA_EVAL_EXTRACT === "1" ? memory.extractNotes(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app")) : null;
   return { distractors: count, nearMisses, buildMs: Date.now() - started, extracted };
+}
+
+/**
+ * Prepares a G2 cell: with a distractors arm, copies in the store of unrelated sessions taken only
+ * from the other half of the suite, filed half under this workspace's project.
+ * @param ctx - the cell context
+ * @param workspaceDir - the cell's workspace
+ * @param proxy - the running proxy
+ */
+function g2Store(ctx, workspaceDir, proxy) {
+  const arm = memory.memoryArm();
+  const count = memory.distractorCount(arm);
+  if (!count) return {};
+  const started = Date.now();
+  const homeDir = path.join(ctx.cellDir, "home");
+  const writeConfig = (home) => ctx.adapter.writeHomeConfig({ homeDir: home, model: ctx.model, proxyBaseUrl: proxy.baseUrl, contextWindow: null, memoryLines: memory.armConfigLines(arm) });
+  writeConfig(homeDir);
+  const half = memory.taskHalf(ctx.task.id);
+  memory.copyBaseStore(memory.baseStore({ count, half, workspaceDir, projectDir: workspaceDir, umbraBin: ctx.adapter.UMBRA_BIN, configLines: ctx.adapter.armSettings(), writeConfig }), homeDir);
+  return { store: { distractors: count, half, buildMs: Date.now() - started } };
 }
 
 /**

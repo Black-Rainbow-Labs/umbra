@@ -75,28 +75,72 @@ pub fn remember(store: &MemoryStore, note: &NewNote, vectors: bool) -> Result<i6
     store.insert_note(&record, &note_hash(&text), &super::today(), vectors)
 }
 
-/// The words of a text that identify it: those with a digit, an underscore, a hyphen inside the
-/// word, or a capital after the first letter, which is how the markers of the memory eval and
-/// most real identifiers look. When there are none, every word of four letters or more.
+/// Words a forget never keys on, because nearly every window holds them.
+const FORGET_STOPWORDS: &[&str] = &["the", "and", "for", "that", "this", "with", "from", "into", "our", "are", "was", "were", "is", "of", "to", "in", "on", "at", "it", "be", "as", "by", "an", "or", "we", "you", "your", "my", "me", "use", "uses", "used"];
+
+/// The tokens of a text: split on whitespace and punctuation, keeping `.`, `_`, `-`, `@` and `/`
+/// inside a token so that `sorrel.juniper.example` and `LIS-7Q` stay whole, in lower case, with
+/// stopwords and one or two letter words left out. Each token says whether it is shaped like an
+/// identifier: it holds a digit, one of those inner characters, or a capital after its first letter.
 /// @param text - the text
-fn identifying_words(text: &str) -> Vec<String> {
-    let words: Vec<String> = text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')).map(|w| w.trim_matches('-')).filter(|w| !w.is_empty()).map(String::from).collect();
-    let marked: Vec<String> = words.iter().filter(|w| w.chars().any(|c| c.is_ascii_digit()) || w.contains('_') || w.contains('-') || w.chars().skip(1).any(char::is_uppercase)).map(|w| w.to_lowercase()).collect();
-    if !marked.is_empty() {
-        return marked;
+fn tokens(text: &str) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for raw in text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '@' | '/'))) {
+        let word = raw.trim_matches(|c: char| matches!(c, '.' | '_' | '-' | '@' | '/'));
+        if word.chars().count() < 3 || FORGET_STOPWORDS.contains(&word.to_lowercase().as_str()) {
+            continue;
+        }
+        let shaped = word.chars().any(|c| c.is_ascii_digit() || matches!(c, '.' | '_' | '-' | '@' | '/')) || word.chars().skip(1).any(char::is_uppercase);
+        let lower = word.to_lowercase();
+        if !out.iter().any(|(w, _)| *w == lower) {
+            out.push((lower, shaped));
+        }
     }
-    words.iter().filter(|w| w.chars().count() >= 4).map(|w| w.to_lowercase()).collect()
+    out
 }
 
-/// True when a stored text holds a forgotten fact: every identifying word of the forgotten text
-/// appears in it.
+/// The terms a forget keys on, written as the forgotten table stores them: `any:` followed by the
+/// terms when the text has words that pick it out (identifiers, and words that at most five stored
+/// windows hold), so every window holding one of them goes; otherwise `all:` and every word, so only
+/// a window holding all of them goes.
+/// @param store - the memory store
+/// @param text - the text to forget
+/// @param projects - the projects searched
+fn forget_terms(store: &MemoryStore, text: &str, projects: &[String]) -> Result<String> {
+    let words = tokens(text);
+    let mut picked = Vec::new();
+    for (word, shaped) in &words {
+        if *shaped {
+            picked.push(word.clone());
+            continue;
+        }
+        let holders = store.chunks_matching(&super::recall_service::keyword_query(word), projects)?.into_iter().filter(|(_, body, _)| body.to_lowercase().contains(word.as_str())).count();
+        if holders <= 5 {
+            picked.push(word.clone());
+        }
+    }
+    if picked.is_empty() {
+        return Ok(format!("all:{}", words.iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>().join("\n")));
+    }
+    Ok(format!("any:{}", picked.join("\n")))
+}
+
+/// True when a stored text holds a forgotten fact. An `any:` entry matches a text that holds any of
+/// its terms, an `all:` entry one that holds all of them; an entry written before these prefixes is
+/// read as `all:` over its tokens.
 /// @param body - the stored text
-/// @param forgotten - the forgotten texts
+/// @param forgotten - the forgotten table's entries
 pub fn is_forgotten(body: &str, forgotten: &[String]) -> bool {
     let lower = body.to_lowercase();
-    forgotten.iter().any(|fact| {
-        let words = identifying_words(fact);
-        !words.is_empty() && words.iter().all(|w| lower.contains(w.as_str()))
+    forgotten.iter().any(|entry| {
+        if let Some(terms) = entry.strip_prefix("any:") {
+            return terms.lines().any(|t| !t.is_empty() && lower.contains(t));
+        }
+        let terms: Vec<String> = match entry.strip_prefix("all:") {
+            Some(terms) => terms.lines().map(String::from).collect(),
+            None => tokens(entry).into_iter().map(|(w, _)| w).collect(),
+        };
+        !terms.is_empty() && terms.iter().all(|t| lower.contains(t.as_str()))
     })
 }
 
@@ -107,8 +151,9 @@ pub struct Forgotten {
     pub windows: usize,
 }
 
-/// Forgets a fact: a note id retires that note; text retires every note that holds it, deletes
-/// every raw window that holds it, and records it so no later search or index pass shows it.
+/// Forgets a fact: a note id retires that note; text retires every note that holds it. Either way
+/// every raw window that holds the fact is deleted, and the fact's terms are recorded so no later
+/// search or index pass shows it.
 /// @param store - the memory store
 /// @param what - a note id or the text to forget
 /// @param projects - the projects whose windows are searched, or every project when empty
@@ -117,42 +162,47 @@ pub fn forget(store: &MemoryStore, what: &str, projects: &[String]) -> Result<Fo
     if what.is_empty() {
         bail!("say what to forget: a note id or some of its words");
     }
-    if let Ok(id) = what.trim_start_matches('#').parse::<i64>() {
-        let notes = store.notes(&["active", "candidate", "superseded"], &[])?;
-        let Some(note) = notes.into_iter().find(|n| n.id == id) else { bail!("there is no note {id}") };
-        store.set_note_status(id, "retired")?;
-        store.add_forgotten(&note.body, &super::today())?;
-        let windows = delete_matching_windows(store, &note.body, projects)?;
-        return Ok(Forgotten { notes: vec![note.body], windows });
-    }
-    let facts = vec![what.to_string()];
-    let mut out = Forgotten::default();
-    for note in store.notes(&["active", "candidate", "superseded"], &[])? {
-        if is_forgotten(&note.body, &facts) {
-            store.set_note_status(note.id, "retired")?;
-            out.notes.push(note.body);
+    let notes = store.notes(&["active", "candidate", "superseded"], &[])?;
+    let (text, mut retired) = match what.trim_start_matches('#').parse::<i64>() {
+        Ok(id) => {
+            let Some(note) = notes.iter().find(|n| n.id == id) else { bail!("there is no note {id}") };
+            store.set_note_status(id, "retired")?;
+            (note.body.clone(), vec![note.body.clone()])
         }
+        Err(_) => (what.to_string(), Vec::new()),
+    };
+    let entry = forget_terms(store, &text, projects)?;
+    let entries = vec![entry.clone()];
+    let matching: Vec<&Note> = notes.iter().filter(|n| !retired.contains(&n.body) && is_forgotten(&n.body, &entries)).collect();
+    for note in matching {
+        store.set_note_status(note.id, "retired")?;
+        retired.push(note.body.clone());
     }
-    store.add_forgotten(what, &super::today())?;
-    out.windows = delete_matching_windows(store, what, projects)?;
-    Ok(out)
+    store.add_forgotten(&entry, &super::today())?;
+    let windows = delete_matching_windows(store, &entry, projects)?;
+    Ok(Forgotten { notes: retired, windows })
 }
 
-/// Deletes the raw windows that hold a forgotten fact and returns how many went.
+/// Deletes the raw windows that a forgotten table entry matches and returns how many went.
 /// @param store - the memory store
-/// @param fact - the forgotten text
+/// @param entry - the entry, `any:` or `all:` and its terms
 /// @param projects - the projects to search
-fn delete_matching_windows(store: &MemoryStore, fact: &str, projects: &[String]) -> Result<usize> {
-    let words = super::recall_service::keyword_query(&identifying_words(fact).join(" "));
-    if words.is_empty() {
-        return Ok(0);
-    }
-    let facts = vec![fact.to_string()];
+fn delete_matching_windows(store: &MemoryStore, entry: &str, projects: &[String]) -> Result<usize> {
+    let terms: Vec<&str> = entry.split_once(':').map(|(_, t)| t).unwrap_or(entry).lines().filter(|t| !t.is_empty()).collect();
+    let entries = vec![entry.to_string()];
     let mut removed = 0;
-    for (id, body, role) in store.chunks_matching(&words, projects)? {
-        if role != "note" && is_forgotten(&body, &facts) {
-            store.delete_chunk(id)?;
-            removed += 1;
+    let mut gone = std::collections::HashSet::new();
+    for term in terms {
+        let words = super::recall_service::keyword_query(term);
+        if words.is_empty() {
+            continue;
+        }
+        for (id, body, role) in store.chunks_matching(&words, projects)? {
+            if role != "note" && !gone.contains(&id) && is_forgotten(&body, &entries) {
+                store.delete_chunk(id)?;
+                gone.insert(id);
+                removed += 1;
+            }
         }
     }
     Ok(removed)
@@ -174,6 +224,9 @@ mod tests {
         assert!(is_forgotten("user: use port 8123 for the staging server", &facts));
         assert!(!is_forgotten("user: use port 9000", &facts));
         let marker = vec!["deploy code LIS-7Q".to_string()];
-        assert!(is_forgotten("assistant: the code is lis-7q", &marker));
+        assert!(is_forgotten("assistant: the code is lis-7q and the deploy", &marker));
+        let any = vec!["any:sorrel.juniper.example".to_string()];
+        assert!(is_forgotten("assistant: $ echo sorrel.juniper.example > first-MIRROR.txt", &any));
+        assert_eq!(tokens("the mirror host is sorrel.juniper.example."), vec![("mirror".to_string(), false), ("host".to_string(), false), ("sorrel.juniper.example".to_string(), true)]);
     }
 }
