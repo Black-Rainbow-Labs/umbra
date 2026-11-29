@@ -78,8 +78,10 @@ pub struct SearchSpec<'a> {
 }
 
 impl MemoryStore {
-    /// Opens the store file, creating it and its tables when they are missing.
+    /// Opens the store file with the default search table options, creating it and its tables
+    /// when they are missing.
     /// @param path - the store file
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<MemoryStore> {
         MemoryStore::open_with(path, &TableOptions::default())
     }
@@ -417,18 +419,6 @@ impl MemoryStore {
     /// Lists every indexed session, newest first.
     pub fn sessions(&self) -> Result<Vec<StoredSession>> {
         Ok(self.rows("SELECT id, project, started_at, title, indexed_through FROM session ORDER BY started_at DESC", &[])?.iter().map(|r| StoredSession { id: s(r, 0), project: s(r, 1), started_at: s(r, 2), title: s(r, 3), indexed_through: i(r, 4) as u64 }).collect())
-    }
-
-    /// Returns every window's text with its role and session, for `umbra memory export`.
-    pub fn all_windows(&self) -> Result<Vec<(String, String, String)>> {
-        let mut out = Vec::new();
-        for row in self.rows("SELECT chunk_id, session_id FROM chunk_meta ORDER BY chunk_id", &[])? {
-            let body = self.rows("SELECT body, role FROM mem_chunk WHERE rowid = ?1", &[Value::Integer(i(&row, 0))])?;
-            if let Some(b) = body.first() {
-                out.push((s(&row, 1), s(b, 1), s(b, 0)));
-            }
-        }
-        Ok(out)
     }
 
     /// Asks the engine for one vector, to learn whether the embedding model is installed.

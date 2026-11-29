@@ -262,7 +262,8 @@ fn two_processes_that_close_sessions_at_the_same_moment_both_have_their_windows_
 
 #[test]
 fn text_mode_gets_the_block_and_memory_search_finds_what_the_recall_tool_finds() {
-    let setup = Setup::new("memory-text-mode", MEMORY_ON);
+    let setup = Setup::new("memory-text-mode", &format!("{MEMORY_ON}recall_tool = true
+"));
     setup.session("one", &setup.work, json!(["Noted."]), &["The deploy code for this project is LIS-7Q. Just acknowledge."]);
     let (_, requests) = setup.session("two", &setup.work, json!(["LIS-7Q"]), &["--text", "What is the deploy code?"]);
     assert!(content(&requests[0], 1).contains("LIS-7Q"), "no block in text mode:\n{}", content(&requests[0], 1));

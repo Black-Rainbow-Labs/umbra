@@ -25,6 +25,7 @@ the environment variables Umbra reads, and the exit codes. `umbra --help` and
 | `umbra export <id> [-o file]` | Writes a saved session as a trajectory JSON file in mini-swe-agent's format, next to its journal or to the file given |
 | `umbra acp` | Runs as an ACP agent on stdin and stdout, for an editor. See [Editors and ACP](acp.md) |
 | `umbra setup [--model <m>] [--no-test]` | Asks for a provider and model, saves it in `~/.umbra/config.toml`, and checks that the model answers |
+| `umbra memory <command>` | Inspects and manages memory between sessions: `stats`, `list`, `show`, `search`, `remember`, `forget`, `reindex`, `extract`, `export`, `import`. See [Memory](memory.md#commands) |
 
 The listing commands (`instructions`, `skills`, `commands`, `mcp`, `config`, `models`, `sessions`)
 take `--json`.
@@ -45,6 +46,7 @@ take `--json`.
 | `--docker <image>` | Run every command in a new container from this image |
 | `-c, --config <file>` | Another config file, TOML or mini-swe-agent YAML. Repeatable, and later files win |
 | `--no-mcp`, `--mcp a,b` | Start no MCP servers, or only these |
+| `--no-memory` | Turn memory between sessions off for this run. See [Memory](memory.md) |
 | `--no-skills`, `--no-instructions` | Leave skills or instruction files out |
 | `--no-source claude,codex,...` | Ignore one tool's files. Repeatable or comma separated |
 | `-o, --output <file>` | Also write the trajectory JSON to this file at each turn end. Without it Umbra writes only the session journal |

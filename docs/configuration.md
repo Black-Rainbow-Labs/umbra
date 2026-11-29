@@ -208,6 +208,8 @@ detect_paths = true                    # attach image files named in a task or a
 | `compaction.enabled` | true | Compact the history when it nears the context window. `--no-compact` turns it off for one run. |
 | `compaction.context_window` | 0 | The window in tokens. 0 asks the provider (llama.cpp's `/props`, a server's `/models`) or uses the built in table. `--context-window <tokens>` sets it for one run. |
 | `compaction.*` | see above | When to compact and how much to keep. See [compaction](architecture.md#compaction). |
+| `memory.enabled` | false | Keep earlier sessions in a searchable store and add what matches each message to it. `--no-memory` turns it off for one run. |
+| `memory.*` | see [memory](memory.md#settings) | When a block is added, how much it holds, the notes pass and the search. |
 | `images.max_long_edge` | 1568 | Images whose long edge is bigger are scaled down to it. 0 never scales. |
 | `images.max_bytes` | 10485760 | Images whose base64 text is bigger are refused. |
 | `images.detect_paths` | true | Attach PNG, JPEG, GIF and WebP files whose paths are typed in a task, a follow up task or a comment. |

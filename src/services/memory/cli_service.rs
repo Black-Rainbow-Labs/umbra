@@ -181,7 +181,7 @@ fn extract(store: &MemoryStore, cwd: &Path, extra: &[std::path::PathBuf]) -> Res
     let mut provider = crate::services::providers::create_provider(&full, &full.model)?;
     provider.set_reply_kind(crate::services::providers::ReplyKind::Summary);
     let vectors = full.memory.vectors != "off" && store.embedding_works();
-    let (sessions, notes) = super::extract_service::extract_pending(provider.as_mut(), store, &full.memory, vectors, "")?;
+    let (sessions, notes) = super::extract_service::extract_pending(provider.as_mut(), store, vectors, "")?;
     println!("Read {sessions} session(s) and stored {notes} candidate note(s).");
     Ok(0)
 }

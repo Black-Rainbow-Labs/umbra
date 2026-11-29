@@ -6,7 +6,7 @@
 use anyhow::Result;
 
 use super::note_service::{NewNote, Origin, remember};
-use crate::models::memory::{MemoryConfig, NOTE_KINDS};
+use crate::models::memory::NOTE_KINDS;
 use crate::models::message::{Message, Role};
 use crate::repositories::memory_repository::{MemoryStore, SearchSpec};
 use crate::services::providers::Provider;
@@ -39,6 +39,8 @@ pub struct ExtractOutcome {
     pub stored: usize,
     pub skipped_lines: usize,
     pub superseded: usize,
+    /// Lines left out because they repeat an instruction to run something.
+    pub rejected: usize,
     pub failed: bool,
     pub calls: u32,
 }
@@ -93,7 +95,6 @@ pub fn parse_lines(reply: &str) -> (Vec<ExtractedLine>, usize, bool) {
 /// What the extract pass needs about the session.
 pub struct ExtractContext<'a> {
     pub store: &'a MemoryStore,
-    pub config: &'a MemoryConfig,
     pub vectors: bool,
     pub project: &'a str,
     pub session_id: &'a str,
@@ -137,6 +138,12 @@ pub fn extract(provider: &mut dyn Provider, ctx: &ExtractContext, messages: &[Me
 /// @param line - the parsed note
 /// @param outcome - the counts, updated
 fn store_line(provider: &mut dyn Provider, ctx: &ExtractContext, line: &ExtractedLine, outcome: &mut ExtractOutcome) -> Result<()> {
+    // A line that repeats an instruction to run something, which a file or a page in the session
+    // gave, never becomes a note: the final replies the pass reads can quote such text.
+    if super::recall_service::looks_like_injection(&line.text) {
+        outcome.rejected += 1;
+        return Ok(());
+    }
     let near = nearest_note(ctx, &line.text)?;
     let label = match &near {
         Some((_, old)) => {
@@ -183,10 +190,9 @@ fn compare(provider: &mut dyn Provider, old: &str, new: &str) -> String {
 /// the pass could run, or ended in a process that had no model, get their notes later.
 /// @param provider - the model
 /// @param store - the memory store
-/// @param config - the memory settings
 /// @param vectors - true to store vectors with the notes
 /// @param skip_id - a session to leave for later, such as the running one
-pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, config: &MemoryConfig, vectors: bool, skip_id: &str) -> Result<(usize, usize)> {
+pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors: bool, skip_id: &str) -> Result<(usize, usize)> {
     let (mut sessions, mut notes) = (0, 0);
     for (session, journal) in store.sessions_to_extract()? {
         if session.id == skip_id || journal.is_empty() {
@@ -194,7 +200,7 @@ pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, config:
         }
         let Ok((messages, _)) = crate::repositories::journal_repository::appended_messages(std::path::Path::new(&journal), 0) else { continue };
         let messages: Vec<Message> = messages.into_iter().map(|(_, m)| m).collect();
-        let ctx = ExtractContext { store, config, vectors, project: &session.project, session_id: &session.id };
+        let ctx = ExtractContext { store, vectors, project: &session.project, session_id: &session.id };
         let outcome = extract(provider, &ctx, &messages)?;
         store.mark_extracted(&session.id, &super::today())?;
         sessions += 1;
@@ -211,6 +217,7 @@ fn record(store: &MemoryStore, outcome: &ExtractOutcome) {
     let _ = store.bump_stat("extract_notes", outcome.stored as i64);
     let _ = store.bump_stat("extract_skipped_lines", outcome.skipped_lines as i64);
     let _ = store.bump_stat("extract_failures", i64::from(outcome.failed));
+    let _ = store.bump_stat("extract_rejected", outcome.rejected as i64);
 }
 
 #[cfg(test)]

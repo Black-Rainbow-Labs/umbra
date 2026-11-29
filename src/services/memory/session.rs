@@ -62,11 +62,6 @@ impl MemorySession {
         }
     }
 
-    /// The project this session belongs to.
-    pub fn project(&self) -> &str {
-        &self.project
-    }
-
     /// Sets the session id, which a front end may assign after the store was opened.
     /// @param id - the session id
     pub fn set_session_id(&mut self, id: &str) {
@@ -141,7 +136,8 @@ impl MemorySession {
         let projects = vec![self.project.clone()];
         let statuses: &[&str] = if self.config.pin_candidates { &["active", "candidate"] } else { &["active"] };
         let notes = self.store.notes(statuses, &projects).unwrap_or_default();
-        notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").collect()
+        let filter = self.config.injection_filter;
+        notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect()
     }
 
     /// Records which items were put into a request.
@@ -224,7 +220,7 @@ impl MemorySession {
         if self.config.extract != "on_close" {
             return;
         }
-        let ctx = super::extract_service::ExtractContext { store: &self.store, config: &self.config, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id };
+        let ctx = super::extract_service::ExtractContext { store: &self.store, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id };
         if super::extract_service::extract(provider, &ctx, messages).is_ok() {
             let _ = self.store.mark_extracted(&self.session_id, &super::today());
         }
