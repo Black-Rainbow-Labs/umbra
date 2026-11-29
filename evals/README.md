@@ -326,6 +326,8 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
   compactions, so a changed message alone is not counted.
 - The results of the first full run are in
   [results/umbra-vs-claude-code-haiku-5-5.md](results/umbra-vs-claude-code-haiku-5-5.md).
+- The results of the judging run of Umbra 0.11.0, with the before and after of every goal row, are in
+  [results/umbra-0.11.0-vs-claude-code-haiku-5-5.md](results/umbra-0.11.0-vs-claude-code-haiku-5-5.md).
 
 ## The tasks
 
