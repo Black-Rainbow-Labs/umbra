@@ -254,7 +254,8 @@ function distractorCwd(workspaceDir, index, projectDir) {
 function indexKey(lines) {
   const keys = ["vectors", "index_tool_results", "unit", "window_tokens", "index_summaries", "fusion", "vector_weight", "rerank_depth", "global_hints"];
   const relevant = lines.filter((l) => keys.some((k) => l.startsWith(`memory.${k}`))).sort();
-  return createHash("sha1").update(relevant.join(";")).digest("hex").slice(0, 8);
+  // "table2": the search table has no vector column when vectors are off, so older stores are rebuilt.
+  return createHash("sha1").update(["table2", ...relevant].join(";")).digest("hex").slice(0, 8);
 }
 
 /**

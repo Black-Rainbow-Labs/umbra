@@ -10,7 +10,7 @@ use super::block_service::{BlockInput, HINT_LINE, render_block};
 use super::index_service::{index_journal, index_pending};
 use super::note_service::{NewNote, Origin};
 use super::recall_service::{SearchFeatures, recall};
-use crate::models::memory::{MemoryConfig, RecallItem, RecallLimits, RecallScope, StoredSession};
+use crate::models::memory::{MemoryConfig, Note, RecallItem, RecallLimits, RecallScope, StoredSession};
 use crate::models::message::Message;
 use crate::repositories::memory_repository::MemoryStore;
 use crate::services::providers::ToolSpec;
@@ -52,7 +52,8 @@ impl MemorySession {
         }
         match super::open_store(config) {
             Ok(store) => {
-                let features = SearchFeatures { vectors: config.vectors != "off", rerank: config.rerank != "off" && config.vectors != "off" };
+                let vectors = config.vectors != "off" && store.has_vector_column();
+                let features = SearchFeatures { vectors, rerank: config.rerank != "off" && vectors };
                 Some(MemorySession { config: config.clone(), store, features, project: super::project_of(cwd), session_id: session_id.to_string(), blocks_sent: 0, stats: MemoryStats::default() })
             }
             Err(error) => {
@@ -76,7 +77,10 @@ impl MemorySession {
         }
         let started = Instant::now();
         match index_pending(&self.store, &self.config, self.features.vectors, &self.session_id) {
-            Ok(outcome) => self.stats.indexed_windows += outcome.windows,
+            Ok(outcome) => {
+                self.stats.indexed_windows += outcome.windows;
+                let _ = self.store.compact_when_due(outcome.windows as u64, u64::MAX);
+            }
             Err(_) => self.features.vectors = false,
         }
         self.stats.start_index_ms = started.elapsed().as_millis() as u64;
@@ -96,9 +100,10 @@ impl MemorySession {
         if first {
             self.index_waiting_sessions();
         }
-        let mut items = self.search(typed, false, self.config.max_items);
-        items.retain(|item| !in_context(&item_sample(&item.body)));
         let pinned = if first { self.pinned_notes() } else { Vec::new() };
+        let budget = search_budget(&self.config, &pinned);
+        let mut items = self.search(typed, false, self.config.max_items, budget);
+        items.retain(|item| !in_context(&item_sample(&item.body)));
         let block = render_block(&self.config, &BlockInput { items: &items, pinned: first.then_some(pinned.as_slice()), project: &self.project });
         if let Some(text) = &block {
             self.stats.blocks += 1;
@@ -113,10 +118,11 @@ impl MemorySession {
     /// @param query - the words
     /// @param all_projects - read every project
     /// @param max_items - the most items
-    fn search(&mut self, query: &str, all_projects: bool, max_items: usize) -> Vec<RecallItem> {
+    /// @param budget - the most tokens the items may use
+    fn search(&mut self, query: &str, all_projects: bool, max_items: usize, budget: usize) -> Vec<RecallItem> {
         let started = Instant::now();
         let scope = RecallScope { project: self.project.clone(), all_projects };
-        let limits = RecallLimits { max_items, budget_tokens: self.config.inject_budget_tokens, min_confidence: self.config.min_confidence };
+        let limits = RecallLimits { max_items, budget_tokens: budget, min_confidence: self.config.min_confidence };
         let items = recall(&self.store, &self.config, self.features, query, &scope, &limits).unwrap_or_default();
         let ms = started.elapsed().as_millis() as u64;
         self.stats.recall_ms.push(ms);
@@ -159,7 +165,7 @@ impl MemorySession {
         }
         let all = arguments.get("all_projects").and_then(Value::as_bool).unwrap_or(false);
         self.stats.tool_recalls += 1;
-        let items = self.search(&query, all, 8);
+        let items = self.search(&query, all, 8, self.config.inject_budget_tokens);
         self.record_use(&items, "recall_tool");
         render_block(&self.config, &BlockInput { items: &items, pinned: None, project: &self.project }).unwrap_or_else(|| "No earlier session matched.".into())
     }
@@ -210,6 +216,7 @@ impl MemorySession {
         let session = StoredSession { id: id.to_string(), project: self.project.clone(), started_at: crate::utils::dates::day_string(if started_at > 0.0 { started_at } else { super::now_seconds() }), title: title.to_string(), indexed_through: 0 };
         if let Ok(count) = index_journal(&self.store, &self.config, self.features.vectors, &session, journal) {
             self.stats.indexed_windows += count;
+            let _ = self.store.compact_when_due(count as u64, COMPACT_EVERY_WINDOWS);
         }
     }
 
@@ -251,4 +258,21 @@ pub fn memory_tool_specs(config: &MemoryConfig) -> Vec<ToolSpec> {
         specs.push(ToolSpec { name: "remember".into(), description: "Save a short note for later sessions: a preference or rule the user stated, a fact the code does not show, a decision, or a lesson learned. One or two sentences with absolute dates. The result gives the note's id.".into(), input_schema: json!({ "type": "object", "properties": { "text": { "type": "string" }, "kind": { "type": "string", "enum": crate::models::memory::NOTE_KINDS }, "scope": { "type": "string", "enum": ["project", "global"] } }, "required": ["text", "kind"] }) });
     }
     specs
+}
+
+/// Windows stored since the last merge of the search table that make a session's close merge it.
+/// The first search of each process replays every window written since the last merge, and a
+/// merge of 500 sessions takes about 5 seconds, so it runs at a close and not before a request.
+const COMPACT_EVERY_WINDOWS: u64 = 500;
+
+/// The tokens a block's search may use: the whole budget, or with `budget_covers_pinned` what
+/// the pinned notes leave of it, and never less than 200.
+/// @param config - the memory settings
+/// @param pinned - the notes the block pins
+fn search_budget(config: &MemoryConfig, pinned: &[Note]) -> usize {
+    if !config.budget_covers_pinned {
+        return config.inject_budget_tokens;
+    }
+    let chars = pinned.iter().map(|n| n.body.len() + 40).sum::<usize>().min(config.pinned_chars);
+    config.inject_budget_tokens.saturating_sub(chars / 4).max(200)
 }

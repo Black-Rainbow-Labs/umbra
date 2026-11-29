@@ -100,6 +100,9 @@ pub struct MemoryConfig {
     /// Places at the top of the block kept for the best notes from a search over notes alone, so a
     /// short note is not crowded out by long windows of other sessions. 0 keeps no places.
     pub note_slots: usize,
+    /// Count the pinned notes against `inject_budget_tokens`, so the search gets what they leave
+    /// (at least 200 tokens) and a block stays near the budget however many notes are pinned.
+    pub budget_covers_pinned: bool,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -168,6 +171,7 @@ impl Default for MemoryConfig {
             injection_filter: true,
             pin_candidates: true,
             note_slots: 3,
+            budget_covers_pinned: false,
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),

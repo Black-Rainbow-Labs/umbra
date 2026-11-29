@@ -157,6 +157,7 @@ fn forget(store: &MemoryStore, what: &str, session: Option<&str>) -> Result<i32>
 fn reindex(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
     let vectors = config.vectors != "off" && store.embedding_works();
     let outcome = index_pending(store, config, vectors, "")?;
+    store.compact()?;
     println!("Indexed {} session(s), {} window(s){}.", outcome.sessions, outcome.windows, if vectors { " with vectors" } else { "" });
     Ok(0)
 }
@@ -182,6 +183,9 @@ fn extract(store: &MemoryStore, cwd: &Path, extra: &[std::path::PathBuf]) -> Res
     provider.set_reply_kind(crate::services::providers::ReplyKind::Summary);
     let vectors = full.memory.vectors != "off" && store.embedding_works();
     let (sessions, notes) = super::extract_service::extract_pending(provider.as_mut(), store, vectors, "")?;
+    if notes > 0 {
+        store.compact()?;
+    }
     println!("Read {sessions} session(s) and stored {notes} candidate note(s).");
     Ok(0)
 }

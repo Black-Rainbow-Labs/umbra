@@ -32,12 +32,15 @@ pub struct TableOptions {
     pub vector_weight: f64,
     /// How many rows the reranker scores, from 1 to 1,000.
     pub rerank_depth: usize,
+    /// Give the table a 768 number vector column. Without one, every row would still carry a
+    /// vector of zeros that the first search of each process loads.
+    pub vectors: bool,
 }
 
 impl Default for TableOptions {
     /// Inillucent's defaults: adaptive fusion and a rerank depth of 60.
     fn default() -> Self {
-        TableOptions { fusion: "adaptive".into(), vector_weight: 0.5, rerank_depth: 60 }
+        TableOptions { fusion: "adaptive".into(), vector_weight: 0.5, rerank_depth: 60, vectors: true }
     }
 }
 
@@ -50,7 +53,8 @@ fn search_table_sql(options: &TableOptions) -> String {
         "weighted" => format!(", vector_weight = {}", options.vector_weight.clamp(0.0, 1.0)),
         _ => String::new(),
     };
-    format!("CREATE VIRTUAL TABLE mem_chunk USING inillucent_search(body, project FACET, role FACET, day FACET, dims = 768{fusion}, rerank_depth = {})", options.rerank_depth.clamp(1, 1000))
+    let dims = if options.vectors { ", dims = 768" } else { "" };
+    format!("CREATE VIRTUAL TABLE mem_chunk USING inillucent_search(body, project FACET, role FACET, day FACET{dims}{fusion}, rerank_depth = {})", options.rerank_depth.clamp(1, 1000))
 }
 
 /// An open store.
@@ -423,7 +427,36 @@ impl MemoryStore {
 
     /// Asks the engine for one vector, to learn whether the embedding model is installed.
     pub fn embedding_works(&self) -> bool {
-        self.rows("SELECT length(embed('search_query: probe'))", &[]).is_ok()
+        self.has_vector_column() && self.rows("SELECT length(embed('search_query: probe'))", &[]).is_ok()
+    }
+
+    /// Merges the search table into one saved segment. The first search of each process loads the
+    /// table's segments and replays the rows written since the last merge, so a store with many
+    /// small writes is slow to search once until it is merged.
+    pub fn compact(&self) -> Result<()> {
+        self.in_write(|| self.exec("INSERT INTO mem_chunk(mem_chunk) VALUES('compact')", &[]).map(|_| ()))
+    }
+
+    /// Adds `written` windows to the count since the last merge, and merges the search table when
+    /// the count reaches `every`. Returns true when it merged.
+    /// @param written - windows just stored
+    /// @param every - the count that starts a merge
+    pub fn compact_when_due(&self, written: u64, every: u64) -> Result<bool> {
+        self.bump_stat("windows_since_compact", written as i64)?;
+        let due = self.rows("SELECT value FROM memory_stat WHERE name = 'windows_since_compact'", &[])?.first().map(|r| i(r, 0)).unwrap_or(0);
+        if (due as u64) < every {
+            return Ok(false);
+        }
+        self.compact()?;
+        self.exec("UPDATE memory_stat SET value = 0 WHERE name = 'windows_since_compact'", &[])?;
+        self.bump_stat("compactions", 1)?;
+        Ok(true)
+    }
+
+    /// True when the search table was created with a vector column, which a store built with
+    /// `vectors = "off"` does not have until it is built again.
+    pub fn has_vector_column(&self) -> bool {
+        self.rows("SELECT sql FROM sqlite_master WHERE name = 'mem_chunk'", &[]).ok().and_then(|rows| rows.first().map(|r| s(r, 0))).is_some_and(|sql| sql.contains("dims"))
     }
 }
 
@@ -530,5 +563,23 @@ mod tests {
         let again = MemoryStore::open(&path).unwrap();
         assert_eq!(again.notes(&["active"], &projects).unwrap().len(), 1);
         assert!(again.stats().unwrap().contains(&("notes".to_string(), 1)));
+    }
+
+    #[test]
+    fn a_store_without_vectors_has_no_vector_column_and_still_finds_windows_after_a_merge() {
+        let dir = std::env::temp_dir().join(format!("umbra-memory-novec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = MemoryStore::open_with(&dir.join("memory.rdb"), &TableOptions { vectors: false, ..TableOptions::default() }).unwrap();
+        assert!(!store.has_vector_column());
+        let session = StoredSession { id: "s1".into(), project: "/p".into(), started_at: "2026-11-20".into(), title: "retry policy".into(), indexed_through: 0 };
+        store.upsert_session(&session, "j").unwrap();
+        let windows = vec![Window { body: "user: use three retries with a 2 second base delay".into(), role: "user".into(), seq_from: 1, seq_to: 1, global: false }];
+        store.insert_windows("s1", "/p", "2026-11-20", &windows, false).unwrap();
+        assert!(!store.compact_when_due(1, 2).unwrap(), "merged before the count was reached");
+        assert!(store.compact_when_due(1, 2).unwrap(), "did not merge at the count");
+        let projects = vec!["/p".to_string()];
+        let hits = store.search(&SearchSpec { words: "retries delay", vector_text: None, question: None, projects: &projects, roles: &[], k: 10 }).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(store.stats().unwrap().contains(&("compactions".to_string(), 1)));
     }
 }
