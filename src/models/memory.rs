@@ -97,6 +97,9 @@ pub struct MemoryConfig {
     pub injection_filter: bool,
     /// Pin candidate notes from the notes pass too, not only active notes.
     pub pin_candidates: bool,
+    /// Places at the top of the block kept for the best notes from a search over notes alone, so a
+    /// short note is not crowded out by long windows of other sessions. 0 keeps no places.
+    pub note_slots: usize,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -164,6 +167,7 @@ impl Default for MemoryConfig {
             dedupe: true,
             injection_filter: true,
             pin_candidates: true,
+            note_slots: 0,
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),

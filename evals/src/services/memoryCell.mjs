@@ -13,6 +13,7 @@
 // then restores them and runs only the phases after them.
 
 import fs from "node:fs";
+import { UPSTREAM } from "../utils/config.mjs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -263,8 +264,18 @@ function indexKey(lines) {
 export function baseStore(input) {
   const half = input.half === undefined ? "" : `-half${input.half}`;
   const dir = path.join(BASE_STORE_DIR, `${input.count}${half}-${indexKey(input.configLines)}`);
+  if (process.env.UMBRA_EVAL_BASE_NOTES === "1") return baseStoreWithNotes(`${dir}-notes`, input);
   const store = path.join(dir, "home", ".umbra", "memory", "memory.rdb");
-  if (fs.existsSync(path.join(dir, "done.json"))) return markBaseExtracted(input.umbraBin, dir, input.workspaceDir, store);
+  if (!fs.existsSync(path.join(dir, "done.json"))) buildBaseStore(dir, input);
+  return markBaseExtracted(input.umbraBin, dir, input.workspaceDir, store);
+}
+
+/**
+ * Writes the unrelated sessions of a base store into its home and indexes them.
+ * @param dir - the base store folder
+ * @param input - { count, half, workspaceDir, projectDir, umbraBin, configLines, writeConfig }
+ */
+function buildBaseStore(dir, input) {
   removeCreatedTree(dir);
   const home = path.join(dir, "home");
   const source = input.count <= 50 && input.half === undefined ? path.join(POOL_DIR, "set50") : POOL_DIR;
@@ -283,7 +294,27 @@ export function baseStore(input) {
   const started = Date.now();
   const outcome = reindex(input.umbraBin, home, input.workspaceDir);
   writeJson(path.join(dir, "done.json"), { count: input.count, seconds: (Date.now() - started) / 1000, output: outcome.stdout, configLines: input.configLines });
-  return markBaseExtracted(input.umbraBin, dir, input.workspaceDir, store);
+}
+
+/**
+ * A copy of a base store whose unrelated sessions have had the real notes pass, built once, so a
+ * cell's own notes compete with the notes 500 real sessions would have left. The pass calls the
+ * model server directly, since no cell proxy is running while a base store is built.
+ * @param dir - the folder of the base store with notes
+ * @param input - the base store input
+ */
+function baseStoreWithNotes(dir, input) {
+  const store = path.join(dir, "home", ".umbra", "memory", "memory.rdb");
+  if (fs.existsSync(path.join(dir, "notes-done.json"))) return store;
+  buildBaseStore(dir, input);
+  const config = path.join(dir, "home", ".umbra", "config.toml");
+  const text = fs.readFileSync(config, "utf8").replace(/^model = .*$/m, `model = "evalproxy/${process.env.EVAL_MODEL_NAME || "ninfer-qwen3.8-27b-coletti-v9"}"`).replace(/^base_url = .*$/m, `base_url = "http://${UPSTREAM.host}:${UPSTREAM.port}/v1"`);
+  fs.writeFileSync(config, text.replace(/^\[providers/m, 'memory.extract = "on_close"\n\n[providers'));
+  const started = Date.now();
+  const outcome = spawnSync(input.umbraBin, ["memory", "--cwd", input.workspaceDir, "extract"], { encoding: "utf8", windowsHide: true, timeout: 6 * 3600 * 1000, env: { ...process.env, UMBRA_HOME_OVERRIDE: path.join(dir, "home"), UMBRA_MEMORY_NOW: String(MEMORY_T0 - 3 * 86400) } });
+  if (outcome.status !== 0) throw new Error(`the notes pass over ${dir} failed: ${(outcome.stderr || "").slice(0, 300)}`);
+  writeJson(path.join(dir, "notes-done.json"), { seconds: (Date.now() - started) / 1000, output: (outcome.stdout || "").trim().slice(0, 2000) });
+  return store;
 }
 
 /**

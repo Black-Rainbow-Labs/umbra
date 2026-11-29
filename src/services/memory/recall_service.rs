@@ -74,7 +74,10 @@ pub fn recall(store: &MemoryStore, config: &MemoryConfig, features: SearchFeatur
     let question: String = query.chars().take(1000).collect();
     let projects = projects_for(config, scope);
     let spec = SearchSpec { words: &words, vector_text: features.vectors.then_some(question.as_str()), question: features.rerank.then_some(question.as_str()), projects: &projects, roles: roles_for(&config.records, &config.inject_roles), k: config.k };
-    let hits = search_with_fallback(store, &spec)?;
+    let mut hits = search_with_fallback(store, &spec)?;
+    if config.note_slots > 0 && (spec.roles.is_empty() || spec.roles.contains(&"note")) {
+        hits = with_note_slots(store, &spec, hits, config.note_slots)?;
+    }
     let hidden = store.hidden_note_chunks()?;
     let forgotten = store.forgotten()?;
     let mut items: Vec<RecallItem> = hits.into_iter().filter(|h| !hidden.contains(&h.id) && !super::note_service::is_forgotten(&h.body, &forgotten)).collect();
@@ -93,6 +96,24 @@ pub fn recall(store: &MemoryStore, config: &MemoryConfig, features: SearchFeatur
         items.retain(|item| item.session_id.is_empty() || { let n = seen.entry(item.session_id.clone()).or_insert(0); *n += 1; *n <= config.max_per_session });
     }
     Ok(within_budget(items, limits))
+}
+
+/// Puts the best notes from a search over notes alone ahead of the other hits, so they survive
+/// the cut to the token budget, and keeps the rest in their order without repeating a note.
+/// @param store - the memory store
+/// @param spec - the main search
+/// @param hits - the main search's hits, best first
+/// @param slots - how many notes go first
+fn with_note_slots(store: &MemoryStore, spec: &SearchSpec, hits: Vec<RecallItem>, slots: usize) -> Result<Vec<RecallItem>> {
+    let notes = search_with_fallback(store, &SearchSpec { roles: &["note"], ..spec.clone() })?;
+    let mut first: Vec<RecallItem> = notes.into_iter().take(slots).collect();
+    let ids: std::collections::HashSet<i64> = first.iter().map(|n| n.id).collect();
+    let top = first.iter().map(|n| n.score).fold(0.0f64, f64::max);
+    for note in first.iter_mut() {
+        note.score = note.score.max(top) + 1.0;
+    }
+    first.extend(hits.into_iter().filter(|h| !ids.contains(&h.id)));
+    Ok(first)
 }
 
 /// Runs a search, and when the reranked or vector search fails (the model is missing or will not
