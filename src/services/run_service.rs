@@ -692,8 +692,9 @@ pub struct AgentSession {
 /// @param context - the loaded instructions, skills and MCP definitions
 /// @param interaction - the interactive settings
 /// @param run - the session record, the trajectory file, and whether a model is needed
-pub fn build_agent(config: UmbraConfig, cwd: &Path, context: &RunContext, interaction: Interaction, run: AgentSession) -> Result<Agent> {
+pub fn build_agent(mut config: UmbraConfig, cwd: &Path, context: &RunContext, interaction: Interaction, run: AgentSession) -> Result<Agent> {
     let provider = if run.need_provider { create_provider(&config, &config.model)? } else { Box::new(NoProvider) as Box<dyn super::providers::Provider> };
+    crate::models::config::resolve_output_limit(&mut config.environment, provider.describe()["provider"].as_str().unwrap_or(""));
     let environment = create_environment(&config.environment, cwd)?;
     // ACP never asks stdin: on Windows that waits while the reader thread reads the same pipe.
     let at_terminal = interaction.interactive && (screen::is_active() || (std::io::IsTerminal::is_terminal(&std::io::stdin()) && std::io::IsTerminal::is_terminal(&std::io::stdout())));

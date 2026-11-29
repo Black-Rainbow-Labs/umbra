@@ -189,6 +189,16 @@ pub fn resolve_compaction(compaction: &mut CompactionConfig, provider_kind: &str
     compaction.protect_recent_ratio.get_or_insert(if anthropic { 0.1 } else { 0.2 });
 }
 
+/// The output limit when the config leaves it unset: 20,000 characters for the Anthropic provider,
+/// where a file of 10,000 to 20,000 characters then takes one read instead of two (task-3026: the
+/// inventory-64k-reconcile cells that reached the step limit read each 12,500 character file in two
+/// calls), and 10,000 for every other provider, as the local model was measured.
+/// @param environment - the environment settings
+/// @param provider_kind - `anthropic`, `openai` or `replay`
+pub fn resolve_output_limit(environment: &mut EnvironmentConfig, provider_kind: &str) {
+    environment.output_limit_chars.get_or_insert(if provider_kind == "anthropic" { 20_000 } else { 10_000 });
+}
+
 impl Default for UmbraConfig {
     /// The settings used when no config file says otherwise.
     fn default() -> Self {
@@ -274,7 +284,8 @@ pub struct EnvironmentConfig {
     pub allowed_paths: Vec<String>,
     /// The most characters of a command's output the model is shown, half from the start and half
     /// from the end (task-2712, E30). At 20,000 or more the system prompt asks for whole file reads.
-    pub output_limit_chars: usize,
+    /// Unset, it is chosen by provider kind: 20,000 for the Anthropic provider, 10,000 for the others.
+    pub output_limit_chars: Option<usize>,
     /// Local only: a command result names the shell's directory, as a path from the working
     /// directory, whenever the shell is in a folder below it (task-2766, E34). At the working
     /// directory itself the field is left out. On by default.
@@ -328,7 +339,7 @@ impl Default for EnvironmentConfig {
             persistent_shell: true,
             workspace_guard: "block".into(),
             allowed_paths: Vec::new(),
-            output_limit_chars: 10_000,
+            output_limit_chars: None,
             show_cwd: true,
             change_summary: true,
             unseen_text_check: true,

@@ -1923,6 +1923,12 @@ mod tests {
         let mut set = crate::models::config::CompactionConfig { protect_recent_ratio: Some(0.3), ..Default::default() };
         crate::models::config::resolve_compaction(&mut set, "anthropic");
         assert_eq!(set.protect_recent_ratio, Some(0.3), "a value the user set wins");
+        let mut env = crate::models::config::EnvironmentConfig::default();
+        crate::models::config::resolve_output_limit(&mut env, "anthropic");
+        assert_eq!(env.output_limit_chars, Some(20_000));
+        let mut env = crate::models::config::EnvironmentConfig::default();
+        crate::models::config::resolve_output_limit(&mut env, "openai");
+        assert_eq!(env.output_limit_chars, Some(10_000));
         assert_eq!(after_check_mode("short", "off"), AfterCheck::Turn);
         assert_eq!(after_check_mode("short", "on"), AfterCheck::None);
         assert_eq!(after_check_mode("message", "off"), AfterCheck::None, "only the short turn check turns thinking off");
