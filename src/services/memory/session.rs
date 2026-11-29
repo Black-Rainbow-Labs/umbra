@@ -139,7 +139,8 @@ impl MemorySession {
             return Vec::new();
         }
         let projects = vec![self.project.clone()];
-        let notes = self.store.notes(&["active"], &projects).unwrap_or_default();
+        let statuses: &[&str] = if self.config.pin_candidates { &["active", "candidate"] } else { &["active"] };
+        let notes = self.store.notes(statuses, &projects).unwrap_or_default();
         notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").collect()
     }
 

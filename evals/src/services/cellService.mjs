@@ -88,7 +88,7 @@ export async function runCell(ctx) {
   let phases;
   let store = null;
   try {
-    const span = isMemory ? memoryPhaseSpan(ctx, scratch.workspaceDir, proxy) : isG2 ? g2Store(ctx, scratch.workspaceDir, proxy) : {};
+    const span = isMemory ? await memoryPhaseSpan(ctx, scratch.workspaceDir, proxy) : isG2 ? g2Store(ctx, scratch.workspaceDir, proxy) : {};
     store = span.store || null;
     phases = await runAllPhases({ ...ctx, ...span, workspaceDir: scratch.workspaceDir, proxyBox });
   } finally {
@@ -115,7 +115,7 @@ export async function runCell(ctx) {
  * @param workspaceDir - the cell's workspace
  * @param proxy - the running proxy
  */
-function memoryPhaseSpan(ctx, workspaceDir, proxy) {
+async function memoryPhaseSpan(ctx, workspaceDir, proxy) {
   const setupCount = memory.frozenPhaseCount(ctx.task);
   if (ctx.freeze) return { end: setupCount };
   const homeDir = path.join(ctx.cellDir, "home");
@@ -126,7 +126,7 @@ function memoryPhaseSpan(ctx, workspaceDir, proxy) {
     earlier = memory.restoreFrozen({ freezeId, task: ctx.task, workspaceDir, homeDir, arm });
     if (!earlier) throw new Error(`no frozen setup history for ${ctx.task.id} in freeze ${freezeId}; run node evals/run.mjs freeze first`);
   }
-  const store = memory.armConfigLines(arm)[0].endsWith("true") ? prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) : null;
+  const store = memory.armConfigLines(arm)[0].endsWith("true") ? await prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) : null;
   return { start: earlier.length, earlier, store };
 }
 
@@ -140,7 +140,7 @@ function memoryPhaseSpan(ctx, workspaceDir, proxy) {
  * @param proxy - the running proxy
  * @param arm - the arm
  */
-function prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) {
+async function prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) {
   const started = Date.now();
   const writeConfig = (home) => ctx.adapter.writeHomeConfig({ homeDir: home, model: ctx.model, proxyBaseUrl: proxy.baseUrl, contextWindow: null, memoryLines: memory.armConfigLines(arm) });
   writeConfig(homeDir);
@@ -148,7 +148,7 @@ function prepareMemoryStore(ctx, workspaceDir, homeDir, proxy, arm) {
   if (count > 0) memory.copyBaseStore(memory.baseStore({ count, workspaceDir, umbraBin: ctx.adapter.UMBRA_BIN, configLines: ctx.adapter.armSettings(), writeConfig }), homeDir);
   const nearMisses = /^distractors-/.test(arm) && memory.frozenId() ? memory.addNearMisses({ freezeId: memory.frozenId(), task: ctx.task, allTasks: ctx.allTasks || [], homeDir, workspaceDir }) : 0;
   memory.reindex(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app"));
-  const extracted = process.env.UMBRA_EVAL_EXTRACT === "1" ? memory.extractNotes(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app")) : null;
+  const extracted = process.env.UMBRA_EVAL_EXTRACT === "1" ? await memory.extractNotes(ctx.adapter.UMBRA_BIN, homeDir, path.join(workspaceDir, "app")) : null;
   return { distractors: count, nearMisses, buildMs: Date.now() - started, extracted };
 }
 

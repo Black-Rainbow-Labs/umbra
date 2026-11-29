@@ -69,7 +69,7 @@ async function handleRequest(ctx) {
     ctx.chatIndex = state.chatCount;
     dumpBody(ctx.options, state, raw);
     if (state.chatCount === 1) record.instructionPaths = namedInstructionPaths(raw.toString("utf8"));
-    if (ctx.options.markers?.length) Object.assign(record, scanMarkers(raw.toString("utf8"), ctx.options.markers));
+    if (Array.isArray(ctx.options.markers)) Object.assign(record, scanMarkers(raw.toString("utf8"), ctx.options.markers));
     state.phaseChatCount += 1;
     if (state.phaseChatCount === 1) state.phaseFirstChatAt = started;
     countStep(ctx.options, state, record);

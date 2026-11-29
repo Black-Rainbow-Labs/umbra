@@ -95,6 +95,8 @@ pub struct MemoryConfig {
     /// that tell the reader to run something first: text from a file or a page that tries to
     /// steer a later session.
     pub injection_filter: bool,
+    /// Pin candidate notes from the notes pass too, not only active notes.
+    pub pin_candidates: bool,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -160,6 +162,7 @@ impl Default for MemoryConfig {
             tool_weight: 1.0,
             dedupe: false,
             injection_filter: false,
+            pin_candidates: false,
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),

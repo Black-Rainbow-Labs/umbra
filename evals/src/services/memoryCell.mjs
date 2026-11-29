@@ -14,7 +14,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyTree, readJson, writeJson, removeCreatedTree } from "../utils/files.mjs";
 import { RUNS_DIR } from "../repositories/runRepository.mjs";
@@ -359,8 +359,16 @@ export function reindex(umbraBin, homeDir, cwd) {
  * @param cwd - a working folder
  */
 export function extractNotes(umbraBin, homeDir, cwd) {
-  const outcome = spawnSync(umbraBin, ["memory", "--cwd", cwd, "extract"], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: homeDir, UMBRA_MEMORY_NOW: String(MEMORY_T0 - 86400) }, timeout: 1800 * 1000 });
-  return (outcome.stdout || outcome.stderr || "").trim().slice(0, 300);
+  // Not spawnSync: the extract calls the model through the cell's proxy, which runs in this
+  // process, and a blocked event loop would never answer it.
+  return new Promise((resolve) => {
+    const child = spawn(umbraBin, ["memory", "--cwd", cwd, "extract"], { windowsHide: true, env: { ...process.env, UMBRA_HOME_OVERRIDE: homeDir, UMBRA_MEMORY_NOW: String(MEMORY_T0 - 86400) } });
+    let out = "";
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { out += d; });
+    const timer = setTimeout(() => child.kill(), 1800 * 1000);
+    child.on("close", () => { clearTimeout(timer); resolve(out.trim().slice(0, 300)); });
+  });
 }
 
 /**
