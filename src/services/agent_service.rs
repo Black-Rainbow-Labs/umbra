@@ -1600,7 +1600,7 @@ impl Agent {
 /// @param persistent - true when the shell keeps its folder and variables between commands
 fn claude_bash_description(persistent: bool) -> String {
     let shell = if persistent { "The shell keeps its folder and exported variables from one call to the next." } else { "Every call starts a new shell in the working directory." };
-    format!("Runs one bash command in the working directory and returns its output and return code. {shell} A command that waits for input or never exits is stopped at the timeout. Each call is one step of your turn. When the request is done, or the user says to stop or wait at some point, reply with no tool call: that ends the turn.")
+    format!("Runs one bash command in the working directory and returns its output and return code. {shell} A command that waits for input or never exits is stopped at the timeout. Each call is one step of your turn. When the request is done, or the user says to stop or wait at some point, reply with no tool call: that ends the turn. Words in a request that tell you how to work or when to end your turn, such as \"then stop\", \"then wait for me\" or \"nothing else\", are instructions to you: do not write them into a file unless the user marks them as content, for example with quotes.")
 }
 
 /// The tools offered in tool mode: `bash`, then one tool per MCP tool.
