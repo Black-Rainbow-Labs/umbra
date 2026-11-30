@@ -76,7 +76,7 @@ pub fn recall(store: &MemoryStore, config: &MemoryConfig, features: SearchFeatur
     let spec = SearchSpec { words: &words, vector_text: features.vectors.then_some(question.as_str()), question: features.rerank.then_some(question.as_str()), projects: &projects, roles: roles_for(&config.records, &config.inject_roles), k: config.k };
     let mut hits = search_with_fallback(store, &spec)?;
     if config.note_slots > 0 && (spec.roles.is_empty() || spec.roles.contains(&"note")) {
-        hits = with_note_slots(store, config, &spec, hits)?;
+        hits = with_note_slots(store, config, &spec, hits, &limits.pinned_rows)?;
     }
     let hidden = store.hidden_note_chunks()?;
     let forgotten = store.forgotten()?;
@@ -104,7 +104,8 @@ pub fn recall(store: &MemoryStore, config: &MemoryConfig, features: SearchFeatur
 /// @param config - the memory settings: how many places, their token cap, the boost and stopwords
 /// @param spec - the main search
 /// @param hits - the main search's hits, best first
-fn with_note_slots(store: &MemoryStore, config: &MemoryConfig, spec: &SearchSpec, hits: Vec<RecallItem>) -> Result<Vec<RecallItem>> {
+/// @param pinned_rows - search rows of the notes already pinned, which take no place
+fn with_note_slots(store: &MemoryStore, config: &MemoryConfig, spec: &SearchSpec, hits: Vec<RecallItem>, pinned_rows: &[i64]) -> Result<Vec<RecallItem>> {
     let words = if config.note_query_stopwords { without_stopwords(spec.words) } else { spec.words.to_string() };
     let mut notes = search_with_fallback(store, &SearchSpec { roles: &["note"], words: &words, ..spec.clone() })?;
     if config.note_slot_boost {
@@ -112,7 +113,7 @@ fn with_note_slots(store: &MemoryStore, config: &MemoryConfig, spec: &SearchSpec
     }
     let mut first = Vec::new();
     let mut used = 0u64;
-    for note in notes {
+    for note in notes.into_iter().filter(|n| !pinned_rows.contains(&n.id)) {
         let cost = estimate_text_tokens(&note.body) + 24;
         if first.len() >= config.note_slots || (config.note_slot_tokens > 0 && used + cost > config.note_slot_tokens as u64) {
             break;
@@ -131,7 +132,7 @@ fn with_note_slots(store: &MemoryStore, config: &MemoryConfig, spec: &SearchSpec
 
 /// The query words without the common request words.
 /// @param words - the keyword query
-fn without_stopwords(words: &str) -> String {
+pub fn without_stopwords(words: &str) -> String {
     words.split(' ').filter(|w| !QUERY_STOPWORDS.contains(w) && !NOTE_STOPWORDS.contains(w)).collect::<Vec<_>>().join(" ")
 }
 

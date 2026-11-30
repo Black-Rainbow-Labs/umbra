@@ -102,7 +102,9 @@ impl MemorySession {
         }
         let pinned = if first { self.pinned_notes(typed) } else { Vec::new() };
         let budget = search_budget(&self.config, &pinned);
-        let mut items = self.search(typed, false, self.config.max_items, budget);
+        let shown = super::block_service::pinned_shown(&self.config, &pinned, &self.project);
+        let pinned_rows: Vec<i64> = pinned.iter().take(shown).map(|n| n.chunk_id).collect();
+        let mut items = self.search(typed, false, self.config.max_items, budget, pinned_rows);
         items.retain(|item| !in_context(&item_sample(&item.body)));
         let block = render_block(&self.config, &BlockInput { items: &items, pinned: first.then_some(pinned.as_slice()), project: &self.project });
         if let Some(text) = &block {
@@ -119,10 +121,11 @@ impl MemorySession {
     /// @param all_projects - read every project
     /// @param max_items - the most items
     /// @param budget - the most tokens the items may use
-    fn search(&mut self, query: &str, all_projects: bool, max_items: usize, budget: usize) -> Vec<RecallItem> {
+    /// @param pinned_rows - search rows of the pinned notes, which the note places skip
+    fn search(&mut self, query: &str, all_projects: bool, max_items: usize, budget: usize, pinned_rows: Vec<i64>) -> Vec<RecallItem> {
         let started = Instant::now();
         let scope = RecallScope { project: self.project.clone(), all_projects };
-        let limits = RecallLimits { max_items, budget_tokens: budget, min_confidence: self.config.min_confidence };
+        let limits = RecallLimits { max_items, budget_tokens: budget, min_confidence: self.config.min_confidence, pinned_rows };
         let items = recall(&self.store, &self.config, self.features, query, &scope, &limits).unwrap_or_default();
         let ms = started.elapsed().as_millis() as u64;
         self.stats.recall_ms.push(ms);
@@ -149,21 +152,26 @@ impl MemorySession {
     }
 
     /// Orders pinnable notes in tiers: active notes, then global candidates up to
-    /// `global_pin_chars`, then project candidates in the order a notes search for the message
-    /// ranks them, with the ones it does not find after, newest first.
+    /// `global_pin_chars`, then project candidates. Global and project candidates are each in the
+    /// order a notes search for the message ranks them, with the ones it does not find after,
+    /// newest first.
     /// @param notes - the pinnable notes, newest first
     /// @param message - the message
     fn pinned_in_tiers(&self, notes: Vec<Note>, message: &str) -> Vec<Note> {
         let (active, candidates): (Vec<Note>, Vec<Note>) = notes.into_iter().partition(|n| n.status == "active");
         let (global, project): (Vec<Note>, Vec<Note>) = candidates.into_iter().partition(|n| n.scope == "global");
+        let words = super::recall_service::keyword_query(message);
+        let words = if self.config.note_query_stopwords { super::recall_service::without_stopwords(&words) } else { words };
+        let projects = vec![self.project.clone(), "global".to_string()];
+        let spec = crate::repositories::memory_repository::SearchSpec { words: &words, vector_text: None, question: None, projects: &projects, roles: &["note"], k: 300 };
+        let rank: std::collections::HashMap<i64, usize> = if self.config.pinned_rank == "local" { local_rank(&global, &project, &words) } else { self.store.search(&spec).unwrap_or_default().iter().enumerate().map(|(i, h)| (h.id, i)).collect() };
+        let by_rank = |n: &Note| rank.get(&n.chunk_id).copied().unwrap_or(usize::MAX);
+        let mut global = global;
+        global.sort_by_key(by_rank);
         let mut used = 0;
         let global: Vec<Note> = global.into_iter().take_while(|n| { used += n.body.len() + 40; used <= self.config.global_pin_chars }).collect();
-        let words = super::recall_service::keyword_query(message);
-        let projects = vec![self.project.clone()];
-        let spec = crate::repositories::memory_repository::SearchSpec { words: &words, vector_text: None, question: None, projects: &projects, roles: &["note"], k: 200 };
-        let rank: std::collections::HashMap<i64, usize> = self.store.search(&spec).unwrap_or_default().iter().enumerate().map(|(i, h)| (h.id, i)).collect();
         let mut project = project;
-        project.sort_by_key(|n| rank.get(&n.chunk_id).copied().unwrap_or(usize::MAX));
+        project.sort_by_key(by_rank);
         active.into_iter().chain(global).chain(project).collect()
     }
 
@@ -186,7 +194,7 @@ impl MemorySession {
         }
         let all = arguments.get("all_projects").and_then(Value::as_bool).unwrap_or(false);
         self.stats.tool_recalls += 1;
-        let items = self.search(&query, all, 8, self.config.inject_budget_tokens);
+        let items = self.search(&query, all, 8, self.config.inject_budget_tokens, Vec::new());
         self.record_use(&items, "recall_tool");
         render_block(&self.config, &BlockInput { items: &items, pinned: None, project: &self.project }).unwrap_or_else(|| "No earlier session matched.".into())
     }
@@ -279,6 +287,38 @@ pub fn memory_tool_specs(config: &MemoryConfig) -> Vec<ToolSpec> {
         specs.push(ToolSpec { name: "remember".into(), description: "Save a short note for later sessions: a preference or rule the user stated, a fact the code does not show, a decision, or a lesson learned. One or two sentences with absolute dates. The result gives the note's id.".into(), input_schema: json!({ "type": "object", "properties": { "text": { "type": "string" }, "kind": { "type": "string", "enum": crate::models::memory::NOTE_KINDS }, "scope": { "type": "string", "enum": ["project", "global"] } }, "required": ["text", "kind"] }) });
     }
     specs
+}
+
+/// Ranks candidate notes by BM25 computed over the candidates alone: a query word's rarity is
+/// counted among these notes, so a word every task note repeats counts for little and a word only
+/// one note holds counts for much. Notes no query word matches are left out of the ranking.
+/// @param global - the global candidates
+/// @param project - the project candidates
+/// @param words - the keyword query
+fn local_rank(global: &[Note], project: &[Note], words: &str) -> std::collections::HashMap<i64, usize> {
+    let notes: Vec<&Note> = global.iter().chain(project.iter()).collect();
+    let tokens: Vec<Vec<String>> = notes.iter().map(|n| super::recall_service::keyword_query(&n.body).split(' ').map(str::to_string).collect()).collect();
+    let count = tokens.len().max(1) as f64;
+    let average = tokens.iter().map(Vec::len).sum::<usize>() as f64 / count;
+    let query: std::collections::HashSet<&str> = words.split(' ').filter(|w| w.len() > 1).collect();
+    let mut scored: Vec<(i64, f64)> = Vec::new();
+    for (note, doc) in notes.iter().zip(&tokens) {
+        let mut score = 0.0;
+        for term in &query {
+            let tf = doc.iter().filter(|t| t.as_str() == *term).count() as f64;
+            if tf == 0.0 {
+                continue;
+            }
+            let df = tokens.iter().filter(|d| d.iter().any(|t| t.as_str() == *term)).count() as f64;
+            let idf = ((count - df + 0.5) / (df + 0.5) + 1.0).ln();
+            score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * doc.len() as f64 / average.max(1.0)));
+        }
+        if score > 0.0 {
+            scored.push((note.chunk_id, score));
+        }
+    }
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    scored.into_iter().enumerate().map(|(i, (id, _))| (id, i)).collect()
 }
 
 /// Windows stored since the last merge of the search table that make a session's close merge it.

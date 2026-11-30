@@ -117,6 +117,9 @@ pub struct MemoryConfig {
     pub note_slot_boost: bool,
     /// Drop the common request words from the notes search.
     pub note_query_stopwords: bool,
+    /// How `pinned_order = "tiers"` ranks candidates: `search` (the search table's score) or
+    /// `local` (BM25 over the candidates alone, so a word's rarity is counted among notes).
+    pub pinned_rank: String,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -153,7 +156,7 @@ impl Default for MemoryConfig {
             inject_budget_tokens: 800,
             min_confidence: 0.0,
             threshold_on: "confidence".into(),
-            pinned_chars: 1500,
+            pinned_chars: 1200,
             vectors: "off".into(),
             rerank: "off".into(),
             rerank_depth: 60,
@@ -185,13 +188,14 @@ impl Default for MemoryConfig {
             injection_filter: true,
             pin_candidates: true,
             note_slots: 3,
-            budget_covers_pinned: false,
-            pinned_order: "newest".into(),
+            budget_covers_pinned: true,
+            pinned_order: "tiers".into(),
             global_pin_chars: 600,
-            note_slot_tokens: 0,
-            search_min_tokens: 200,
+            note_slot_tokens: 200,
+            search_min_tokens: 450,
             note_slot_boost: false,
             note_query_stopwords: false,
+            pinned_rank: "local".into(),
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),
@@ -292,4 +296,6 @@ pub struct RecallLimits {
     pub max_items: usize,
     pub budget_tokens: usize,
     pub min_confidence: f64,
+    /// Search rows of notes already in the block's pinned part, which the note places skip.
+    pub pinned_rows: Vec<i64>,
 }

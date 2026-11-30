@@ -104,7 +104,7 @@ fn search(store: &MemoryStore, config: &MemoryConfig, project: &str, query: &str
     let features = SearchFeatures { vectors: config.vectors != "off" && store.embedding_works(), rerank: config.rerank != "off" && config.vectors != "off" };
     let scope = RecallScope { project: project.to_string(), all_projects: options.all };
     let open = options.limit.is_some() || options.min_confidence.is_some();
-    let limits = RecallLimits { max_items: options.limit.unwrap_or(config.max_items.max(8)), budget_tokens: if open { usize::MAX / 4 } else { config.inject_budget_tokens.max(2000) }, min_confidence: options.min_confidence.unwrap_or(config.min_confidence) };
+    let limits = RecallLimits { max_items: options.limit.unwrap_or(config.max_items.max(8)), budget_tokens: if open { usize::MAX / 4 } else { config.inject_budget_tokens.max(2000) }, min_confidence: options.min_confidence.unwrap_or(config.min_confidence), pinned_rows: Vec::new() };
     let started = std::time::Instant::now();
     let items = recall(store, config, features, query, &scope, &limits)?;
     let ms = started.elapsed().as_millis();

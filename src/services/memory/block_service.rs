@@ -82,6 +82,14 @@ fn item_line(item: &RecallItem, project: &str, dates: bool, now: f64) -> String 
     format!("- {}{}, {source}: {body}", date_label(&item.day, dates, now), where_label("", &item.project, project))
 }
 
+/// How many of the pinned notes fit in the block's pinned part.
+/// @param config - the memory settings
+/// @param notes - the pinnable notes, in order
+/// @param project - the current project
+pub fn pinned_shown(config: &MemoryConfig, notes: &[Note], project: &str) -> usize {
+    pinned_lines(notes, project, config.pinned_chars, config.dates, super::now_seconds()).0.len()
+}
+
 /// What one block holds.
 pub struct BlockInput<'a> {
     pub items: &'a [RecallItem],
