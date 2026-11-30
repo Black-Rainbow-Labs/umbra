@@ -39,6 +39,28 @@ pub const JOURNAL_FORMAT: &str = "umbra-journal-2";
 /// The formats this reader loads.
 const READABLE_FORMATS: [&str; 2] = ["umbra-journal-1", JOURNAL_FORMAT];
 
+/// Rewrites the lines of a text file that `edit` changes, and returns true when one changed. The
+/// new text goes to a temporary file that then replaces the old one, so a reader never sees half.
+/// @param path - the file
+/// @param edit - returns a line's new text, or None to keep it
+pub fn rewrite_lines(path: &Path, edit: &dyn Fn(&str) -> Option<String>) -> Result<bool> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut changed = false;
+    let lines: Vec<String> = text.split('\n').map(|line| match edit(line) { Some(new) => { changed = true; new } None => line.to_string() }).collect();
+    if changed {
+        let temp = path.with_extension("rewrite.tmp");
+        std::fs::write(&temp, lines.join("\n")).with_context(|| format!("writing {}", temp.display()))?;
+        std::fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))?;
+    }
+    Ok(changed)
+}
+
+/// The files directly inside a folder, or none when it does not exist.
+/// @param dir - the folder
+pub fn files_in(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).map(|entries| entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file()).collect()).unwrap_or_default()
+}
+
 /// The journal that belongs to a trajectory file: `run.traj.json` has `run.traj.journal.jsonl`.
 /// @param trajectory - the trajectory path
 pub fn journal_path(trajectory: &Path) -> PathBuf {

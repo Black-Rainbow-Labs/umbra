@@ -151,6 +151,40 @@ pub fn is_forgotten(body: &str, forgotten: &[String]) -> bool {
 pub struct Forgotten {
     pub notes: Vec<String>,
     pub windows: usize,
+    /// Saved session files (journals, trajectories, session index files) the fact was removed from.
+    pub files: usize,
+}
+
+/// Where saved sessions are kept, and the session whose files are left alone because it is
+/// running and its journal is open.
+pub struct SavedSessions<'a> {
+    pub dirs: &'a [std::path::PathBuf],
+    pub skip: &'a str,
+}
+
+/// What replaces a forgotten term in a saved session file.
+const FORGOTTEN_MARK: &str = "[forgotten]";
+
+/// Replaces a forgotten fact's terms in every line of the saved session files that holds the fact,
+/// so a resumed or exported session does not hold it either, and returns how many files changed.
+/// A term is made of letters, digits and `._-@/`, so the replacement keeps each JSON line valid.
+/// @param saved - the folders and the running session
+/// @param entry - the forgotten table entry
+pub fn scrub_saved_sessions(saved: &SavedSessions, entry: &str) -> usize {
+    let entries = vec![entry.to_string()];
+    let terms: Vec<regex::Regex> = entry.split_once(':').map(|(_, t)| t).unwrap_or(entry).lines().filter(|t| !t.is_empty()).filter_map(|t| regex::Regex::new(&format!("(?i){}", regex::escape(t))).ok()).collect();
+    if terms.is_empty() {
+        return 0;
+    }
+    let edit = |line: &str| -> Option<String> {
+        if !is_forgotten(line, &entries) {
+            return None;
+        }
+        Some(terms.iter().fold(line.to_string(), |text, term| term.replace_all(&text, FORGOTTEN_MARK).into_owned()))
+    };
+    let files = saved.dirs.iter().flat_map(|d| crate::repositories::journal_repository::files_in(d));
+    let files = files.filter(|f| saved.skip.is_empty() || !f.file_name().is_some_and(|n| n.to_string_lossy().starts_with(saved.skip)));
+    files.filter(|f| crate::repositories::journal_repository::rewrite_lines(f, &edit).unwrap_or(false)).count()
 }
 
 /// Forgets a fact: a note id retires that note; text retires every note that holds it. Either way
@@ -158,8 +192,9 @@ pub struct Forgotten {
 /// search or index pass shows it.
 /// @param store - the memory store
 /// @param what - a note id or the text to forget
+/// @param saved - the saved session files to remove the fact from
 /// @param projects - the projects whose windows are searched, or every project when empty
-pub fn forget(store: &MemoryStore, what: &str, projects: &[String]) -> Result<Forgotten> {
+pub fn forget(store: &MemoryStore, what: &str, projects: &[String], saved: &SavedSessions) -> Result<Forgotten> {
     let what = what.trim();
     if what.is_empty() {
         bail!("say what to forget: a note id or some of its words");
@@ -182,7 +217,8 @@ pub fn forget(store: &MemoryStore, what: &str, projects: &[String]) -> Result<Fo
     }
     store.add_forgotten(&entry, &super::today())?;
     let windows = delete_matching_windows(store, &entry, projects)?;
-    Ok(Forgotten { notes: retired, windows })
+    let files = scrub_saved_sessions(saved, &entry);
+    Ok(Forgotten { notes: retired, windows, files })
 }
 
 /// Deletes the raw windows that a forgotten table entry matches and returns how many went.
@@ -213,6 +249,24 @@ fn delete_matching_windows(store: &MemoryStore, entry: &str, projects: &[String]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forgotten_fact_is_removed_from_saved_session_files_but_not_from_the_running_session() {
+        let dir = std::env::temp_dir().join(format!("umbra-scrub-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("111.traj.journal.jsonl");
+        let running = dir.join("222.traj.journal.jsonl");
+        std::fs::write(&old, "{\"role\":\"user\",\"content\":\"The on call person is Leopold.\"}\n{\"role\":\"user\",\"content\":\"fix the build\"}\n").unwrap();
+        std::fs::write(&running, "{\"content\":\"forget leopold\"}\n").unwrap();
+        let dirs = [dir.clone()];
+        let changed = scrub_saved_sessions(&SavedSessions { dirs: &dirs, skip: "222" }, "any:leopold");
+        let text = std::fs::read_to_string(&old).unwrap();
+        let kept = std::fs::read_to_string(&running).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(changed, 1);
+        assert_eq!(text, "{\"role\":\"user\",\"content\":\"The on call person is [forgotten].\"}\n{\"role\":\"user\",\"content\":\"fix the build\"}\n");
+        assert_eq!(kept, "{\"content\":\"forget leopold\"}\n");
+    }
 
     #[test]
     fn the_same_sentence_typed_twice_has_one_hash() {

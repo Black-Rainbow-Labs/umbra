@@ -229,8 +229,9 @@ impl MemorySession {
     /// Forgets a fact or a note, and says what went.
     /// @param what - a note id or the words to forget
     pub fn forget(&self, what: &str) -> String {
-        match super::note_service::forget(&self.store, what, &[]) {
-            Ok(done) => format!("Forgot {} note(s) and {} window(s) of history.", done.notes.len(), done.windows),
+        let dirs = super::saved_session_dirs();
+        match super::note_service::forget(&self.store, what, &[], &super::note_service::SavedSessions { dirs: &dirs, skip: &self.session_id }) {
+            Ok(done) => format!("Forgot {} note(s) and {} window(s) of history.{}", done.notes.len(), done.windows, super::files_note(done.files)),
             Err(error) => format!("Nothing was forgotten: {error:#}"),
         }
     }

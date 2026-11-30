@@ -147,8 +147,9 @@ fn forget(store: &MemoryStore, what: &str, session: Option<&str>) -> Result<i32>
         println!("Forgot session {id}: {windows} window(s) and {} note(s).", notes.len());
         return Ok(0);
     }
-    let done = super::note_service::forget(store, what, &[])?;
-    println!("Forgot {} note(s) and {} window(s) of history.", done.notes.len(), done.windows);
+    let dirs = super::saved_session_dirs();
+    let done = super::note_service::forget(store, what, &[], &super::note_service::SavedSessions { dirs: &dirs, skip: "" })?;
+    println!("Forgot {} note(s) and {} window(s) of history.{}", done.notes.len(), done.windows, super::files_note(done.files));
     Ok(0)
 }
 

@@ -66,13 +66,23 @@ flowchart LR
    is still found.
 2. **Notes.** With `memory.extract = "on_close"`, one model call at the end of a session reads your
    messages and the final replies, never command output, and writes candidate notes such as
-   `convention | project | Money is integer cents.` `/remember` writes a note directly.
-3. **Search.** Your message is searched against the store of this project and the global notes.
+   `convention | project | Money is integer cents. | money, cents, price`. The last field holds
+   search words that are never shown. `/remember` writes a note directly.
+3. **Rule check.** A preference or convention note can be pinned, so one more short call reads each
+   new one with what you said in that session. A rule you stated for more than that one task stays
+   pinnable, shortened to one sentence. A requirement of the task becomes a project fact, which a
+   search still finds but which is never pinned. The call also adds search words from requests
+   where the rule applies without being named, so "give the retry limit a name" can find a rule
+   about constant names. `umbra memory extract` checks notes that older versions wrote.
+4. **Pinned notes.** The first block of a session starts with pinned notes, up to
+   `memory.pinned_chars`. Notes you saved with `/remember` come first, then global rules, then this
+   project's rules, each ranked by how well its text and search words match your message.
+5. **Search.** Your message is searched against the store of this project and the global notes.
    The three notes that match best go first, so long pieces of other sessions cannot push a short
    note out of the block. The other hits follow by score, with a newer item ahead of an older one
    of the same score. Items with the same text are shown once, and the block is cut at
    `memory.inject_budget_tokens`.
-4. **Safety.** Assistant and tool windows that ask to be remembered and to run something, or that
+6. **Safety.** Assistant and tool windows that ask to be remembered and to run something, or that
    tell the reader to run something first, are left out of every search, and the notes pass does
    not store such a line. Keys and tokens are removed before anything is stored.
 
@@ -84,11 +94,12 @@ in `qa/`", is also stored under the global scope, so a session in another projec
 | Command | What it does |
 |---|---|
 | `/remember <text>` | Saves a note for this project. A rule ("always", "never", "we use") is pinned at the start of every session |
-| `/forget <text or note id>` | Retires the notes that hold the text, deletes every stored window that holds it, and keeps it out of every later search |
+| `/forget <text or note id>` | Retires the notes that hold the text, deletes every stored window that holds it, keeps it out of every later search, and replaces it with `[forgotten]` in the saved sessions, so `--resume` and `umbra export` do not show it either. The running session's own record is left as it is |
 | `umbra memory stats` | The store's path, size, counts and counters |
 | `umbra memory list [--all]` | The notes of this project and the global notes, newest first |
 | `umbra memory show <id>` | One note, with where it came from |
 | `umbra memory search <words>` | The search a session runs, with its result printed as a memory block |
+| `umbra memory block <message>` | The whole block the first message of a session would get, pinned notes included |
 | `umbra memory remember <text> [--global] [--kind convention]` | Saves a note from the command line |
 | `umbra memory forget <text or id>` | Forgets a note or a fact, as `/forget` does |
 | `umbra memory forget --session <id>` | Deletes one session's windows and the notes whose only source it was |
@@ -121,10 +132,11 @@ uses                   1
 | `memory.inject` | `every_user_message` | When a block is added: `off`, `session_start` or `every_user_message`. |
 | `memory.inject_budget_tokens` | 800 | The most tokens one block holds. |
 | `memory.min_confidence` | 0 | Items whose search confidence is under this are left out. |
-| `memory.pinned_chars` | 1500 | Characters of pinned notes at the start of a session. |
+| `memory.pinned_chars` | 1200 | Characters of pinned notes at the start of a session. |
 | `memory.vectors` | `off` | `auto` also searches by meaning when the embedding model is installed. |
 | `memory.rerank` | `off` | `auto` reranks with the cross encoder when it is installed. |
 | `memory.extract` | `on_close` | `on_close` runs the notes pass when a session ends; `off` never does. |
+| `memory.rule_check` | true | Runs the rule check on new preference and convention notes. |
 | `memory.scope` | `project_then_global` | `project`, `project_then_global` or `all`: which projects a search reads. |
 | `memory.index_tool_results` | `head_tail_600` | `none`, `head_tail_600` or `whole`: how much command output is stored. |
 | `memory.recall_tool` | false | Offers the `recall` tool, which searches earlier sessions. |

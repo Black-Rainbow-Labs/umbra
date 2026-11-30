@@ -55,3 +55,15 @@ pub fn now_seconds() -> f64 {
 pub fn today() -> String {
     crate::utils::dates::day_string(now_seconds())
 }
+
+/// The folders that hold saved sessions: the session index files and the trajectories with their
+/// journals.
+pub fn saved_session_dirs() -> Vec<PathBuf> {
+    vec![crate::repositories::session_repository::sessions_dir(), crate::utils::paths::umbra_home().join("trajectories")]
+}
+
+/// The sentence a forget adds when it removed the fact from saved session files, or nothing.
+/// @param files - how many files changed
+pub fn files_note(files: usize) -> String {
+    if files == 0 { String::new() } else { format!(" Removed it from {files} saved session file(s).") }
+}
