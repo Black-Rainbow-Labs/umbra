@@ -120,6 +120,16 @@ pub struct MemoryConfig {
     /// How `pinned_order = "tiers"` ranks candidates: `search` (the search table's score) or
     /// `local` (BM25 over the candidates alone, so a word's rarity is counted among notes).
     pub pinned_rank: String,
+    /// With `pinned_rank = "local"`, rank pinned candidates by their search keywords as well as
+    /// their text, so a note whose text shares no word with the message can still match.
+    pub pinned_keywords: bool,
+    /// After the notes pass, one short model call per new preference or convention note keeps it
+    /// pinnable only when the person stated it as a standing rule, shortens it, and gives it
+    /// keywords for the work it applies to. `umbra memory extract` also checks older notes.
+    pub rule_check: bool,
+    /// The order of pinned candidates the ranking cannot tell apart: `newest` first, or `oldest`
+    /// first, which the memory eval uses to check that a ranking does not rely on recency.
+    pub pinned_ties: String,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -196,6 +206,9 @@ impl Default for MemoryConfig {
             note_slot_boost: false,
             note_query_stopwords: false,
             pinned_rank: "local".into(),
+            pinned_keywords: false,
+            rule_check: false,
+            pinned_ties: "newest".into(),
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),

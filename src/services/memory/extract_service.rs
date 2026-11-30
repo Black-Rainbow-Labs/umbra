@@ -11,6 +11,10 @@ use crate::models::message::{Message, Role};
 use crate::repositories::memory_repository::{MemoryStore, SearchSpec};
 use crate::services::providers::Provider;
 
+/// The most notes the rule check reads after one session's pass, so a store whose older notes were
+/// never checked does not make one session end with many calls.
+const RULE_CHECKS_PER_PASS: usize = 20;
+
 /// The instructions of the extract call.
 const EXTRACT_SYSTEM: &str = "You keep long term notes for a coding assistant. You read what a user said in one session and the assistant's final answers, and you write down only what a later session in the same project would need and could not learn by reading the code.
 
@@ -107,6 +111,8 @@ pub struct ExtractContext<'a> {
     pub vectors: bool,
     pub project: &'a str,
     pub session_id: &'a str,
+    /// Run the rule check over the new pinnable notes after the pass.
+    pub rule_check: bool,
 }
 
 /// Runs the extract pass over a session: one call for the notes, then one call per note that a
@@ -135,6 +141,10 @@ pub fn extract(provider: &mut dyn Provider, ctx: &ExtractContext, messages: &[Me
     outcome.failed = failed;
     for line in lines {
         store_line(provider, ctx, &line, &mut outcome)?;
+    }
+    if ctx.rule_check && outcome.stored > 0 {
+        let (checked, _) = super::rule_check_service::check_pending(provider, ctx.store, ctx.vectors, RULE_CHECKS_PER_PASS)?;
+        outcome.calls += checked as u32;
     }
     record(ctx.store, &outcome);
     Ok(outcome)
@@ -213,7 +223,8 @@ fn compare(provider: &mut dyn Provider, old: &str, new: &str) -> String {
 /// @param store - the memory store
 /// @param vectors - true to store vectors with the notes
 /// @param skip_id - a session to leave for later, such as the running one
-pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors: bool, skip_id: &str) -> Result<(usize, usize)> {
+/// @param rule_check - run the rule check over the new pinnable notes
+pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors: bool, skip_id: &str, rule_check: bool) -> Result<(usize, usize)> {
     let (mut sessions, mut notes) = (0, 0);
     for (session, journal) in store.sessions_to_extract()? {
         if session.id == skip_id || journal.is_empty() {
@@ -221,7 +232,7 @@ pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors
         }
         let Ok((messages, _)) = crate::repositories::journal_repository::appended_messages(std::path::Path::new(&journal), 0) else { continue };
         let messages: Vec<Message> = messages.into_iter().map(|(_, m)| m).collect();
-        let ctx = ExtractContext { store, vectors, project: &session.project, session_id: &session.id };
+        let ctx = ExtractContext { store, vectors, project: &session.project, session_id: &session.id, rule_check };
         let outcome = extract(provider, &ctx, &messages)?;
         store.mark_extracted(&session.id, &super::today())?;
         sessions += 1;

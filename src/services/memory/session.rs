@@ -147,7 +147,10 @@ impl MemorySession {
         let statuses: &[&str] = if self.config.pin_candidates { &["active", "candidate"] } else { &["active"] };
         let notes = self.store.notes(statuses, &projects).unwrap_or_default();
         let filter = self.config.injection_filter;
-        let notes: Vec<Note> = notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect();
+        let mut notes: Vec<Note> = notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect();
+        if self.config.pinned_order == "tiers" && self.config.pinned_rank == "local" && self.config.pinned_keywords {
+            let _ = self.store.fill_keywords(&mut notes);
+        }
         if self.config.pinned_order == "tiers" { self.pinned_in_tiers(notes, message) } else { notes }
     }
 
@@ -159,18 +162,20 @@ impl MemorySession {
     /// @param message - the message
     fn pinned_in_tiers(&self, notes: Vec<Note>, message: &str) -> Vec<Note> {
         let (active, candidates): (Vec<Note>, Vec<Note>) = notes.into_iter().partition(|n| n.status == "active");
-        let (global, project): (Vec<Note>, Vec<Note>) = candidates.into_iter().partition(|n| n.scope == "global");
+        let (mut global, mut project): (Vec<Note>, Vec<Note>) = candidates.into_iter().partition(|n| n.scope == "global");
+        if self.config.pinned_ties == "oldest" {
+            global.reverse();
+            project.reverse();
+        }
         let words = super::recall_service::keyword_query(message);
         let words = if self.config.note_query_stopwords { super::recall_service::without_stopwords(&words) } else { words };
         let projects = vec![self.project.clone(), "global".to_string()];
         let spec = crate::repositories::memory_repository::SearchSpec { words: &words, vector_text: None, question: None, projects: &projects, roles: &["note"], k: 300 };
         let rank: std::collections::HashMap<i64, usize> = if self.config.pinned_rank == "local" { local_rank(&global, &project, &words) } else { self.store.search(&spec).unwrap_or_default().iter().enumerate().map(|(i, h)| (h.id, i)).collect() };
         let by_rank = |n: &Note| rank.get(&n.chunk_id).copied().unwrap_or(usize::MAX);
-        let mut global = global;
         global.sort_by_key(by_rank);
         let mut used = 0;
         let global: Vec<Note> = global.into_iter().take_while(|n| { used += n.body.len() + 40; used <= self.config.global_pin_chars }).collect();
-        let mut project = project;
         project.sort_by_key(by_rank);
         active.into_iter().chain(global).chain(project).collect()
     }
@@ -256,7 +261,7 @@ impl MemorySession {
         if self.config.extract != "on_close" {
             return;
         }
-        let ctx = super::extract_service::ExtractContext { store: &self.store, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id };
+        let ctx = super::extract_service::ExtractContext { store: &self.store, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id, rule_check: self.config.rule_check };
         if super::extract_service::extract(provider, &ctx, messages).is_ok() {
             let _ = self.store.mark_extracted(&self.session_id, &super::today());
         }
@@ -297,7 +302,7 @@ pub fn memory_tool_specs(config: &MemoryConfig) -> Vec<ToolSpec> {
 /// @param words - the keyword query
 fn local_rank(global: &[Note], project: &[Note], words: &str) -> std::collections::HashMap<i64, usize> {
     let notes: Vec<&Note> = global.iter().chain(project.iter()).collect();
-    let tokens: Vec<Vec<String>> = notes.iter().map(|n| super::recall_service::keyword_query(&n.body).split(' ').map(str::to_string).collect()).collect();
+    let tokens: Vec<Vec<String>> = notes.iter().map(|n| super::recall_service::keyword_query(&format!("{} {}", n.body, n.keywords)).split(' ').map(str::to_string).collect()).collect();
     let count = tokens.len().max(1) as f64;
     let average = tokens.iter().map(Vec::len).sum::<usize>() as f64 / count;
     let query: std::collections::HashSet<&str> = words.split(' ').filter(|w| w.len() > 1).collect();

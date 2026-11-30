@@ -9,6 +9,7 @@ pub mod extract_service;
 pub mod index_service;
 pub mod note_service;
 pub mod recall_service;
+pub mod rule_check_service;
 pub mod secret_filter;
 pub mod session;
 

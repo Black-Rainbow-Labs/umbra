@@ -198,11 +198,15 @@ fn extract(store: &MemoryStore, cwd: &Path, extra: &[std::path::PathBuf]) -> Res
     let mut provider = crate::services::providers::create_provider(&full, &full.model)?;
     provider.set_reply_kind(crate::services::providers::ReplyKind::Summary);
     let vectors = full.memory.vectors != "off" && store.embedding_works();
-    let (sessions, notes) = super::extract_service::extract_pending(provider.as_mut(), store, vectors, "")?;
-    if notes > 0 {
+    let (sessions, notes) = super::extract_service::extract_pending(provider.as_mut(), store, vectors, "", full.memory.rule_check)?;
+    let (checked, rules) = if full.memory.rule_check { super::rule_check_service::check_pending(provider.as_mut(), store, vectors, usize::MAX)? } else { (0, 0) };
+    if notes > 0 || checked > 0 {
         store.compact()?;
     }
     println!("Read {sessions} session(s) and stored {notes} candidate note(s).");
+    if full.memory.rule_check {
+        println!("Checked {checked} pinnable note(s): {rules} standing rule(s), {} made project facts.", checked - rules);
+    }
     Ok(0)
 }
 

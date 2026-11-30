@@ -19,7 +19,23 @@ CREATE TABLE IF NOT EXISTS note_use (item_kind TEXT, item_id INTEGER, session_id
 CREATE TABLE IF NOT EXISTS memory_stat (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS forgotten (id INTEGER PRIMARY KEY, body TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS extracted_session (id TEXT PRIMARY KEY, extracted_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS note_check (note_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL, checked_at TEXT NOT NULL);
 ";
+
+/// What the rule check writes back to one note.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuleCheckChange {
+    /// `preference`, `convention`, or `project_fact` for a requirement of one task.
+    pub kind: String,
+    pub body: String,
+    /// The hash of the normalized text.
+    pub hash: String,
+    pub keywords: String,
+    /// `rule` or `task`.
+    pub verdict: String,
+    /// Today's date.
+    pub day: String,
+}
 
 /// The options of the search table that Inillucent fixes when the table is created: how the
 /// keyword and vector lists are combined, and how many rows the reranker scores. A store keeps the
@@ -442,6 +458,75 @@ impl MemoryStore {
             }
         }
         Ok(out)
+    }
+
+    /// Fills in each note's search keywords from its search row, the words after `KEYWORDS_MARK`.
+    /// A note written without keywords keeps none.
+    /// @param notes - the notes, changed in place
+    pub fn fill_keywords(&self, notes: &mut [Note]) -> Result<()> {
+        let ids: Vec<Value> = notes.iter().map(|n| Value::Integer(n.chunk_id)).collect();
+        let mut found = std::collections::HashMap::new();
+        for batch in ids.chunks(200) {
+            let marks = (1..=batch.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(", ");
+            for row in self.rows(&format!("SELECT rowid, body FROM mem_chunk WHERE rowid IN ({marks})"), batch)? {
+                if let Some((_, words)) = s(&row, 1).split_once(crate::models::memory::KEYWORDS_MARK) {
+                    found.insert(i(&row, 0), words.trim_end_matches(')').to_string());
+                }
+            }
+        }
+        for note in notes.iter_mut() {
+            if let Some(words) = found.remove(&note.chunk_id) {
+                note.keywords = words;
+            }
+        }
+        Ok(())
+    }
+
+    /// The notes that could be pinned (preference and convention, active or candidate, written by
+    /// the notes pass) that the rule check has not read yet, in every project, oldest first.
+    pub fn unchecked_pinnable(&self) -> Result<Vec<Note>> {
+        let sql = "SELECT id, scope, project, kind, body, origin, source_session, created_at, status, chunk_id FROM note WHERE kind IN ('preference', 'convention') AND status IN ('active', 'candidate') AND origin = 'extractor' AND id NOT IN (SELECT note_id FROM note_check) ORDER BY id";
+        let mut notes: Vec<Note> = self.rows(sql, &[])?.iter().map(|r| Note { id: i(r, 0), scope: s(r, 1), project: s(r, 2), kind: s(r, 3), body: s(r, 4), origin: s(r, 5), source_session: s(r, 6), created_at: s(r, 7), status: s(r, 8), chunk_id: i(r, 9), keywords: String::new() }).collect();
+        self.fill_keywords(&mut notes)?;
+        Ok(notes)
+    }
+
+    /// What the person said in a session: its user windows in order, up to `limit` characters.
+    /// @param session_id - the session
+    /// @param limit - the most characters
+    pub fn session_user_text(&self, session_id: &str, limit: usize) -> Result<String> {
+        let chunks: Vec<i64> = self.rows("SELECT chunk_id FROM chunk_meta WHERE session_id = ?1 ORDER BY seq_from", &[text(session_id)])?.iter().map(|r| i(r, 0)).collect();
+        let mut bodies = std::collections::HashMap::new();
+        for batch in chunks.chunks(200) {
+            let marks = (1..=batch.len()).map(|n| format!("?{n}")).collect::<Vec<_>>().join(", ");
+            let params: Vec<Value> = batch.iter().map(|c| Value::Integer(*c)).collect();
+            for row in self.rows(&format!("SELECT rowid, body, role FROM mem_chunk WHERE rowid IN ({marks})"), &params)? {
+                if s(&row, 2) == "user" {
+                    bodies.insert(i(&row, 0), s(&row, 1));
+                }
+            }
+        }
+        let said: Vec<String> = chunks.iter().filter_map(|c| bodies.remove(c)).collect();
+        Ok(said.join("\n").chars().take(limit).collect())
+    }
+
+    /// Writes what the rule check decided about a note: its kind, its text and its keywords, in
+    /// a new search row, and the verdict, so the note is not checked again.
+    /// @param note - the note as stored
+    /// @param change - the new kind, text, hash and keywords, and the verdict
+    /// @param vectors - true to store a vector with the new search row
+    pub fn apply_rule_check(&self, note: &Note, change: &RuleCheckChange, vectors: bool) -> Result<()> {
+        self.in_write(|| {
+            self.exec("DELETE FROM mem_chunk WHERE rowid = ?1", &[Value::Integer(note.chunk_id)])?;
+            let chunk = self.next_chunk_id()?;
+            let facet = if note.scope == "global" { "global" } else { note.project.as_str() };
+            let searched = if change.keywords.trim().is_empty() { change.body.clone() } else { format!("{}{}{})", change.body, crate::models::memory::KEYWORDS_MARK, change.keywords.trim()) };
+            let day: String = note.created_at.chars().take(10).collect();
+            insert_chunk(&self.conn(), chunk, &searched, facet, "note", &day, vectors)?;
+            self.exec("UPDATE note SET kind = ?2, body = ?3, hash = ?4, chunk_id = ?5 WHERE id = ?1", &[Value::Integer(note.id), text(&change.kind), text(&change.body), text(&change.hash), Value::Integer(chunk)])?;
+            self.exec("INSERT INTO note_check (note_id, verdict, checked_at) VALUES (?1, ?2, ?3)", &[Value::Integer(note.id), text(&change.verdict), text(&change.day)])?;
+            Ok(())
+        })
     }
 
     /// Merges the search table into one saved segment. The first search of each process loads the
