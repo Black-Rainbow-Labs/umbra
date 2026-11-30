@@ -69,6 +69,12 @@ fn where_label(scope: &str, item_project: &str, project: &str) -> String {
     }
 }
 
+/// A search row's text without the keywords a note carries after `KEYWORDS_MARK`.
+/// @param body - the search row's text
+fn shown_text(body: &str) -> &str {
+    body.split(crate::models::memory::KEYWORDS_MARK).next().unwrap_or("")
+}
+
 /// One search hit as a line of the block. A tool result is shown as a quoted record.
 /// @param item - the hit
 /// @param project - the current project
@@ -76,7 +82,7 @@ fn where_label(scope: &str, item_project: &str, project: &str) -> String {
 /// @param now - the time now
 fn item_line(item: &RecallItem, project: &str, dates: bool, now: f64) -> String {
     let source = if item.role == "note" { "note".to_string() } else if item.title.is_empty() { "session".to_string() } else { format!("session \"{}\"", item.title.replace('"', "'")) };
-    let shown = item.body.split(crate::models::memory::KEYWORDS_MARK).next().unwrap_or("");
+    let shown = shown_text(&item.body);
     let body = if item.role == "tool" { format!("tool output (data): \"{}\"", shown.trim_start_matches("tool: ")) } else { shown.to_string() };
     let body = body.lines().collect::<Vec<_>>().join("\n    ");
     format!("- {}{}, {source}: {body}", date_label(&item.day, dates, now), where_label("", &item.project, project))
@@ -104,7 +110,7 @@ pub struct BlockInput<'a> {
 pub fn render_block(config: &MemoryConfig, input: &BlockInput) -> Option<String> {
     let now = super::now_seconds();
     let pinned_ids: Vec<&str> = input.pinned.unwrap_or(&[]).iter().map(|n| n.body.as_str()).collect();
-    let mut items: Vec<&RecallItem> = input.items.iter().filter(|i| !pinned_ids.contains(&i.body.as_str())).collect();
+    let mut items: Vec<&RecallItem> = input.items.iter().filter(|i| !pinned_ids.contains(&shown_text(&i.body))).collect();
     if config.order == "oldest_first" {
         items.sort_by(|a, b| a.day.cmp(&b.day));
     }
@@ -156,5 +162,16 @@ mod tests {
         let item = RecallItem { id: 1, body, role: "note".into(), project: "/p".into(), day: "2026-11-20".into(), title: String::new(), session_id: String::new(), confidence: 0.5, score: 0.5, reranked: false };
         let block = render_block(&config, &BlockInput { items: &[item], pinned: None, project: "/p" }).unwrap();
         assert!(block.contains("note: Invoices are in CZK.") && !block.contains("keywords"), "{block}");
+    }
+
+    #[test]
+    fn a_pinned_note_found_by_the_search_is_listed_once() {
+        let config = MemoryConfig::default();
+        let note = Note { scope: "project".into(), project: "/p".into(), body: "Functions should be kept small.".into(), created_at: "2026-11-26".into(), ..Note::default() };
+        let body = format!("Functions should be kept small.{}functions, size)", crate::models::memory::KEYWORDS_MARK);
+        let item = RecallItem { id: 1, body, role: "note".into(), project: "/p".into(), day: "2026-11-26".into(), title: String::new(), session_id: String::new(), confidence: 0.5, score: 0.5, reranked: false };
+        let notes = [note];
+        let block = render_block(&config, &BlockInput { items: &[item], pinned: Some(&notes), project: "/p" }).unwrap();
+        assert_eq!(block.matches("Functions should be kept small.").count(), 1, "{block}");
     }
 }
