@@ -76,7 +76,8 @@ fn where_label(scope: &str, item_project: &str, project: &str) -> String {
 /// @param now - the time now
 fn item_line(item: &RecallItem, project: &str, dates: bool, now: f64) -> String {
     let source = if item.role == "note" { "note".to_string() } else if item.title.is_empty() { "session".to_string() } else { format!("session \"{}\"", item.title.replace('"', "'")) };
-    let body = if item.role == "tool" { format!("tool output (data): \"{}\"", item.body.trim_start_matches("tool: ")) } else { item.body.clone() };
+    let shown = item.body.split(crate::models::memory::KEYWORDS_MARK).next().unwrap_or("");
+    let body = if item.role == "tool" { format!("tool output (data): \"{}\"", shown.trim_start_matches("tool: ")) } else { shown.to_string() };
     let body = body.lines().collect::<Vec<_>>().join("\n    ");
     format!("- {}{}, {source}: {body}", date_label(&item.day, dates, now), where_label("", &item.project, project))
 }
@@ -138,5 +139,14 @@ mod tests {
         assert!(block.contains("this project: Money is integer cents."));
         assert!(block.contains("this project, session \"retry policy\": user: use three retries"));
         assert!(render_block(&config, &BlockInput { items: &[], pinned: None, project: "/p" }).is_none());
+    }
+
+    #[test]
+    fn a_notes_search_keywords_are_not_shown() {
+        let config = MemoryConfig::default();
+        let body = format!("Invoices are in CZK.{}currency, invoice, money)", crate::models::memory::KEYWORDS_MARK);
+        let item = RecallItem { id: 1, body, role: "note".into(), project: "/p".into(), day: "2026-11-20".into(), title: String::new(), session_id: String::new(), confidence: 0.5, score: 0.5, reranked: false };
+        let block = render_block(&config, &BlockInput { items: &[item], pinned: None, project: "/p" }).unwrap();
+        assert!(block.contains("note: Invoices are in CZK.") && !block.contains("keywords"), "{block}");
     }
 }

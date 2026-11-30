@@ -46,6 +46,8 @@ pub struct NewNote<'a> {
     pub project: &'a str,
     pub session: &'a str,
     pub origin: Origin,
+    /// Words that find the note, from the notes pass, or empty.
+    pub keywords: &'a str,
 }
 
 /// The hash a note is stored under: its words in lower case with the punctuation removed, so
@@ -71,7 +73,7 @@ pub fn remember(store: &MemoryStore, note: &NewNote, vectors: bool) -> Result<i6
     let kind = if NOTE_KINDS.contains(&note.kind) { note.kind } else { "project_fact" };
     let scope = if note.scope == "global" { "global" } else { "project" };
     let status = if note.origin == Origin::Extractor { "candidate" } else { "active" };
-    let record = Note { scope: scope.into(), project: note.project.into(), kind: kind.into(), body: text.clone(), origin: note.origin.name().into(), source_session: note.session.into(), created_at: super::today(), status: status.into(), ..Note::default() };
+    let record = Note { scope: scope.into(), project: note.project.into(), kind: kind.into(), body: text.clone(), origin: note.origin.name().into(), source_session: note.session.into(), created_at: super::today(), status: status.into(), keywords: super::secret_filter::redact(note.keywords.trim()), ..Note::default() };
     store.insert_note(&record, &note_hash(&text), &super::today(), vectors)
 }
 

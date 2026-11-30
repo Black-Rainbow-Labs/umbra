@@ -76,7 +76,7 @@ pub fn recall(store: &MemoryStore, config: &MemoryConfig, features: SearchFeatur
     let spec = SearchSpec { words: &words, vector_text: features.vectors.then_some(question.as_str()), question: features.rerank.then_some(question.as_str()), projects: &projects, roles: roles_for(&config.records, &config.inject_roles), k: config.k };
     let mut hits = search_with_fallback(store, &spec)?;
     if config.note_slots > 0 && (spec.roles.is_empty() || spec.roles.contains(&"note")) {
-        hits = with_note_slots(store, &spec, hits, config.note_slots)?;
+        hits = with_note_slots(store, config, &spec, hits)?;
     }
     let hidden = store.hidden_note_chunks()?;
     let forgotten = store.forgotten()?;
@@ -101,12 +101,25 @@ pub fn recall(store: &MemoryStore, config: &MemoryConfig, features: SearchFeatur
 /// Puts the best notes from a search over notes alone ahead of the other hits, so they survive
 /// the cut to the token budget, and keeps the rest in their order without repeating a note.
 /// @param store - the memory store
+/// @param config - the memory settings: how many places, their token cap, the boost and stopwords
 /// @param spec - the main search
 /// @param hits - the main search's hits, best first
-/// @param slots - how many notes go first
-fn with_note_slots(store: &MemoryStore, spec: &SearchSpec, hits: Vec<RecallItem>, slots: usize) -> Result<Vec<RecallItem>> {
-    let notes = search_with_fallback(store, &SearchSpec { roles: &["note"], ..spec.clone() })?;
-    let mut first: Vec<RecallItem> = notes.into_iter().take(slots).collect();
+fn with_note_slots(store: &MemoryStore, config: &MemoryConfig, spec: &SearchSpec, hits: Vec<RecallItem>) -> Result<Vec<RecallItem>> {
+    let words = if config.note_query_stopwords { without_stopwords(spec.words) } else { spec.words.to_string() };
+    let mut notes = search_with_fallback(store, &SearchSpec { roles: &["note"], words: &words, ..spec.clone() })?;
+    if config.note_slot_boost {
+        notes = boost_by_raw_sessions(store, notes, &hits)?;
+    }
+    let mut first = Vec::new();
+    let mut used = 0u64;
+    for note in notes {
+        let cost = estimate_text_tokens(&note.body) + 24;
+        if first.len() >= config.note_slots || (config.note_slot_tokens > 0 && used + cost > config.note_slot_tokens as u64) {
+            break;
+        }
+        used += cost;
+        first.push(note);
+    }
     let ids: std::collections::HashSet<i64> = first.iter().map(|n| n.id).collect();
     let top = first.iter().map(|n| n.score).fold(0.0f64, f64::max);
     for note in first.iter_mut() {
@@ -114,6 +127,29 @@ fn with_note_slots(store: &MemoryStore, spec: &SearchSpec, hits: Vec<RecallItem>
     }
     first.extend(hits.into_iter().filter(|h| !ids.contains(&h.id)));
     Ok(first)
+}
+
+/// The query words without the common request words.
+/// @param words - the keyword query
+fn without_stopwords(words: &str) -> String {
+    words.split(' ').filter(|w| !QUERY_STOPWORDS.contains(w) && !NOTE_STOPWORDS.contains(w)).collect::<Vec<_>>().join(" ")
+}
+
+/// More words a request holds that say nothing about which note it needs.
+const NOTE_STOPWORDS: &[&str] = &["the", "a", "an", "to", "of", "in", "and", "or", "for", "it", "is", "that", "this", "with", "on", "my", "me", "i", "you", "sure", "save", "output", "give", "what", "do", "does", "how", "can", "be", "are", "from", "by", "as", "at", "our", "we"];
+
+/// Moves the notes whose source session has one of the top 10 raw hits ahead of the others,
+/// keeping each group's order: a note is the short form of a session, and the session's windows
+/// match the message with more words than the one sentence note can.
+/// @param store - the memory store
+/// @param notes - the notes search's hits, best first
+/// @param hits - the main search's hits, best first
+fn boost_by_raw_sessions(store: &MemoryStore, notes: Vec<RecallItem>, hits: &[RecallItem]) -> Result<Vec<RecallItem>> {
+    let sessions: std::collections::HashSet<&str> = hits.iter().filter(|h| h.role != "note" && !h.session_id.is_empty()).take(10).map(|h| h.session_id.as_str()).collect();
+    let sources = store.note_sources(&notes.iter().map(|n| n.id).collect::<Vec<_>>())?;
+    let (mut boosted, rest): (Vec<RecallItem>, Vec<RecallItem>) = notes.into_iter().partition(|n| sources.get(&n.id).is_some_and(|s| sessions.contains(s.as_str())));
+    boosted.extend(rest);
+    Ok(boosted)
 }
 
 /// Runs a search, and when the reranked or vector search fails (the model is missing or will not

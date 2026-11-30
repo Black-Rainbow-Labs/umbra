@@ -11,6 +11,7 @@ import { runDir } from "./src/repositories/runRepository.mjs";
 import { writeExpected } from "./src/services/expectedService.mjs";
 import { writePrediction } from "./src/services/predictService.mjs";
 import { runRetrieval } from "./src/services/memoryRetrieval.mjs";
+import { runBlockScore } from "./src/services/memoryBlockScore.mjs";
 import { writeMemoryReport } from "./src/services/memoryReport.mjs";
 import { writeClimbRound } from "./src/services/memoryClimb.mjs";
 import { runLongMemEval } from "./src/services/longMemEval.mjs";
@@ -31,7 +32,8 @@ const USAGE = `usage:
   node evals/run.mjs climbrecord <run id> --flow <dir> --round <baseline|vN> --change <text> [--layer 1]
   node evals/run.mjs rescore <run id>
   node evals/run.mjs longmemeval [--questions 100] [--k 10] [--run-id name]
-  node evals/run.mjs retrieval [--freeze-id f1] [--arm on|distractors-N] [--split train|test] [--run-id name]`;
+  node evals/run.mjs retrieval [--freeze-id f1] [--arm on|distractors-N] [--split train|test] [--run-id name]
+  node evals/run.mjs blockscore <empty run> <full run> [--split train|test] [--config file.toml] [--label name]`;
 
 /**
  * Makes a run id from the current time when none is given.
@@ -69,6 +71,15 @@ async function main(argv) {
   }
   if (command === "longmemeval") {
     runLongMemEval({ questions: Number(flags.questions || 100), k: Number(flags.k || 10), runId: flags["run-id"] || defaultRunId() });
+    return 0;
+  }
+  if (command === "blockscore" && positional[1]) {
+    const { loadAllTasks } = await import("./src/repositories/taskRepository.mjs");
+    const { RUNS_DIR } = await import("./src/repositories/runRepository.mjs");
+    const { UMBRA_BIN } = await import("./agents/umbra.mjs");
+    const tasks = loadAllTasks().filter((t) => t.category === "memory" && !t.dropped);
+    const result = runBlockScore({ emptyRun: positional[0], fullRun: positional[1], split: flags.split || null, overrides: flags.config || null, label: flags.label || "blocks", umbraBin: UMBRA_BIN, tasks, runsDir: RUNS_DIR });
+    console.log(JSON.stringify(result, null, 2));
     return 0;
   }
   if (command === "retrieval") {

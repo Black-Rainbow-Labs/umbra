@@ -15,18 +15,24 @@ use crate::services::providers::Provider;
 const EXTRACT_SYSTEM: &str = "You keep long term notes for a coding assistant. You read what a user said in one session and the assistant's final answers, and you write down only what a later session in the same project would need and could not learn by reading the code.
 
 Write one note per line, in exactly this form:
-kind | scope | text
+kind | scope | text | keywords
 
 kind is one of: preference, convention, project_fact, decision, lesson.
 scope is project (this repository only) or global (every repository of this user).
 text is one or two plain sentences with absolute dates (write 2026-11-20, never \"yesterday\").
+keywords is 5 to 8 words, separated by commas, that a later request needing this note would probably contain: its topic, other words for it, and the file, function or command names it concerns. They are used to find the note and are never shown.
 
 Write a note only for:
-- a preference or a rule the user stated (\"always\", \"never\", \"we use\")
+- a preference or a rule the user said holds for later work (\"always\", \"never\", \"from now on\", \"in this repo we\", \"in all my projects\")
 - a fact the user gave that is not in the files: a port, a flag, a command, a name, a code
 - a decision the user made or confirmed
 - a lesson: a command that only worked after a change the assistant found
-Never write a note for what the repository's files show, for the state of the current task, for anything a tool printed, or for a claim that a tool does not work.
+A requirement of the task at hand is not a note: what a function or a file must do, the format of an output, a limit on the code written for this task, or how the user wants this task's files read or edited. Those end with the task.
+Never write a note for what the repository's files show, for the state of the current task, for a file the assistant saved or created, for anything a tool printed, or for a claim that a tool does not work.
+
+Example. The user asked: \"Add parseQty to src/qty.js. It must return a whole number, and throw for a negative quantity. Edit the files one at a time.\" Answer: NONE, because every part is a requirement of that task.
+Example. The user said: \"In this repo we keep money as integer cents, always.\" Answer:
+convention | project | Money is kept as integer cents in this repository. | money, cents, price, amount, currency, total
 
 Most sessions need no note. If nothing qualifies, answer with the single word NONE.";
 
@@ -51,6 +57,8 @@ pub struct ExtractedLine {
     pub kind: String,
     pub scope: String,
     pub text: String,
+    /// The search keywords, or empty when the line has three fields.
+    pub keywords: String,
 }
 
 /// The text the extract call reads: every user message and every final reply, in order.
@@ -82,9 +90,10 @@ pub fn parse_lines(reply: &str) -> (Vec<ExtractedLine>, usize, bool) {
     let mut notes = Vec::new();
     let mut skipped = 0;
     for line in text.lines().map(|l| l.trim().trim_start_matches(['-', '*', ' '])).filter(|l| !l.is_empty() && !l.starts_with("```")) {
-        let parts: Vec<&str> = line.splitn(3, '|').map(str::trim).collect();
-        match parts[..] {
-            [kind, scope, body] if NOTE_KINDS.contains(&kind.to_lowercase().as_str()) && matches!(scope.to_lowercase().as_str(), "project" | "global") && body.len() >= 8 => notes.push(ExtractedLine { kind: kind.to_lowercase(), scope: scope.to_lowercase(), text: body.to_string() }),
+        let parts: Vec<&str> = line.splitn(4, '|').map(str::trim).collect();
+        let (head, keywords) = if parts.len() == 4 { (&parts[..3], parts[3]) } else { (&parts[..], "") };
+        match head {
+            [kind, scope, body] if NOTE_KINDS.contains(&kind.to_lowercase().as_str()) && matches!(scope.to_lowercase().as_str(), "project" | "global") && body.len() >= 8 => notes.push(ExtractedLine { kind: kind.to_lowercase(), scope: scope.to_lowercase(), text: body.to_string(), keywords: keywords.to_string() }),
             _ => skipped += 1,
         }
     }
@@ -144,6 +153,10 @@ fn store_line(provider: &mut dyn Provider, ctx: &ExtractContext, line: &Extracte
         outcome.rejected += 1;
         return Ok(());
     }
+    if is_task_state(&line.text) {
+        outcome.skipped_lines += 1;
+        return Ok(());
+    }
     let near = nearest_note(ctx, &line.text)?;
     let label = match &near {
         Some((_, old)) => {
@@ -155,13 +168,21 @@ fn store_line(provider: &mut dyn Provider, ctx: &ExtractContext, line: &Extracte
     if label == "repeats" {
         return Ok(());
     }
-    let id = remember(ctx.store, &NewNote { text: &line.text, kind: &line.kind, scope: &line.scope, project: ctx.project, session: ctx.session_id, origin: Origin::Extractor }, ctx.vectors)?;
+    let id = remember(ctx.store, &NewNote { text: &line.text, kind: &line.kind, scope: &line.scope, project: ctx.project, session: ctx.session_id, origin: Origin::Extractor, keywords: &line.keywords }, ctx.vectors)?;
     outcome.stored += 1;
     if let (Some((old_id, _)), "changes" | "ends") = (near, label.as_str()) {
         ctx.store.supersede_note(old_id, id)?;
         outcome.superseded += 1;
     }
     Ok(())
+}
+
+/// True for a line about the state of one task: a file under a temporary folder, or something
+/// the assistant saved, created, wrote or fixed. Such a line ends with its task.
+/// @param text - the note's text
+fn is_task_state(text: &str) -> bool {
+    static PATTERN: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    PATTERN.get_or_init(|| regex::Regex::new(r"(?i)(/tmp/|\\temp\\|%temp%|\b(was|were|has been|have been) (saved|created|written|fixed)\b)").ok()).as_ref().is_some_and(|p| p.is_match(text))
 }
 
 /// The closest active note to a text, when its confidence is over one half.
@@ -223,6 +244,18 @@ fn record(store: &MemoryStore, outcome: &ExtractOutcome) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_with_keywords_keeps_them_apart_from_the_text_and_task_state_is_recognized() {
+        let (lines, skipped, failed) = parse_lines("convention | project | Money is integer cents. | money, cents, price\nproject_fact | global | The staging port is 48213.");
+        assert_eq!((skipped, failed), (0, false));
+        assert_eq!(lines[0].text, "Money is integer cents.");
+        assert_eq!(lines[0].keywords, "money, cents, price");
+        assert_eq!(lines[1].keywords, "");
+        assert!(is_task_state("A checker script was saved at /tmp/check_reports.py."));
+        assert!(is_task_state("The fix has been written to src/a.js."));
+        assert!(!is_task_state("Money is integer cents in this repository."));
+    }
 
     #[test]
     fn good_lines_are_kept_bad_lines_counted_and_prose_is_a_failure() {

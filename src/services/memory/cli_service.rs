@@ -25,6 +25,7 @@ pub fn memory_command(args: &MemoryArgs) -> Result<i32> {
         MemoryAction::List { all } => list_notes(&store, &project, *all, args.json),
         MemoryAction::Show { id } => show_note(&store, *id),
         MemoryAction::Search { query, all, limit, min_confidence } => search(&store, &config, &project, &query.join(" "), &SearchOptions { all: *all, as_json: args.json, limit: *limit, min_confidence: *min_confidence }),
+        MemoryAction::Block { message } => first_block(&config, &cwd, &message.join(" ")),
         MemoryAction::Remember { text, kind, global } => remember(&store, &project, &text.join(" "), kind, *global),
         MemoryAction::Forget { what, session } => forget(&store, &what.join(" "), session.as_deref()),
         MemoryAction::Reindex => reindex(&store, &config),
@@ -126,7 +127,7 @@ fn search(store: &MemoryStore, config: &MemoryConfig, project: &str, query: &str
 /// @param kind - its kind
 /// @param global - true for every project
 fn remember(store: &MemoryStore, project: &str, text: &str, kind: &str, global: bool) -> Result<i32> {
-    let id = super::note_service::remember(store, &NewNote { text, kind, scope: if global { "global" } else { "project" }, project, session: "", origin: Origin::UserCommand }, false)?;
+    let id = super::note_service::remember(store, &NewNote { text, kind, scope: if global { "global" } else { "project" }, project, session: "", origin: Origin::UserCommand, keywords: "" }, false)?;
     println!("Saved note {id}.");
     Ok(0)
 }
@@ -159,6 +160,21 @@ fn reindex(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
     let outcome = index_pending(store, config, vectors, "")?;
     store.compact()?;
     println!("Indexed {} session(s), {} window(s){}.", outcome.sessions, outcome.windows, if vectors { " with vectors" } else { "" });
+    Ok(0)
+}
+
+/// Prints the block the first message of a new session would get for this message, with the
+/// pinned notes, the note places and the matching history, as a session builds it.
+/// @param config - the memory settings
+/// @param cwd - the working folder, which decides the project
+/// @param message - the message
+fn first_block(config: &MemoryConfig, cwd: &Path, message: &str) -> Result<i32> {
+    let config = MemoryConfig { enabled: true, ..config.clone() };
+    let Some(mut session) = super::session::MemorySession::open(&config, cwd, "memory-block") else { bail!("the memory store could not be opened") };
+    match session.block_for(message, &|_| false) {
+        Some(block) => println!("{block}"),
+        None => println!("No memory block for this message."),
+    }
     Ok(0)
 }
 
@@ -233,7 +249,7 @@ fn import(store: &MemoryStore, project: &str, file: &Path) -> Result<i32> {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
         let (Some(kind), Some(note)) = (value["kind"].as_str(), value["text"].as_str()) else { continue };
         let scope = value["scope"].as_str().unwrap_or("project");
-        super::note_service::remember(store, &NewNote { text: note, kind, scope, project, session: "", origin: Origin::UserCommand }, false)?;
+        super::note_service::remember(store, &NewNote { text: note, kind, scope, project, session: "", origin: Origin::UserCommand, keywords: "" }, false)?;
         count += 1;
     }
     println!("Imported {count} note(s).");

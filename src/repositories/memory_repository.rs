@@ -272,25 +272,27 @@ impl MemoryStore {
             }
             let chunk = self.next_chunk_id()?;
             let facet = if note.scope == "global" { "global" } else { note.project.as_str() };
-            insert_chunk(&self.conn(), chunk, &note.body, facet, "note", day, vectors)?;
+            let searched = if note.keywords.trim().is_empty() { note.body.clone() } else { format!("{}{}{})", note.body, crate::models::memory::KEYWORDS_MARK, note.keywords.trim()) };
+            insert_chunk(&self.conn(), chunk, &searched, facet, "note", day, vectors)?;
             self.exec("INSERT INTO note (scope, project, kind, body, hash, origin, source_session, created_at, status, chunk_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", &[text(&note.scope), text(&note.project), text(&note.kind), text(&note.body), text(hash), text(&note.origin), text(&note.source_session), text(&note.created_at), text(&note.status), Value::Integer(chunk)])?;
             Ok(self.rows("SELECT id FROM note WHERE chunk_id = ?1", &[Value::Integer(chunk)])?.first().map(|r| i(r, 0)).unwrap_or(0))
         })
     }
 
-    /// Lists notes, newest first.
+    /// Lists notes, newest first by the day of the session each came from (a note typed with
+    /// /remember, by its own day), then by id.
     /// @param statuses - the statuses to list
     /// @param projects - only notes whose project is one of these, or every note when empty
     pub fn notes(&self, statuses: &[&str], projects: &[String]) -> Result<Vec<Note>> {
         let mut params = Vec::new();
-        let mut sql = String::from("SELECT id, scope, project, kind, body, origin, source_session, created_at, status FROM note WHERE 1 = 1");
-        sql.push_str(&in_list("status", statuses.iter().copied(), &mut params));
+        let mut sql = String::from("SELECT n.id, n.scope, n.project, n.kind, n.body, n.origin, n.source_session, n.created_at, n.status, n.chunk_id, COALESCE(se.started_at, n.created_at) AS said FROM note n LEFT JOIN session se ON se.id = n.source_session WHERE 1 = 1");
+        sql.push_str(&in_list("n.status", statuses.iter().copied(), &mut params));
         if !projects.is_empty() {
-            let list = in_list("project", projects.iter().map(String::as_str), &mut params);
-            sql.push_str(&format!(" AND (scope = 'global'{})", list.replacen(" AND", " OR", 1)));
+            let list = in_list("n.project", projects.iter().map(String::as_str), &mut params);
+            sql.push_str(&format!(" AND (n.scope = 'global'{})", list.replacen(" AND", " OR", 1)));
         }
-        sql.push_str(" ORDER BY id DESC");
-        Ok(self.rows(&sql, &params)?.iter().map(|r| Note { id: i(r, 0), scope: s(r, 1), project: s(r, 2), kind: s(r, 3), body: s(r, 4), origin: s(r, 5), source_session: s(r, 6), created_at: s(r, 7), status: s(r, 8) }).collect())
+        sql.push_str(" ORDER BY said DESC, n.id DESC");
+        Ok(self.rows(&sql, &params)?.iter().map(|r| Note { id: i(r, 0), scope: s(r, 1), project: s(r, 2), kind: s(r, 3), body: s(r, 4), origin: s(r, 5), source_session: s(r, 6), created_at: s(r, 7), status: s(r, 8), chunk_id: i(r, 9), keywords: String::new() }).collect())
     }
 
     /// Sets a note's status.
@@ -430,6 +432,18 @@ impl MemoryStore {
         self.has_vector_column() && self.rows("SELECT length(embed('search_query: probe'))", &[]).is_ok()
     }
 
+    /// The source session of each note whose search row is one of these.
+    /// @param chunk_ids - search table row ids
+    pub fn note_sources(&self, chunk_ids: &[i64]) -> Result<std::collections::HashMap<i64, String>> {
+        let mut out = std::collections::HashMap::new();
+        for id in chunk_ids {
+            if let Some(row) = self.rows("SELECT source_session FROM note WHERE chunk_id = ?1", &[Value::Integer(*id)])?.first() {
+                out.insert(*id, s(row, 0));
+            }
+        }
+        Ok(out)
+    }
+
     /// Merges the search table into one saved segment. The first search of each process loads the
     /// table's segments and replays the rows written since the last merge, so a store with many
     /// small writes is slow to search once until it is merged.
@@ -442,15 +456,19 @@ impl MemoryStore {
     /// @param written - windows just stored
     /// @param every - the count that starts a merge
     pub fn compact_when_due(&self, written: u64, every: u64) -> Result<bool> {
-        self.bump_stat("windows_since_compact", written as i64)?;
-        let due = self.rows("SELECT value FROM memory_stat WHERE name = 'windows_since_compact'", &[])?.first().map(|r| i(r, 0)).unwrap_or(0);
-        if (due as u64) < every {
-            return Ok(false);
+        let due = self.in_write(|| {
+            self.bump_stat("windows_since_compact", written as i64)?;
+            let due = self.rows("SELECT value FROM memory_stat WHERE name = 'windows_since_compact'", &[])?.first().map(|r| i(r, 0)).unwrap_or(0) as u64 >= every;
+            if due {
+                self.exec("UPDATE memory_stat SET value = 0 WHERE name = 'windows_since_compact'", &[])?;
+                self.bump_stat("compactions", 1)?;
+            }
+            Ok(due)
+        })?;
+        if due {
+            self.compact()?;
         }
-        self.compact()?;
-        self.exec("UPDATE memory_stat SET value = 0 WHERE name = 'windows_since_compact'", &[])?;
-        self.bump_stat("compactions", 1)?;
-        Ok(true)
+        Ok(due)
     }
 
     /// True when the search table was created with a vector column, which a store built with

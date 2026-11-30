@@ -103,6 +103,20 @@ pub struct MemoryConfig {
     /// Count the pinned notes against `inject_budget_tokens`, so the search gets what they leave
     /// (at least 200 tokens) and a block stays near the budget however many notes are pinned.
     pub budget_covers_pinned: bool,
+    /// `newest`: pinned notes newest first. `tiers`: active notes, then global candidates up to
+    /// `global_pin_chars`, then project candidates in the order a notes search for the message
+    /// ranks them.
+    pub pinned_order: String,
+    /// Characters of global candidate notes pinned with `pinned_order = "tiers"`.
+    pub global_pin_chars: usize,
+    /// The most tokens the note places use, or 0 for no limit.
+    pub note_slot_tokens: usize,
+    /// The fewest tokens the search gets when `budget_covers_pinned` is on.
+    pub search_min_tokens: usize,
+    /// Move a note up the note places when its source session has one of the top 10 raw hits.
+    pub note_slot_boost: bool,
+    /// Drop the common request words from the notes search.
+    pub note_query_stopwords: bool,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -172,6 +186,12 @@ impl Default for MemoryConfig {
             pin_candidates: true,
             note_slots: 3,
             budget_covers_pinned: false,
+            pinned_order: "newest".into(),
+            global_pin_chars: 600,
+            note_slot_tokens: 0,
+            search_min_tokens: 200,
+            note_slot_boost: false,
+            note_query_stopwords: false,
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),
@@ -225,7 +245,16 @@ pub struct Note {
     pub created_at: String,
     /// `candidate`, `active`, `superseded` or `retired`.
     pub status: String,
+    /// The note's row in the search table.
+    #[serde(skip)]
+    pub chunk_id: i64,
+    /// Words that find the note, written into its search row after `KEYWORDS_MARK` and never shown.
+    #[serde(skip)]
+    pub keywords: String,
 }
+
+/// What separates a note's text from its search keywords in the search row.
+pub const KEYWORDS_MARK: &str = "\n(keywords: ";
 
 /// One search result.
 #[derive(Debug, Clone, PartialEq, Serialize)]

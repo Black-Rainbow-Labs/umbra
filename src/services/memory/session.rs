@@ -100,7 +100,7 @@ impl MemorySession {
         if first {
             self.index_waiting_sessions();
         }
-        let pinned = if first { self.pinned_notes() } else { Vec::new() };
+        let pinned = if first { self.pinned_notes(typed) } else { Vec::new() };
         let budget = search_budget(&self.config, &pinned);
         let mut items = self.search(typed, false, self.config.max_items, budget);
         items.retain(|item| !in_context(&item_sample(&item.body)));
@@ -135,7 +135,8 @@ impl MemorySession {
 
     /// The active preference and convention notes of the global scope and this project, newest
     /// first.
-    fn pinned_notes(&self) -> Vec<crate::models::memory::Note> {
+    /// @param message - the message, which orders project candidates with `pinned_order = "tiers"`
+    fn pinned_notes(&self, message: &str) -> Vec<crate::models::memory::Note> {
         if self.config.records == "raw_only" {
             return Vec::new();
         }
@@ -143,7 +144,27 @@ impl MemorySession {
         let statuses: &[&str] = if self.config.pin_candidates { &["active", "candidate"] } else { &["active"] };
         let notes = self.store.notes(statuses, &projects).unwrap_or_default();
         let filter = self.config.injection_filter;
-        notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect()
+        let notes: Vec<Note> = notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect();
+        if self.config.pinned_order == "tiers" { self.pinned_in_tiers(notes, message) } else { notes }
+    }
+
+    /// Orders pinnable notes in tiers: active notes, then global candidates up to
+    /// `global_pin_chars`, then project candidates in the order a notes search for the message
+    /// ranks them, with the ones it does not find after, newest first.
+    /// @param notes - the pinnable notes, newest first
+    /// @param message - the message
+    fn pinned_in_tiers(&self, notes: Vec<Note>, message: &str) -> Vec<Note> {
+        let (active, candidates): (Vec<Note>, Vec<Note>) = notes.into_iter().partition(|n| n.status == "active");
+        let (global, project): (Vec<Note>, Vec<Note>) = candidates.into_iter().partition(|n| n.scope == "global");
+        let mut used = 0;
+        let global: Vec<Note> = global.into_iter().take_while(|n| { used += n.body.len() + 40; used <= self.config.global_pin_chars }).collect();
+        let words = super::recall_service::keyword_query(message);
+        let projects = vec![self.project.clone()];
+        let spec = crate::repositories::memory_repository::SearchSpec { words: &words, vector_text: None, question: None, projects: &projects, roles: &["note"], k: 200 };
+        let rank: std::collections::HashMap<i64, usize> = self.store.search(&spec).unwrap_or_default().iter().enumerate().map(|(i, h)| (h.id, i)).collect();
+        let mut project = project;
+        project.sort_by_key(|n| rank.get(&n.chunk_id).copied().unwrap_or(usize::MAX));
+        active.into_iter().chain(global).chain(project).collect()
     }
 
     /// Records which items were put into a request.
@@ -189,7 +210,7 @@ impl MemorySession {
     /// @param scope - `project` or `global`
     /// @param origin - who wrote it
     pub fn remember(&self, text: &str, kind: &str, scope: &str, origin: Origin) -> anyhow::Result<i64> {
-        super::note_service::remember(&self.store, &NewNote { text, kind, scope, project: &self.project, session: &self.session_id, origin }, self.features.vectors)
+        super::note_service::remember(&self.store, &NewNote { text, kind, scope, project: &self.project, session: &self.session_id, origin, keywords: "" }, self.features.vectors)
     }
 
     /// Forgets a fact or a note, and says what went.
@@ -274,5 +295,5 @@ fn search_budget(config: &MemoryConfig, pinned: &[Note]) -> usize {
         return config.inject_budget_tokens;
     }
     let chars = pinned.iter().map(|n| n.body.len() + 40).sum::<usize>().min(config.pinned_chars);
-    config.inject_budget_tokens.saturating_sub(chars / 4).max(200)
+    config.inject_budget_tokens.saturating_sub(chars / 4).max(config.search_min_tokens)
 }

@@ -101,6 +101,11 @@ pub enum MemoryAction {
         #[arg(long)]
         min_confidence: Option<f64>,
     },
+    /// Print the memory block the first message of a session would get, pinned notes included.
+    Block {
+        /// The message.
+        message: Vec<String>,
+    },
     /// Save a note, as /remember does in a session.
     Remember {
         /// The note.
