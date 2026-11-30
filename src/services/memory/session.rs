@@ -171,7 +171,7 @@ impl MemorySession {
         let words = if self.config.note_query_stopwords { super::recall_service::without_stopwords(&words) } else { words };
         let projects = vec![self.project.clone(), "global".to_string()];
         let spec = crate::repositories::memory_repository::SearchSpec { words: &words, vector_text: None, question: None, projects: &projects, roles: &["note"], k: 300 };
-        let rank: std::collections::HashMap<i64, usize> = if self.config.pinned_rank == "local" { local_rank(&global, &project, &words) } else { self.store.search(&spec).unwrap_or_default().iter().enumerate().map(|(i, h)| (h.id, i)).collect() };
+        let rank: std::collections::HashMap<i64, usize> = if self.config.pinned_rank == "local" { local_rank(&global, &project, &words, &RankOptions { min_terms: self.config.pinned_min_terms, clean: self.config.pinned_terms_clean }) } else { self.store.search(&spec).unwrap_or_default().iter().enumerate().map(|(i, h)| (h.id, i)).collect() };
         let by_rank = |n: &Note| rank.get(&n.chunk_id).copied().unwrap_or(usize::MAX);
         global.sort_by_key(by_rank);
         let mut used = 0;
@@ -300,30 +300,71 @@ pub fn memory_tool_specs(config: &MemoryConfig) -> Vec<ToolSpec> {
 /// @param global - the global candidates
 /// @param project - the project candidates
 /// @param words - the keyword query
-fn local_rank(global: &[Note], project: &[Note], words: &str) -> std::collections::HashMap<i64, usize> {
+/// @param options - the fewest different query words a ranked note holds, and whether the terms are cleaned
+fn local_rank(global: &[Note], project: &[Note], words: &str, options: &RankOptions) -> std::collections::HashMap<i64, usize> {
     let notes: Vec<&Note> = global.iter().chain(project.iter()).collect();
-    let tokens: Vec<Vec<String>> = notes.iter().map(|n| super::recall_service::keyword_query(&format!("{} {}", n.body, n.keywords)).split(' ').map(str::to_string).collect()).collect();
+    let tokens: Vec<Vec<String>> = notes.iter().map(|n| rank_terms(&format!("{} {}", n.body, n.keywords), options.clean)).collect();
     let count = tokens.len().max(1) as f64;
     let average = tokens.iter().map(Vec::len).sum::<usize>() as f64 / count;
-    let query: std::collections::HashSet<&str> = words.split(' ').filter(|w| w.len() > 1).collect();
+    let query_terms = rank_terms(words, options.clean);
+    let query: std::collections::HashSet<&str> = query_terms.iter().map(String::as_str).filter(|w| w.len() > 1).collect();
     let mut scored: Vec<(i64, f64)> = Vec::new();
     for (note, doc) in notes.iter().zip(&tokens) {
         let mut score = 0.0;
+        let mut matched = 0;
         for term in &query {
             let tf = doc.iter().filter(|t| t.as_str() == *term).count() as f64;
             if tf == 0.0 {
                 continue;
             }
+            matched += 1;
             let df = tokens.iter().filter(|d| d.iter().any(|t| t.as_str() == *term)).count() as f64;
             let idf = ((count - df + 0.5) / (df + 0.5) + 1.0).ln();
             score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * doc.len() as f64 / average.max(1.0)));
         }
-        if score > 0.0 {
+        if score > 0.0 && matched >= options.min_terms {
             scored.push((note.chunk_id, score));
         }
     }
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     scored.into_iter().enumerate().map(|(i, (id, _))| (id, i)).collect()
+}
+
+/// How `local_rank` reads terms.
+struct RankOptions {
+    /// The fewest different query words a ranked note holds.
+    min_terms: usize,
+    /// Leave out function words and count a plural as its singular.
+    clean: bool,
+}
+
+/// Words that say nothing about what a note or a request is about.
+const FUNCTION_WORDS: &[&str] = &["a", "an", "the", "and", "or", "but", "if", "then", "so", "of", "to", "in", "on", "at", "by", "for", "with", "from", "into", "onto", "up", "out", "as", "is", "are", "was", "were", "be", "been", "being", "it", "its", "this", "that", "these", "those", "there", "here", "than", "not", "no", "do", "does", "did", "has", "have", "had", "can", "could", "should", "would", "will", "shall", "may", "might", "must", "i", "you", "he", "she", "we", "they", "me", "my", "our", "your", "their", "them", "us", "what", "which", "who", "when", "where", "how", "all", "any", "each", "every", "many", "much", "more", "most", "some", "such", "only", "also", "just", "very", "too", "e.g", "etc"];
+
+/// The terms of a text for `local_rank`: its keyword query words, and with `clean` without
+/// function words and with a plural counted as its singular.
+/// @param text - the text
+/// @param clean - leave out function words and fold plurals
+fn rank_terms(text: &str, clean: bool) -> Vec<String> {
+    let words = super::recall_service::keyword_query(text);
+    let words = words.split(' ').filter(|w| !w.is_empty()).map(str::to_string);
+    if !clean {
+        return words.collect();
+    }
+    words.filter(|w| !FUNCTION_WORDS.contains(&w.as_str())).map(|w| singular(&w)).collect()
+}
+
+/// A plain English plural as its singular: `files` as `file`, `entries` as `entry`. Words ending
+/// in `ss`, `us` or `is` and words of three letters or fewer are left alone.
+/// @param word - a lower case word
+fn singular(word: &str) -> String {
+    if word.len() <= 3 || word.ends_with("ss") || word.ends_with("us") || word.ends_with("is") || !word.ends_with('s') {
+        return word.to_string();
+    }
+    if let Some(stem) = word.strip_suffix("ies") {
+        return format!("{stem}y");
+    }
+    word[..word.len() - 1].to_string()
 }
 
 /// Windows stored since the last merge of the search table that make a session's close merge it.

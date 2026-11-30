@@ -147,8 +147,8 @@ impl MemoryStore {
     /// 2.10.2 left a table whose later columns no query could read when both ran
     /// `CREATE TABLE IF NOT EXISTS` at once.
     fn create_schema(&self, table: &TableOptions) -> Result<()> {
-        let ready = self.rows("SELECT count(*) FROM sqlite_master WHERE name IN ('mem_chunk', 'forgotten', 'extracted_session')", &[])?;
-        if ready.first().and_then(|r| r.first()) == Some(&Value::Integer(3)) {
+        let ready = self.rows("SELECT count(*) FROM sqlite_master WHERE name IN ('mem_chunk', 'forgotten', 'extracted_session', 'note_check')", &[])?;
+        if ready.first().and_then(|r| r.first()) == Some(&Value::Integer(4)) {
             return Ok(());
         }
         self.in_write(|| {

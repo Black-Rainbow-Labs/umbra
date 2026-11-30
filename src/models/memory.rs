@@ -130,6 +130,12 @@ pub struct MemoryConfig {
     /// The order of pinned candidates the ranking cannot tell apart: `newest` first, or `oldest`
     /// first, which the memory eval uses to check that a ranking does not rely on recency.
     pub pinned_ties: String,
+    /// With `pinned_rank = "local"`, the fewest different message words a candidate must hold to
+    /// be ranked ahead of the candidates no word matches.
+    pub pinned_min_terms: usize,
+    /// With `pinned_rank = "local"`, leave English function words (the, of, to, that) out of the
+    /// ranking and count a plural as its singular, so a long note does not win on common words.
+    pub pinned_terms_clean: bool,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -209,6 +215,8 @@ impl Default for MemoryConfig {
             pinned_keywords: false,
             rule_check: false,
             pinned_ties: "newest".into(),
+            pinned_min_terms: 1,
+            pinned_terms_clean: false,
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),

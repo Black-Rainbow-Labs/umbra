@@ -13,15 +13,17 @@ use crate::services::providers::Provider;
 
 const RULE_CHECK_SYSTEM: &str = "You check one note a coding assistant keeps. The note will be shown at the start of every later session in the same project, so it must be a standing rule: something the person said holds beyond the one task of that session, such as a preference about how they like work done, or a rule for names, formats, style or structure in the repository or in all their work. A requirement, a fact or a detail of the task the person asked for in that session is not a standing rule, even when it is worded as one.
 
+A later request that needs the rule will almost never name it. Before you answer, think of five different requests a person could make in which the rule must be followed but which do not mention it, and note the words those requests use.
+
 Answer in this form:
 verdict: rule or task
 text: the rule in one sentence of at most 140 characters, keeping every name, value and example the note gives
-keywords: 6 to 10 words a later request would contain when the rule applies: the kinds of work and the things the work touches, not the words of the rule itself
+keywords: 8 to 14 words from those imagined requests: the things a person asks to add, change or show when the rule applies, not the words of the rule itself
 
-Example. Note: Error messages that users see in this app start with a capital letter and never end with a period, for example \"Name is required\".
+Example. Note: Every database table name in this project is a plural noun in snake_case, for example order_items.
 verdict: rule
-text: Error messages users see start with a capital letter and never end with a period, e.g. \"Name is required\".
-keywords: error, message, validation, throw, exception, check, input, response, form
+text: Every database table name is a plural noun in snake_case, for example order_items.
+keywords: table, migration, schema, store, save, record, model, entity, create, persist, column, database
 
 Example. Note: The release script must copy build/ to a folder named dist-old before it starts, because the deploy job reads it there.
 verdict: task";
