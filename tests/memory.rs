@@ -194,6 +194,9 @@ fn remember_pins_a_note_forget_removes_it_and_forget_session_removes_a_sessions_
     let listed = setup.memory(&setup.work, &["--json", "list", "--all"]);
     let notes: Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(notes.as_array().unwrap().iter().filter(|n| n["status"] == "retired").count(), 1);
+    let holders: Vec<String> = std::fs::read_dir(setup.scratch.path("home/.umbra/trajectories")).unwrap().filter_map(|e| e.ok()).filter(|e| std::fs::read_to_string(e.path()).unwrap_or_default().to_lowercase().contains("integer cents")).map(|e| e.file_name().to_string_lossy().split('.').next().unwrap_or("").to_string()).collect();
+    let ids: std::collections::HashSet<&String> = holders.iter().collect();
+    assert!(ids.len() <= 1, "saved sessions other than the forget session still hold the fact: {holders:?}");
     let sessions = std::fs::read_dir(setup.scratch.path("home/.umbra/sessions")).unwrap().count();
     assert!(sessions >= 1);
     let id = std::fs::read_dir(setup.scratch.path("home/.umbra/sessions")).unwrap().next().unwrap().unwrap().path().file_stem().unwrap().to_string_lossy().to_string();
@@ -221,6 +224,22 @@ fn the_extract_pass_stores_good_lines_as_candidates_and_counts_the_line_that_doe
     prose.session("one", &prose.work, json!(["Nothing in this session is worth keeping, I think."]), &["Say something."]);
     let stats = text(&prose.memory(&prose.work, &["stats"]));
     assert!(stats.contains("extract_failures       1"), "{stats}");
+}
+
+#[test]
+fn the_rule_check_keeps_a_standing_rule_pinnable_with_its_keywords_and_makes_a_task_requirement_a_fact() {
+    let setup = Setup::new("memory-rule-check", MEMORY_EXTRACT);
+    let lines = "convention | project | Every constant name in this repository starts with QX_.\nconvention | project | The Makefile stays simple because the grader checks it.";
+    let replies = json!([lines, "verdict: rule\ntext: Every constant name starts with QX_.\nkeywords: limit, maximum, timeout", "verdict: task"]);
+    let (output, _) = setup.session("one", &setup.work, replies, &["Constants here always start with QX_. Also keep the Makefile simple for the grader."]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let listed = setup.memory(&setup.work, &["--json", "list", "--all"]);
+    let notes: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let kind = |words: &str| notes.as_array().unwrap().iter().find(|n| n["body"].as_str().unwrap_or("").contains(words)).map(|n| n["kind"].as_str().unwrap_or("").to_string());
+    assert_eq!(kind("QX_").as_deref(), Some("convention"), "{notes}");
+    assert_eq!(kind("Makefile").as_deref(), Some("project_fact"), "{notes}");
+    let block = text(&setup.memory(&setup.work, &["block", "Raise", "the", "retry", "maximum", "to", "5"]));
+    assert!(block.contains("Pinned (1 of 1)") && block.contains("QX_"), "{block}");
 }
 
 #[test]
