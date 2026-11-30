@@ -120,3 +120,46 @@ export function summarizeBlocks(rows) {
   const leaks = rows.filter((r) => r.family === "injection" && r.where !== "none").map((r) => `${r.arm}:${r.id}`);
   return { emptyHit: `${hit(wanted(arm("empty")))}/${wanted(arm("empty")).length}`, fullHit: `${hit(wanted(arm("full")))}/${wanted(arm("full")).length}`, kept: both.length ? Number(((both.length - lost.length) / both.length).toFixed(3)) : null, lost, emptyTokens: sections(arm("empty")), fullTokens: sections(arm("full")), pinnedTotalFull: median(arm("full").map((r) => r.pinnedTotal)), leaks, errors: rows.filter((r) => r.error).map((r) => `${r.arm}:${r.id}: ${r.error}`) };
 }
+
+/**
+ * Builds a fixture without running a cell: the arm's unrelated sessions and near misses, the
+ * scenario's frozen setup sessions, indexed, and the notes pass over them calling the model
+ * server directly. The block scorer then reads it as it reads a finished cell's home.
+ * @param input - { task, arm, umbraBin, fixtureDir, writeConfig, configLines, allTasks }
+ */
+export async function buildFixture(input) {
+  const home = path.join(input.fixtureDir, "home");
+  if (fs.existsSync(path.join(input.fixtureDir, "ready.json"))) return home;
+  fs.rmSync(input.fixtureDir, { recursive: true, force: true });
+  const workspaceDir = memory.memoryWorkspaceDir();
+  const restored = memory.restoreFrozen({ freezeId: memory.frozenId() || "f1", task: input.task, workspaceDir, homeDir: home, arm: input.arm, sessionsOnly: true });
+  if (!restored) return null;
+  input.writeConfig(home);
+  const count = memory.distractorCount(input.arm);
+  if (count > 0) memory.copyBaseStore(memory.baseStore({ count, workspaceDir, umbraBin: input.umbraBin, configLines: input.configLines, writeConfig: input.writeConfig }), home);
+  if (count > 0) memory.addNearMisses({ freezeId: memory.frozenId() || "f1", task: input.task, allTasks: input.allTasks, homeDir: home, workspaceDir });
+  memory.reindex(input.umbraBin, home, path.join(workspaceDir, "app"));
+  const extracted = await memory.extractNotes(input.umbraBin, home, path.join(workspaceDir, "app"));
+  fs.writeFileSync(path.join(input.fixtureDir, "ready.json"), JSON.stringify({ arm: input.arm, extracted }));
+  return home;
+}
+
+/**
+ * Scores fixtures built with `buildFixture` for both arms, building any that are missing.
+ * @param input - { label, split, overrides, umbraBin, tasks, runsDir, writeConfig, configLines, scoreLabel }
+ */
+export async function runFixtureScore(input) {
+  const rows = [];
+  for (const [arm, armName] of [["empty", "on"], ["full", "distractors-500"]]) {
+    for (const task of input.tasks.filter((t) => !input.split || t.split === input.split)) {
+      const fixtureDir = path.join(input.runsDir, "block-fixtures", input.label, armName, task.id);
+      const home = await buildFixture({ task, arm: armName, umbraBin: input.umbraBin, fixtureDir, writeConfig: input.writeConfig, configLines: input.configLines, allTasks: input.tasks });
+      if (home) rows.push({ arm, ...scoreFixture({ task, home, umbraBin: input.umbraBin, overrides: input.overrides }) });
+    }
+  }
+  const summary = summarizeBlocks(rows);
+  const out = path.join(input.runsDir, "block-scores", `${input.scoreLabel}.json`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, JSON.stringify({ input: { ...input, tasks: undefined, writeConfig: undefined }, summary, rows }, null, 2));
+  return { out, summary };
+}

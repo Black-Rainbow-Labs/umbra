@@ -259,13 +259,19 @@ function indexKey(lines) {
 }
 
 /**
+ * The version of the notes pass a base store with notes was built with. "2" is the prompt that
+ * leaves out a task's own requirements and writes search keywords; the first version had none.
+ */
+const NOTES_VERSION = process.env.UMBRA_EVAL_NOTES_VERSION ?? "2";
+
+/**
  * Builds, once, a store holding `count` unrelated sessions from the pool, and returns its file.
  * @param input - { count, workspaceDir, umbraBin, configLines, writeConfig }
  */
 export function baseStore(input) {
   const half = input.half === undefined ? "" : `-half${input.half}`;
   const dir = path.join(BASE_STORE_DIR, `${input.count}${half}-${indexKey(input.configLines)}`);
-  if (process.env.UMBRA_EVAL_BASE_NOTES === "1") return baseStoreWithNotes(`${dir}-notes`, input);
+  if (process.env.UMBRA_EVAL_BASE_NOTES === "1") return baseStoreWithNotes(`${dir}-notes${NOTES_VERSION}`, input);
   const store = path.join(dir, "home", ".umbra", "memory", "memory.rdb");
   if (!fs.existsSync(path.join(dir, "done.json"))) buildBaseStore(dir, input);
   return markBaseExtracted(input.umbraBin, dir, input.workspaceDir, store);
