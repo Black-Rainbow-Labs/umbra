@@ -63,13 +63,25 @@ function anthropicProviderLines(input) {
 }
 
 /**
+ * Puts the folder of the binary under test first on PATH, so an `umbra` the model runs from a
+ * command inside a cell is that build and not the one installed on the machine (task-3130: a cell
+ * ran the installed 0.11.0 that way, decision from task-3134). With UMBRA_BIN unset, PATH is kept.
+ * @param env - the environment to change
+ */
+function withBinaryOnPath(env) {
+  if (!process.env.UMBRA_BIN) return env;
+  const key = Object.keys(env).find((name) => name.toUpperCase() === "PATH") || "PATH";
+  return { ...env, [key]: [path.dirname(path.resolve(UMBRA_BIN)), env[key] || ""].join(path.delimiter) };
+}
+
+/**
  * Returns the environment of one Umbra phase. On the Anthropic API the outer Claude Code
  * session's variables are removed and the access token is set.
  */
 function launchEnv() {
   const base = { UMBRA_BANNER: "0", UMBRA_STATUS_BAR: "0", UMBRA_FULLSCREEN: "0" };
-  if (!IS_ANTHROPIC) return { ...process.env, ...base };
-  return { ...cleanChildEnv(), ...base, ANTHROPIC_AUTH_TOKEN: readAccessToken() };
+  if (!IS_ANTHROPIC) return withBinaryOnPath({ ...process.env, ...base });
+  return withBinaryOnPath({ ...cleanChildEnv(), ...base, ANTHROPIC_AUTH_TOKEN: readAccessToken() });
 }
 
 /**
