@@ -136,6 +136,10 @@ pub struct MemoryConfig {
     /// With `pinned_rank = "local"`, leave English function words (the, of, to, that) out of the
     /// ranking and count a plural as its singular, so a long note does not win on common words.
     pub pinned_terms_clean: bool,
+    /// With `pinned_rank = "local"`, rank a candidate by the title of the session it came from (the
+    /// start of the first message typed there) as well, so a rule stated while working on a file or
+    /// a function ranks higher when a later message names that file or function.
+    pub pinned_session_words: bool,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -217,6 +221,7 @@ impl Default for MemoryConfig {
             pinned_ties: "newest".into(),
             pinned_min_terms: 1,
             pinned_terms_clean: false,
+            pinned_session_words: true,
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),

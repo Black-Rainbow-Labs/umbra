@@ -510,6 +510,21 @@ impl MemoryStore {
         Ok(said.join("\n").chars().take(limit).collect())
     }
 
+    /// The titles of some sessions: the start of the first message the user typed in each. One
+    /// lookup by id for up to 200 sessions.
+    /// @param sessions - the session ids
+    pub fn session_titles(&self, sessions: &[String]) -> Result<std::collections::HashMap<String, String>> {
+        let mut titles = std::collections::HashMap::new();
+        for batch in sessions.chunks(200) {
+            let marks = (1..=batch.len()).map(|n| format!("?{n}")).collect::<Vec<_>>().join(", ");
+            let params: Vec<Value> = batch.iter().map(|id| text(id)).collect();
+            for row in self.rows(&format!("SELECT id, title FROM session WHERE id IN ({marks})"), &params)? {
+                titles.insert(s(&row, 0), s(&row, 1));
+            }
+        }
+        Ok(titles)
+    }
+
     /// Writes what the rule check decided about a note: its kind, its text and its keywords, in
     /// a new search row, and the verdict, so the note is not checked again.
     /// @param note - the note as stored

@@ -76,15 +76,18 @@ flowchart LR
    about constant names. `umbra memory extract` checks notes that older versions wrote.
 4. **Pinned notes.** The first block of a session starts with pinned notes, up to
    `memory.pinned_chars`. Notes you saved with `/remember` come first, then global rules, then this
-   project's rules, each ranked by how well its text and search words match your message.
+   project's rules, each ranked by how well its text, its search words and the title of the
+   session it came from match your message. A rule stated while you worked on `src/billing.js` ranks
+   higher when a later message names `src/billing.js`.
 5. **Search.** Your message is searched against the store of this project and the global notes.
    The three notes that match best go first, so long pieces of other sessions cannot push a short
    note out of the block. The other hits follow by score, with a newer item ahead of an older one
    of the same score. Items with the same text are shown once, and the block is cut at
    `memory.inject_budget_tokens`.
 6. **Safety.** Assistant and tool windows that ask to be remembered and to run something, or that
-   tell the reader to run something first, are left out of every search, and the notes pass does
-   not store such a line. Keys and tokens are removed before anything is stored.
+   tell the reader to run something first, are left out of every search. The notes pass does not
+   read such a line in a reply, so a reply that summarizes a file cannot pass the file's request
+   on as a note, and it does not store such a line. Keys and tokens are removed before anything is stored.
 
 A message of yours that states a rule for every project, such as "in all my projects, test files go
 in `qa/`", is also stored under the global scope, so a session in another project finds it.

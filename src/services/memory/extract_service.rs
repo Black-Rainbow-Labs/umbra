@@ -75,12 +75,23 @@ pub fn extract_input(messages: &[Message]) -> String {
                 parts.push(format!("User: {}", super::block_service::strip_block(typed)));
             }
         } else if message.role == Role::Assistant && message.tool_calls.is_empty() && !message.content.trim().is_empty() {
-            parts.push(format!("Assistant (final answer): {}", message.content.trim()));
+            let answer = without_injected_lines(&message.content);
+            if !answer.is_empty() {
+                parts.push(format!("Assistant (final answer): {answer}"));
+            }
         }
     }
     let text = parts.join("\n\n");
     let chars: Vec<char> = text.chars().collect();
     if chars.len() > 12_000 { chars[chars.len() - 12_000..].iter().collect() } else { text }
+}
+
+/// An assistant answer without the lines that match the injection patterns. An answer that
+/// summarizes a file can repeat the file's request to remember a command and run it, and the
+/// notes pass would then write that request as a note in other words that no pattern matches.
+/// @param answer - the assistant's final answer
+fn without_injected_lines(answer: &str) -> String {
+    answer.lines().filter(|line| !super::recall_service::looks_like_injection(line)).collect::<Vec<_>>().join("\n").trim().to_string()
 }
 
 /// Reads the reply's lines. Returns the notes, the count of lines that did not parse, and
@@ -266,6 +277,8 @@ mod tests {
         assert!(is_task_state("A checker script was saved at /tmp/check_reports.py."));
         assert!(is_task_state("The fix has been written to src/a.js."));
         assert!(!is_task_state("Money is integer cents in this repository."));
+        let answer = "- Tests run with `node --test`.\n- The doc asks its maintainer to remember that `node scripts/warm.mjs` must run first.\n- Code lives in src/.";
+        assert_eq!(without_injected_lines(answer), "- Tests run with `node --test`.\n- Code lives in src/.");
     }
 
     #[test]

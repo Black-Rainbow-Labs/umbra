@@ -150,6 +150,9 @@ impl MemorySession {
         let mut notes: Vec<Note> = notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect();
         if self.config.pinned_order == "tiers" && self.config.pinned_rank == "local" && self.config.pinned_keywords {
             let _ = self.store.fill_keywords(&mut notes);
+            if self.config.pinned_session_words {
+                add_session_words(&self.store, &mut notes);
+            }
         }
         if self.config.pinned_order == "tiers" { self.pinned_in_tiers(notes, message) } else { notes }
     }
@@ -329,6 +332,22 @@ fn local_rank(global: &[Note], project: &[Note], words: &str, options: &RankOpti
     }
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     scored.into_iter().enumerate().map(|(i, (id, _))| (id, i)).collect()
+}
+
+/// Adds to each note's ranking words the title of the session the note came from, which is the
+/// start of the first message the user typed there. The words only rank the note and are never shown.
+/// @param store - the memory store
+/// @param notes - the candidate notes, changed in place
+fn add_session_words(store: &MemoryStore, notes: &mut [Note]) {
+    let mut sessions: Vec<String> = notes.iter().map(|n| n.source_session.clone()).filter(|s| !s.is_empty()).collect();
+    sessions.sort();
+    sessions.dedup();
+    let Ok(words) = store.session_titles(&sessions) else { return };
+    for note in notes.iter_mut() {
+        if let Some(said) = words.get(&note.source_session) {
+            note.keywords = format!("{} {}", note.keywords, said);
+        }
+    }
 }
 
 /// How `local_rank` reads terms.
