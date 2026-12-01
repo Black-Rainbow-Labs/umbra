@@ -642,7 +642,7 @@ fn opening_images(paths: &[PathBuf], task: &str, cwd: &Path, settings: &ImagesCo
 fn session_for_run(config: &UmbraConfig, args: &RunArgs, cwd: &Path, task: &str, resumed: Option<&ResumedSession>) -> (SessionInfo, PathBuf) {
     let cwd_text = cwd.to_string_lossy().replace('\\', "/");
     let Some(resumed) = resumed else {
-        let session = SessionInfo { id: new_session_id(), cwd: cwd_text, model: config.model.clone(), task: task.chars().take(200).collect(), started_at: now_seconds(), ..Default::default() };
+        let session = SessionInfo { id: new_session_id(), cwd: cwd_text, model: config.model.clone(), task: task.chars().take(200).collect(), started_at: now_seconds(), started_inside: super::control_service::outer_session_id().unwrap_or_default(), ..Default::default() };
         let path = trajectory_path(&config.output, &session.id);
         return (session, path);
     };
@@ -845,7 +845,8 @@ fn memory_command_task(args: &RunArgs, config: &UmbraConfig, cwd: &Path) -> Opti
     if !matches!(command, BuiltinCommand::Remember(_) | BuiltinCommand::Forget(_)) {
         return None;
     }
-    let Some(memory) = super::memory::session::MemorySession::open(&config.memory, cwd, "") else {
+    let source = super::control_service::outer_session_id().unwrap_or_default();
+    let Some(memory) = super::memory::session::MemorySession::open(&config.memory, cwd, &source) else {
         println!("memory is off: set [memory] enabled = true to use /remember and /forget");
         return Some(0);
     };

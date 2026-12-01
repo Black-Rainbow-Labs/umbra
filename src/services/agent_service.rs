@@ -243,7 +243,7 @@ impl Agent {
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
-        let mut memory = MemorySession::open(&parts.config.memory, &parts.cwd, &parts.session.id);
+        let mut memory = memory_for_session(&parts.config.memory, &parts.cwd, &parts.session);
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
@@ -1580,7 +1580,7 @@ impl Agent {
         let session = info.session;
         let trajectory_path = absolute_path(&self.parts.trajectory_path).to_string_lossy().replace('\\', "/");
         let journal = absolute_path(&journal_path(&self.parts.trajectory_path)).to_string_lossy().replace('\\', "/");
-        let entry = SessionIndexEntry { id: session.id, trajectory: trajectory_path, journal, cwd: session.cwd, model: session.model, task: session.task, started_at: session.started_at, updated_at: now_seconds(), exit_status: info.exit_status, api_calls: self.stats.api_calls, cost: self.stats.instance_cost, messages: self.messages.len(), title: session.title, summary: session.summary, mcp_off: session.mcp_off, work_seconds: session.work_seconds };
+        let entry = SessionIndexEntry { id: session.id, trajectory: trajectory_path, journal, cwd: session.cwd, model: session.model, task: session.task, started_at: session.started_at, updated_at: now_seconds(), exit_status: info.exit_status, api_calls: self.stats.api_calls, cost: self.stats.instance_cost, messages: self.messages.len(), title: session.title, summary: session.summary, mcp_off: session.mcp_off, work_seconds: session.work_seconds, started_inside: session.started_inside };
         if let Err(error) = save_index(&entry) {
             eprintln!("umbra: could not save the session index: {error:#}");
         }
@@ -1714,6 +1714,23 @@ impl Agent {
 /// What a memory command says when memory is off.
 const MEMORY_OFF: &str = "memory is off: set [memory] enabled = true to use it";
 
+
+/// Opens memory for a session, or returns None with one line on stderr when another Umbra
+/// session's agent started this one: its messages were written by a model, so it neither reads
+/// memory nor is stored in it.
+/// @param config - the memory settings
+/// @param cwd - the working folder
+/// @param session - the session
+fn memory_for_session(config: &crate::models::memory::MemoryConfig, cwd: &std::path::Path, session: &SessionInfo) -> Option<MemorySession> {
+    if !config.enabled {
+        return None;
+    }
+    if !session.started_inside.is_empty() {
+        eprintln!("umbra: memory is off for this session: session {} started it from a command", session.started_inside);
+        return None;
+    }
+    MemorySession::open(config, cwd, &session.id)
+}
 
 /// The `bash` description sent to a Claude model in the reply style. It says how a call relates
 /// to the turn: on Haiku 5.5 the one line description let the model write the words of a request

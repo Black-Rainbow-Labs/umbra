@@ -367,7 +367,7 @@ pub fn start_mode(args: &AcpArgs, configured: Mode) -> Result<Mode, String> {
 fn session_record(config: &UmbraConfig, id: &str, cwd: &Path, resumed: Option<&ResumedSession>) -> (SessionInfo, PathBuf) {
     let cwd_text = cwd.to_string_lossy().replace('\\', "/");
     let Some(resumed) = resumed else {
-        let session = SessionInfo { id: id.to_string(), cwd: cwd_text, model: config.model.clone(), task: String::new(), started_at: now_seconds(), ..Default::default() };
+        let session = SessionInfo { id: id.to_string(), cwd: cwd_text, model: config.model.clone(), task: String::new(), started_at: now_seconds(), started_inside: crate::services::control_service::outer_session_id().unwrap_or_default(), ..Default::default() };
         return (session, trajectory_path(&config.output, id));
     };
     let mut session = resumed.session.clone();

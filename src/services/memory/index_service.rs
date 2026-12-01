@@ -56,7 +56,8 @@ pub fn index_journal(store: &MemoryStore, config: &MemoryConfig, vectors: bool, 
 }
 
 /// Indexes every saved session whose journal has grown since it was last indexed, leaving out
-/// the session that is running now.
+/// the session that is running now and every session that another session's agent started,
+/// whose messages were written by a model.
 /// @param store - the memory store
 /// @param config - the memory settings
 /// @param vectors - true to store vectors
@@ -64,7 +65,7 @@ pub fn index_journal(store: &MemoryStore, config: &MemoryConfig, vectors: bool, 
 pub fn index_pending(store: &MemoryStore, config: &MemoryConfig, vectors: bool, skip_id: &str) -> Result<IndexOutcome> {
     let mut outcome = IndexOutcome::default();
     for entry in crate::repositories::session_repository::list_sessions() {
-        if entry.id == skip_id || entry.journal.is_empty() {
+        if entry.id == skip_id || entry.journal.is_empty() || !entry.started_inside.is_empty() {
             continue;
         }
         let journal = Path::new(&entry.journal);

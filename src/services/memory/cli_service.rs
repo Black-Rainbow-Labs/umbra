@@ -120,14 +120,16 @@ fn search(store: &MemoryStore, config: &MemoryConfig, project: &str, query: &str
     Ok(0)
 }
 
-/// Writes a note from the command line, as `/remember` does.
+/// Writes a note from the command line, as `/remember` does. Run by a session's agent, the note
+/// names that session as its source, so a session forked from before it leaves the note out.
 /// @param store - the memory store
 /// @param project - the current project
 /// @param text - the note
 /// @param kind - its kind
 /// @param global - true for every project
 fn remember(store: &MemoryStore, project: &str, text: &str, kind: &str, global: bool) -> Result<i32> {
-    let id = super::note_service::remember(store, &NewNote { text, kind, scope: if global { "global" } else { "project" }, project, session: "", origin: Origin::UserCommand, keywords: "" }, false)?;
+    let session = crate::services::control_service::outer_session_id().unwrap_or_default();
+    let id = super::note_service::remember(store, &NewNote { text, kind, scope: if global { "global" } else { "project" }, project, session: &session, origin: Origin::UserCommand, keywords: "" }, false)?;
     println!("Saved note {id}.");
     Ok(0)
 }

@@ -340,3 +340,27 @@ fn a_branch_gets_no_memory_from_the_later_turns_of_the_session_it_was_branched_f
     let found = setup.memory(&setup.work, &["search", "heron-gold"]);
     assert!(text(&found).contains("heron-gold"), "the later turn is stored and a search finds it: {}", text(&found));
 }
+
+#[test]
+fn a_session_started_from_another_sessions_command_neither_reads_nor_writes_memory() {
+    let setup = Setup::new("memory-nested", MEMORY_ON);
+    let (first, _) = setup.session("one", &setup.work, json!(["Noted."]), &["The artifact prefix is heron-blue. Just acknowledge."]);
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first));
+    let outer = [("UMBRA_SESSION_ID", "1796000000000")];
+    let (nested, nested_requests) = setup.session_with("nested", &setup.work, json!(["Noted."]), &["Which artifact prefix do we use? From now on the artifact prefix is heron-gold."], "", &outer);
+    assert_eq!(nested.status.code(), Some(0), "{}", text(&nested));
+    assert!(text(&nested).contains("memory is off for this session: session 1796000000000 started it"), "no line says why memory is off: {}", text(&nested));
+    assert!(!content(&nested_requests[0], 1).contains("<memory"), "the nested session got a memory block:\n{}", content(&nested_requests[0], 1));
+    let saved: Vec<Value> = std::fs::read_dir(setup.scratch.path("home/.umbra/sessions")).unwrap().map(|e| serde_json::from_str(&std::fs::read_to_string(e.unwrap().path()).unwrap()).unwrap()).collect();
+    assert!(saved.iter().any(|s| s["started_inside"] == "1796000000000"), "the nested session does not record the session that started it: {saved:?}");
+    let (later, requests) = setup.session("later", &setup.work, json!(["heron-blue"]), &["Which artifact prefix do we use?"]);
+    assert_eq!(later.status.code(), Some(0), "{}", text(&later));
+    let message = content(&requests[0], 1);
+    assert!(message.contains("heron-blue"), "the person's own session is no longer found:\n{message}");
+    assert!(!message.contains("heron-gold"), "a session started from a command was stored in memory:\n{message}");
+    let cwd = slash(&setup.work);
+    let note = run_umbra_with(&setup.scratch.path("home"), &["memory", "--cwd", cwd.as_str(), "remember", "--kind", "fact", "Deploys go out on Tuesdays."], &outer, "");
+    let id = text(&note).trim().trim_start_matches("Saved note ").trim_end_matches('.').to_string();
+    let shown = setup.memory(&setup.work, &["show", &id]);
+    assert!(text(&shown).contains("\"source_session\": \"1796000000000\""), "a note a session's agent saved does not name that session as its source: {}", text(&shown));
+}

@@ -22,6 +22,11 @@ umbra config set memory.enabled false
 
 `--no-memory` or `UMBRA_MEMORY=0` turns memory off for one run, the way `--no-mcp` turns MCP servers off.
 
+A session that the agent of another session starts, by running `umbra` from a command, has memory
+off and prints one line that says so. Memory never stores that session, because a model wrote its
+messages. A note that the agent saves with `umbra memory remember` names the agent's session as its
+source, so a session branched from before that point does not see it.
+
 Memory adds no model call before a request. It does add model calls when a session ends: one
 notes call for each session, and one rule check call for each new preference or convention note.
 On a provider that charges for each token, `umbra config set memory.extract off` stops those calls

@@ -27,6 +27,10 @@ pub struct SessionInfo {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mcp_off: Vec<String>,
     pub work_seconds: f64,
+    /// The session whose agent started this one by running Umbra from a command. Such a session
+    /// has memory off and is never stored in memory, because its messages were written by a model.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub started_inside: String,
 }
 
 /// One resume of a session.
@@ -71,4 +75,7 @@ pub struct SessionIndexEntry {
     pub mcp_off: Vec<String>,
     /// The agent time so far, in seconds.
     pub work_seconds: f64,
+    /// The session whose agent started this one, as in `SessionInfo`. Memory never indexes it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub started_inside: String,
 }

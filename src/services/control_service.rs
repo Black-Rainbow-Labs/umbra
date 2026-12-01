@@ -89,6 +89,12 @@ pub fn close() {
     }
 }
 
+/// The id of the session whose agent started this process, from `UMBRA_SESSION_ID`, or None
+/// when no Umbra session started it. A run started this way is driven by a model, not a person.
+pub fn outer_session_id() -> Option<String> {
+    std::env::var("UMBRA_SESSION_ID").ok().filter(|id| !id.trim().is_empty())
+}
+
 /// The environment a command the agent runs gets, so `umbra session` finds this session.
 pub fn env_vars() -> Vec<(String, String)> {
     let Some(dir) = current() else { return Vec::new() };
