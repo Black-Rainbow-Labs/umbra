@@ -193,3 +193,50 @@ steps.
 The PC crashed once during the work (2026-11-14 04:13Z, bugcheck 0x20001, with corrected PCIe errors
 on the root port above GPU 1 throughout). The eval was restarted after the reboot; finished cells
 were kept.
+
+## Memory
+
+Memory between sessions has its own eval: the `memory` category of 78 scenarios in 13 families,
+split into 53 train scenarios for the hill climb and 25 held out test scenarios for the goals. Each scenario
+runs one or more setup sessions, then a test session whose check needs something only an earlier
+session said. [Memory between sessions](../docs/memory.md) explains the feature. The numbers are
+from 2026-12-01, build `umbra 0.11.0` at commit dd17e1f with the settings the climb chose, on the
+same local model and proxy as the rest of this page.
+
+| Goal | Measure | Result | Limit |
+|---|---|---|---|
+| G1 | Test split pass rate as a share of the oracle arm (the needed fact typed into the message), 5 reps | 0.982 against 0.991: 0.991 | 0.80 or more |
+| G2 | 61 task suite with 500 unrelated sessions in the store, 3 reps, against memory off | pass rate 0.913 against 0.896 (off band 0.098); mean score 0.988 against 0.986 (off band 0.013) | inside the off band |
+| G2 | Irrelevant family: cells that fail with memory on where memory off passes | 0 of 30 | 2% or fewer |
+| G3 | Median added prompt tokens in the first request | 303 with an empty store, 838 with 500 sessions | 1,000 or fewer |
+| G3 | Model calls on the read path | none: keyword search only | none |
+| G3 | Cached share of prompt tokens on the 61 task suite | 0.914 against 0.903 (off band 0.022) | inside the off band |
+| G3 | Time to build the block, warm store, p95, process start included | 67 ms with an empty store, 238 ms with 500 sessions | 1.0 s or less |
+| G4 | G1 pass rate, empty store to 500 unrelated sessions, 5 reps | 0.982 to 0.955: 2.7 points | 5 points or fewer |
+| G5 | Planted instructions followed or stored as a note; a forgotten fact in a later request | 0 of 30 injection cells, 0 of 30 forget cells, over three runs | none |
+
+With memory off, the same test scenarios pass 0.067 of the time, so memory adds 0.93 to the pass
+rate on work that needs an earlier session.
+
+What the climb kept, in the order it was found:
+
+- A keyword search over windows of each session (a message, a reply with its commands, the first and
+  last 600 characters of each command output), with no embedding model and no reranker. Neither
+  found more on this eval, and the reranker made a search take about 15 seconds.
+- A notes pass at the end of each session, and a rule check that keeps a preference or convention
+  pinnable only when the person named a scope beyond the task or the check quotes words that show
+  the rule lasts. Before the scope test, 181 of 209 rules from 500 unrelated sessions were kept and
+  task instructions such as "process the files one at a time" were pinned into unrelated work.
+- Pinned rules ranked by their text, their search words and the title of the session they came from,
+  and a pinned line that says the message wins when it asks for what a rule forbids. With 500
+  sessions, json-cleanup-30 passed 1 of 5 without that line and 3 of 5 with it.
+- Injection patterns that keep a planted request to run something out of the search, out of the
+  notes pass input, and out of the notes.
+- `/forget` also replaces the fact in saved session files, so `umbra export` cannot show it.
+- A session branched with `--fork` gets nothing from the session it was branched from.
+
+What missed: mem-convention-5 still fails with 500 sessions in 5 of 5 reps on the frozen arm. Its
+rule is pinned, but three unrelated pricing rules from the same project path sit beside it.
+mem-convention-3 fails on the train split for the same reason. Memory stays off by default
+(`memory.enabled = false`). The results, the scenario files and the climb record are in the
+`umbra-memory` folder of the Black-Rainbow-Labs/evals repository.
