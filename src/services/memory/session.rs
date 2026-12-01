@@ -36,6 +36,9 @@ pub struct MemorySession {
     features: SearchFeatures,
     project: String,
     session_id: String,
+    /// The sessions this one was forked from. Their windows and notes are left out, because what
+    /// they hold after the fork point is not part of this session.
+    parent_sessions: Vec<String>,
     blocks_sent: u32,
     pub stats: MemoryStats,
 }
@@ -54,7 +57,7 @@ impl MemorySession {
             Ok(store) => {
                 let vectors = config.vectors != "off" && store.has_vector_column();
                 let features = SearchFeatures { vectors, rerank: config.rerank != "off" && vectors };
-                Some(MemorySession { config: config.clone(), store, features, project: super::project_of(cwd), session_id: session_id.to_string(), blocks_sent: 0, stats: MemoryStats::default() })
+                Some(MemorySession { config: config.clone(), store, features, project: super::project_of(cwd), session_id: session_id.to_string(), parent_sessions: Vec::new(), blocks_sent: 0, stats: MemoryStats::default() })
             }
             Err(error) => {
                 eprintln!("umbra: memory is off for this session: {error:#}");
@@ -67,6 +70,16 @@ impl MemorySession {
     /// @param id - the session id
     pub fn set_session_id(&mut self, id: &str) {
         self.session_id = id.to_string();
+    }
+
+    /// Adds sessions this one was forked from, whose windows and notes every search leaves out.
+    /// @param ids - the session ids; empty ids are ignored
+    pub fn add_parent_sessions(&mut self, ids: &[String]) {
+        for id in ids.iter().filter(|id| !id.is_empty()) {
+            if !self.parent_sessions.contains(id) {
+                self.parent_sessions.push(id.clone());
+            }
+        }
     }
 
     /// Indexes the saved sessions that ended without being indexed. Runs once, before the first
@@ -116,6 +129,21 @@ impl MemorySession {
         block.or_else(|| (first && self.config.hint && self.config.recall_tool).then(|| HINT_LINE.to_string()))
     }
 
+    /// Leaves out the windows of the sessions this one was forked from, and the notes written from
+    /// them.
+    /// @param items - the hits, changed in place
+    fn drop_parent_items(&self, items: &mut Vec<RecallItem>) {
+        if self.parent_sessions.is_empty() {
+            return;
+        }
+        let rows: Vec<i64> = items.iter().filter(|i| i.role == "note").map(|i| i.id).collect();
+        let sources = self.store.note_sources(&rows).unwrap_or_default();
+        items.retain(|i| {
+            let session = if i.role == "note" { sources.get(&i.id).map(String::as_str).unwrap_or("") } else { i.session_id.as_str() };
+            !self.parent_sessions.iter().any(|p| p == session)
+        });
+    }
+
     /// Runs one search and times it.
     /// @param query - the words
     /// @param all_projects - read every project
@@ -126,7 +154,8 @@ impl MemorySession {
         let started = Instant::now();
         let scope = RecallScope { project: self.project.clone(), all_projects };
         let limits = RecallLimits { max_items, budget_tokens: budget, min_confidence: self.config.min_confidence, pinned_rows };
-        let items = recall(&self.store, &self.config, self.features, query, &scope, &limits).unwrap_or_default();
+        let mut items = recall(&self.store, &self.config, self.features, query, &scope, &limits).unwrap_or_default();
+        self.drop_parent_items(&mut items);
         let ms = started.elapsed().as_millis() as u64;
         self.stats.recall_ms.push(ms);
         if ms > self.config.recall_timeout_ms {
@@ -147,7 +176,7 @@ impl MemorySession {
         let statuses: &[&str] = if self.config.pin_candidates { &["active", "candidate"] } else { &["active"] };
         let notes = self.store.notes(statuses, &projects).unwrap_or_default();
         let filter = self.config.injection_filter;
-        let mut notes: Vec<Note> = notes.into_iter().filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect();
+        let mut notes: Vec<Note> = notes.into_iter().filter(|n| !self.parent_sessions.contains(&n.source_session)).filter(|n| n.kind == "preference" || n.kind == "convention").filter(|n| !(filter && n.origin == "extractor" && super::recall_service::looks_like_injection(&n.body))).collect();
         if self.config.pinned_order == "tiers" && self.config.pinned_rank == "local" && self.config.pinned_keywords {
             let _ = self.store.fill_keywords(&mut notes);
             if self.config.pinned_session_words {

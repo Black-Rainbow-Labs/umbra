@@ -308,3 +308,20 @@ fn a_project_note_is_absent_from_another_project_unless_it_is_global() {
     assert!(!first.contains("KX-PROJ"), "project A's note reached project B:\n{first}");
     assert!(first.contains("KX-GLOBAL"), "the global note is missing in project B:\n{first}");
 }
+
+#[test]
+fn a_branch_gets_no_memory_from_the_later_turns_of_the_session_it_was_branched_from() {
+    let setup = Setup::new("memory-branch", MEMORY_ON);
+    let (first, _) = setup.session("one", &setup.work, json!(["Noted."]), &["The artifact prefix is heron-blue. Just acknowledge."]);
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first));
+    let sessions = setup.scratch.path("home/.umbra/sessions");
+    let id = std::fs::read_dir(&sessions).unwrap().next().unwrap().unwrap().path().file_stem().unwrap().to_string_lossy().to_string();
+    let (second, _) = setup.session("two", &setup.work, json!(["Noted."]), &["--resume", &id, "Change of plan: the artifact prefix is now heron-gold. Just acknowledge."]);
+    assert_eq!(second.status.code(), Some(0), "{}", text(&second));
+    let (branch, requests) = setup.session("three", &setup.work, json!(["heron-blue"]), &["--resume", &id, "--at", "3", "--fork", "Which artifact prefix do we use?"]);
+    assert_eq!(branch.status.code(), Some(0), "{}", text(&branch));
+    let message = last_content(&requests[0]);
+    assert!(!message.contains("heron-gold"), "the branch was given a turn from after its branch point:\n{message}");
+    let found = setup.memory(&setup.work, &["search", "heron-gold"]);
+    assert!(text(&found).contains("heron-gold"), "the later turn is stored and a search finds it: {}", text(&found));
+}

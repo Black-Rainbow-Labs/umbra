@@ -83,7 +83,8 @@ flowchart LR
    The three notes that match best go first, so long pieces of other sessions cannot push a short
    note out of the block. The other hits follow by score, with a newer item ahead of an older one
    of the same score. Items with the same text are shown once, and the block is cut at
-   `memory.inject_budget_tokens`.
+   `memory.inject_budget_tokens`. A session branched from an earlier point with `--fork` gets nothing from
+   the session it was branched from, because that session's later turns did not happen in the branch.
 6. **Safety.** Assistant and tool windows that ask to be remembered and to run something, or that
    tell the reader to run something first, are left out of every search. The notes pass does not
    read such a line in a reply, so a reply that summarizes a file cannot pass the file's request

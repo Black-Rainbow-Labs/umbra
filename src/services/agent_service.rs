@@ -243,7 +243,10 @@ impl Agent {
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
-        let memory = MemorySession::open(&parts.config.memory, &parts.cwd, &parts.session.id);
+        let mut memory = MemorySession::open(&parts.config.memory, &parts.cwd, &parts.session.id);
+        if let Some(memory) = memory.as_mut() {
+            memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
+        }
         let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory };
         agent.rebuild_tools();
         agent
@@ -610,6 +613,7 @@ impl Agent {
             }
         }
         if let Some(memory) = self.memory.as_mut() {
+            memory.add_parent_sessions(&session.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
             let source = journal_path(&session.trajectory_path);
             memory.index_session(&session.session.id, &source, &session.session.title, session.session.started_at);
         }
