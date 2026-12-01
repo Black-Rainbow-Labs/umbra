@@ -328,6 +328,9 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
   [results/umbra-vs-claude-code-haiku-5-5.md](results/umbra-vs-claude-code-haiku-5-5.md).
 - The results of the judging run of Umbra 0.11.0, with the before and after of every goal row, are in
   [results/umbra-0.11.0-vs-claude-code-haiku-5-5.md](results/umbra-0.11.0-vs-claude-code-haiku-5-5.md).
+- The results of Umbra 1.0.0, the first release with memory between sessions on, with the before
+  and after of memory, are in
+  [results/umbra-1.0.0-vs-claude-code-haiku-5-5.md](results/umbra-1.0.0-vs-claude-code-haiku-5-5.md).
 
 ## The tasks
 
