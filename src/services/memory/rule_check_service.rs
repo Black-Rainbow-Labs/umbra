@@ -29,7 +29,7 @@ Example. Note: The release script must copy build/ to a folder named dist-old be
 verdict: task";
 
 /// The answer line asked for when the person's words near the note name no scope beyond the task.
-const EVIDENCE_LINE: &str = "\n\nAlso answer, on a last line:\nevidence: the person's exact words that show the rule holds beyond this task, copied word for word, or none";
+const EVIDENCE_LINE: &str = "\n\nThe person's words near this note do not say the rule holds beyond the task. Words that only say how to do that session's task are not evidence: which files to handle, in what order, with or without a script, what to write where, what to leave alone. Evidence is words about later work or all work, such as \"I always\", \"whenever\", \"in every\", \"from now on\", or a reason that outlasts the task. Without such words the verdict is task.\n\nAlso answer, on a last line:\nevidence: the person's exact words that show the rule holds beyond this task, copied word for word, or none";
 
 /// Words that state a rule holds beyond one task: a repository or a project, all of the person's
 /// work, or from now on.
