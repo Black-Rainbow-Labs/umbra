@@ -200,7 +200,7 @@ Memory between sessions has its own eval: the `memory` category of 78 scenarios 
 split into 53 train scenarios for the hill climb and 25 held out test scenarios for the goals. Each scenario
 runs one or more setup sessions, then a test session whose check needs something only an earlier
 session said. [Memory between sessions](../docs/memory.md) explains the feature. The numbers are
-from 2026-12-01, build `umbra 0.11.0` at commit dd17e1f with the settings the climb chose, on the
+from 2026-12-01, build `umbra 0.11.0` at commit cdf5d06 with the settings the climb chose, on the
 same local model and proxy as the rest of this page.
 
 | Goal | Measure | Result | Limit |
