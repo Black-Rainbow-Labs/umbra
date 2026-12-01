@@ -69,8 +69,11 @@ flowchart LR
    `convention | project | Money is integer cents. | money, cents, price`. The last field holds
    search words that are never shown. `/remember` writes a note directly.
 3. **Rule check.** A preference or convention note can be pinned, so one more short call reads each
-   new one with what you said in that session. A rule you stated for more than that one task stays
-   pinnable, shortened to one sentence. A requirement of the task becomes a project fact, which a
+   new one with what you said in that session. A rule stays pinnable only when the sentence you
+   stated it in names a scope beyond that task ("in this repository", "in all my projects", "from
+   now on"), or when the call quotes your words that show the rule lasts and those words are in the
+   session. "Process these files one at a time" is about one task and is not pinned. A kept rule is
+   shortened to one sentence. A requirement of the task becomes a project fact, which a
    search still finds but which is never pinned. The call also adds search words from requests
    where the rule applies without being named, so "give the retry limit a name" can find a rule
    about constant names. `umbra memory extract` checks notes that older versions wrote.
@@ -78,7 +81,9 @@ flowchart LR
    `memory.pinned_chars`. Notes you saved with `/remember` come first, then global rules, then this
    project's rules, each ranked by how well its text, its search words and the title of the
    session it came from match your message. A rule stated while you worked on `src/billing.js` ranks
-   higher when a later message names `src/billing.js`.
+   higher when a later message names `src/billing.js`. The pinned line says to follow the rules
+   for everything the message leaves open, and to do what the message asks when it asks for
+   something a rule forbids.
 5. **Search.** Your message is searched against the store of this project and the global notes.
    The three notes that match best go first, so long pieces of other sessions cannot push a short
    note out of the block. The other hits follow by score, with a newer item ahead of an older one
