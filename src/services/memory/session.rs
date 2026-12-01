@@ -394,7 +394,7 @@ const FUNCTION_WORDS: &[&str] = &["a", "an", "the", "and", "or", "but", "if", "t
 /// function words and with a plural counted as its singular.
 /// @param text - the text
 /// @param clean - leave out function words and fold plurals
-fn rank_terms(text: &str, clean: bool) -> Vec<String> {
+pub(super) fn rank_terms(text: &str, clean: bool) -> Vec<String> {
     let words = super::recall_service::keyword_query(text);
     let words = words.split(' ').filter(|w| !w.is_empty()).map(str::to_string);
     if !clean {

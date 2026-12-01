@@ -229,15 +229,20 @@ fn the_extract_pass_stores_good_lines_as_candidates_and_counts_the_line_that_doe
 #[test]
 fn the_rule_check_keeps_a_standing_rule_pinnable_with_its_keywords_and_makes_a_task_requirement_a_fact() {
     let setup = Setup::new("memory-rule-check", MEMORY_EXTRACT);
-    let lines = "convention | project | Every constant name in this repository starts with QX_.\nconvention | project | The Makefile stays simple because the grader checks it.";
-    let replies = json!([lines, "verdict: rule\ntext: Every constant name starts with QX_.\nkeywords: limit, maximum, timeout", "verdict: task"]);
-    let (output, _) = setup.session("one", &setup.work, replies, &["Constants here always start with QX_. Also keep the Makefile simple for the grader."]);
+    let lines = "convention | project | Every constant name in this repository starts with QX_.\nconvention | project | The Makefile stays simple because the grader checks it.
+convention | project | Records are processed one at a time, never by a script.";
+    let replies = json!([lines, "verdict: rule\ntext: Every constant name starts with QX_.\nkeywords: limit, maximum, timeout", "verdict: task", "verdict: rule
+text: Records are processed one at a time.
+keywords: record, batch
+evidence: none"]);
+    let (output, _) = setup.session("one", &setup.work, replies, &["In this repository, constants always start with QX_. Also keep the Makefile simple for the grader. Process the records one at a time, never by a script."]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let listed = setup.memory(&setup.work, &["--json", "list", "--all"]);
     let notes: Value = serde_json::from_slice(&listed.stdout).unwrap();
     let kind = |words: &str| notes.as_array().unwrap().iter().find(|n| n["body"].as_str().unwrap_or("").contains(words)).map(|n| n["kind"].as_str().unwrap_or("").to_string());
     assert_eq!(kind("QX_").as_deref(), Some("convention"), "{notes}");
     assert_eq!(kind("Makefile").as_deref(), Some("project_fact"), "{notes}");
+    assert_eq!(kind("one at a time").as_deref(), Some("project_fact"), "a rule with no scope and no quoted words is not pinned: {notes}");
     let block = text(&setup.memory(&setup.work, &["block", "Raise", "the", "retry", "maximum", "to", "5"]));
     assert!(block.contains("Pinned (1 of 1)") && block.contains("QX_"), "{block}");
 }

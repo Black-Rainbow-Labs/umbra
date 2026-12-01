@@ -104,6 +104,9 @@ pub struct BlockInput<'a> {
     pub project: &'a str,
 }
 
+/// What the pinned line says about a message that asks for something a pinned rule forbids.
+pub const PINNED_PRECEDENCE: &str = "These are rules the person stated in earlier sessions. Follow them for everything this message leaves open. If this message asks for something a rule forbids, do what this message asks";
+
 /// Renders the memory block, or None when it would hold nothing.
 /// @param config - the memory settings
 /// @param input - the hits, the pinned notes and the current project
@@ -118,7 +121,8 @@ pub fn render_block(config: &MemoryConfig, input: &BlockInput) -> Option<String>
     if let Some(notes) = input.pinned.filter(|n| !n.is_empty()) {
         let (pinned, left_out) = pinned_lines(notes, input.project, config.pinned_chars, config.dates, now);
         let shown = pinned.len();
-        lines.push(format!("Pinned ({shown} of {}){}:", shown + left_out, if left_out > 0 { format!(", {left_out} left out") } else { String::new() }));
+        let count = format!("Pinned ({shown} of {}){}", shown + left_out, if left_out > 0 { format!(", {left_out} left out") } else { String::new() });
+        lines.push(if config.pinned_precedence { format!("{count}. {PINNED_PRECEDENCE}:") } else { format!("{count}:") });
         lines.extend(pinned);
     }
     if !items.is_empty() {
@@ -149,7 +153,7 @@ mod tests {
         let item = RecallItem { id: 1, body: "user: use three retries".into(), role: "user".into(), project: "/p".into(), day: "2026-11-20".into(), title: "retry policy".into(), session_id: "s".into(), confidence: 0.5, score: 0.5, reranked: false };
         let notes = [note];
         let block = render_block(&config, &BlockInput { items: &[item], pinned: Some(&notes), project: "/p" }).unwrap();
-        assert!(block.contains("Pinned (1 of 1):\n- 2026-11-02 ("));
+        assert!(block.contains(&format!("Pinned (1 of 1). {PINNED_PRECEDENCE}:\n- 2026-11-02 (")));
         assert!(block.contains("this project: Money is integer cents."));
         assert!(block.contains("this project, session \"retry policy\": user: use three retries"));
         assert!(render_block(&config, &BlockInput { items: &[], pinned: None, project: "/p" }).is_none());

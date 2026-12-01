@@ -140,6 +140,8 @@ pub struct MemoryConfig {
     /// start of the first message typed there) as well, so a rule stated while working on a file or
     /// a function ranks higher when a later message names that file or function.
     pub pinned_session_words: bool,
+    /// Say on the pinned line that a message asking for something a pinned rule forbids wins.
+    pub pinned_precedence: bool,
     /// `raw_and_notes`, `raw_only` or `notes_only`: which records a search reads.
     pub records: String,
     /// Index the whole session again before a summary compaction, so text it removes stays
@@ -222,6 +224,7 @@ impl Default for MemoryConfig {
             pinned_min_terms: 1,
             pinned_terms_clean: false,
             pinned_session_words: true,
+            pinned_precedence: true,
             records: "raw_and_notes".into(),
             index_before_compaction: true,
             inject_roles: "all".into(),

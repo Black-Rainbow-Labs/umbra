@@ -31,7 +31,8 @@ pub struct RuleCheckChange {
     /// The hash of the normalized text.
     pub hash: String,
     pub keywords: String,
-    /// `rule` or `task`.
+    /// `standing` for a rule the person stated beyond one task, or `task`. Stores checked by an
+    /// earlier version hold `rule`, which the next check reads again.
     pub verdict: String,
     /// Today's date.
     pub day: String,
@@ -483,9 +484,10 @@ impl MemoryStore {
     }
 
     /// The notes that could be pinned (preference and convention, active or candidate, written by
-    /// the notes pass) that the rule check has not read yet, in every project, oldest first.
+    /// the notes pass) that the rule check has not read yet, or that an earlier version kept with the
+    /// verdict `rule`, in every project, oldest first.
     pub fn unchecked_pinnable(&self) -> Result<Vec<Note>> {
-        let sql = "SELECT id, scope, project, kind, body, origin, source_session, created_at, status, chunk_id FROM note WHERE kind IN ('preference', 'convention') AND status IN ('active', 'candidate') AND origin = 'extractor' AND id NOT IN (SELECT note_id FROM note_check) ORDER BY id";
+        let sql = "SELECT id, scope, project, kind, body, origin, source_session, created_at, status, chunk_id FROM note WHERE kind IN ('preference', 'convention') AND status IN ('active', 'candidate') AND origin = 'extractor' AND id NOT IN (SELECT note_id FROM note_check WHERE verdict <> 'rule') ORDER BY id";
         let mut notes: Vec<Note> = self.rows(sql, &[])?.iter().map(|r| Note { id: i(r, 0), scope: s(r, 1), project: s(r, 2), kind: s(r, 3), body: s(r, 4), origin: s(r, 5), source_session: s(r, 6), created_at: s(r, 7), status: s(r, 8), chunk_id: i(r, 9), keywords: String::new() }).collect();
         self.fill_keywords(&mut notes)?;
         Ok(notes)
@@ -539,7 +541,26 @@ impl MemoryStore {
             let day: String = note.created_at.chars().take(10).collect();
             insert_chunk(&self.conn(), chunk, &searched, facet, "note", &day, vectors)?;
             self.exec("UPDATE note SET kind = ?2, body = ?3, hash = ?4, chunk_id = ?5 WHERE id = ?1", &[Value::Integer(note.id), text(&change.kind), text(&change.body), text(&change.hash), Value::Integer(chunk)])?;
+            self.exec("DELETE FROM note_check WHERE note_id = ?1", &[Value::Integer(note.id)])?;
             self.exec("INSERT INTO note_check (note_id, verdict, checked_at) VALUES (?1, ?2, ?3)", &[Value::Integer(note.id), text(&change.verdict), text(&change.day)])?;
+            Ok(())
+        })
+    }
+
+    /// The verdict the rule check wrote for a note, or None when it has not checked it.
+    /// @param note_id - the note
+    pub fn note_verdict(&self, note_id: i64) -> Result<Option<String>> {
+        Ok(self.rows("SELECT verdict FROM note_check WHERE note_id = ?1", &[Value::Integer(note_id)])?.first().map(|r| s(r, 0)))
+    }
+
+    /// Replaces the verdict the rule check wrote for a note, leaving the note as it is.
+    /// @param note_id - the note
+    /// @param verdict - the new verdict
+    /// @param day - today
+    pub fn set_note_verdict(&self, note_id: i64, verdict: &str, day: &str) -> Result<()> {
+        self.in_write(|| {
+            self.exec("DELETE FROM note_check WHERE note_id = ?1", &[Value::Integer(note_id)])?;
+            self.exec("INSERT INTO note_check (note_id, verdict, checked_at) VALUES (?1, ?2, ?3)", &[Value::Integer(note_id), text(verdict), text(day)])?;
             Ok(())
         })
     }
