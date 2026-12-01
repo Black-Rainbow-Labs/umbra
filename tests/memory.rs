@@ -1,6 +1,6 @@
 //! Memory between sessions: the inject step, the store, `/remember` and `/forget`, the extract
-//! pass, and that memory off changes nothing. Every test runs the real binary with a fake home and
-//! the replay model, and searches with keywords only (`vectors = "off"`), so no embedding model is
+//! pass, that memory is on by default, and that memory off changes nothing. Every test runs the
+//! real binary with a fake home and the replay model, and searches with keywords only (`vectors = "off"`), so no embedding model is
 //! needed.
 
 mod common;
@@ -62,7 +62,7 @@ impl Setup {
         let mut all = vec!["-y", "--no-mcp", "--no-skills", "--no-instructions", "-m", model.as_str(), "--cwd", cwd.as_str()];
         all.extend(args);
         let record_text = slash(&record);
-        let mut env = vec![("UMBRA_REPLAY_RECORD", record_text.as_str())];
+        let mut env = vec![("UMBRA_MEMORY", "1"), ("UMBRA_REPLAY_RECORD", record_text.as_str())];
         env.extend_from_slice(envs);
         let output = run_umbra_with(&self.scratch.path("home"), &all, &env, input);
         (output, recorded_requests(&record))
@@ -133,17 +133,26 @@ fn a_message_with_no_related_history_gets_no_block() {
 }
 
 #[test]
-fn memory_off_by_setting_or_by_flag_sends_the_same_requests_as_no_memory_config() {
-    let base = Setup::new("memory-off-base", "");
-    let (_, plain) = base.session("plain", &base.work, json!(["Done."]), &["Say done."]);
-    let off = Setup::new("memory-off-setting", "[memory]\nenabled = false\n");
+fn memory_is_on_by_default_and_off_by_setting_flag_or_environment_sends_the_same_requests() {
+    let default = Setup::new("memory-default", "[memory]
+extract = \"off\"
+");
+    default.session("first", &default.work, json!(["Done."]), &["Say done."]);
+    assert!(default.scratch.path("home/.umbra/memory/memory.rdb").exists(), "memory with no enabled setting did not open the store");
+    let off = Setup::new("memory-off-setting", "[memory]
+enabled = false
+");
     let (_, by_setting) = off.session("off", &off.work, json!(["Done."]), &["Say done."]);
     let on = Setup::new("memory-off-flag", MEMORY_ON);
     let (_, by_flag) = on.session("flag", &on.work, json!(["Done."]), &["--no-memory", "Say done."]);
-    let strip = |requests: &[Value]| -> Vec<Value> { requests.iter().map(|r| json!({ "tools": r["tools"], "roles": r["messages"].as_array().unwrap().iter().map(|m| m["role"].clone()).collect::<Vec<_>>(), "user": r["messages"][1]["content"].as_str().unwrap_or("").replace(&slash(&base.work), "").replace(&slash(&off.work), "").replace(&slash(&on.work), "") })).collect() };
-    assert_eq!(strip(&plain), strip(&by_setting));
-    assert_eq!(strip(&plain), strip(&by_flag));
+    let env = Setup::new("memory-off-env", MEMORY_ON);
+    let (_, by_env) = env.session_with("env", &env.work, json!(["Done."]), &["Say done."], "", &[("UMBRA_MEMORY", "0")]);
+    let strip = |requests: &[Value]| -> Vec<Value> { requests.iter().map(|r| json!({ "tools": r["tools"], "roles": r["messages"].as_array().unwrap().iter().map(|m| m["role"].clone()).collect::<Vec<_>>(), "user": r["messages"][1]["content"].as_str().unwrap_or("").replace(&slash(&off.work), "").replace(&slash(&on.work), "").replace(&slash(&env.work), "") })).collect() };
+    assert_eq!(strip(&by_setting), strip(&by_flag));
+    assert_eq!(strip(&by_setting), strip(&by_env));
+    assert!(!off.scratch.path("home/.umbra/memory/memory.rdb").exists(), "enabled = false opened the store");
     assert!(!on.scratch.path("home/.umbra/memory/memory.rdb").exists(), "--no-memory opened the store");
+    assert!(!env.scratch.path("home/.umbra/memory/memory.rdb").exists(), "UMBRA_MEMORY=0 opened the store");
 }
 
 #[test]
@@ -278,6 +287,7 @@ fn two_processes_that_close_sessions_at_the_same_moment_both_have_their_windows_
     let spawn = |name: &str, fact: &str| {
         let model = replay_model(&setup.scratch, &format!("{name}.json"), &json!(["Noted."]));
         let mut command = common::umbra_command(&home, &["-y", "--no-mcp", "--no-skills", "--no-instructions", "-m", &model, "--cwd", &slash(&setup.work), fact]);
+        command.env("UMBRA_MEMORY", "1");
         command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap()
     };
     let mut a = spawn("a", "The first marker is QQA-4F. Acknowledge.");

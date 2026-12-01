@@ -49,6 +49,7 @@ fn run_recording(home: &Path, args: &[&str], record: &Path) -> Output {
         .args(args)
         .env("UMBRA_HOME_OVERRIDE", home)
         .env("UMBRA_REPLAY_RECORD", record)
+        .env("UMBRA_MEMORY", "0")
         .env("UMBRA_RETRY_BASE_MS", "10")
         .env("MSYS_NO_PATHCONV", "1")
         .env("NO_COLOR", "1")

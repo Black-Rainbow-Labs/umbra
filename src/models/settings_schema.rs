@@ -260,7 +260,7 @@ const TOOL_RESULTS: &[&str] = &["none", "head_tail_600", "whole"];
 /// Memory between sessions. The settings the memory eval's hill climb chose between and that a
 /// person has no reason to change are in `EXCLUDED`.
 const MEMORY: &[SettingSpec] = &[
-    s!("memory.enabled", Behavior, "Memory", "Keep earlier sessions in a searchable store and add what matches each message to it. Off by default.", Toggle, Next),
+    s!("memory.enabled", Behavior, "Memory", "Keep earlier sessions in a searchable store and add what matches each message to it. On by default.", Toggle, Next),
     s!("memory.store", Behavior, "Memory store", "The store file. Empty is ~/.umbra/memory/memory.rdb.", Text, Next),
     s!("memory.inject", Behavior, "Memory delivery", "When the harness adds a memory block: off, at the first message, or at every message.", Choice(INJECT_WHEN), Next),
     s!("memory.inject_budget_tokens", Behavior, "Memory budget", "Tokens. The most one memory block holds.", Integer { min: 0, max: 100_000 }, Next),

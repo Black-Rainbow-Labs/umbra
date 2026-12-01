@@ -2,7 +2,7 @@
 
 Memory lets a new session know what you said in earlier sessions. Umbra keeps the text of every
 session in a searchable store, and before each of your messages reaches the model it adds the parts
-of earlier sessions that match the message. Memory is off unless you turn it on.
+of earlier sessions that match the message. Memory is on by default.
 
 | Term | Meaning |
 |---|---|
@@ -12,13 +12,20 @@ of earlier sessions that match the message. Memory is off unless you turn it on.
 | memory block | The marked text Umbra appends to your message with what the search found |
 | pinned notes | The rules and preferences shown at the start of every session, whatever the message says |
 
-## Turning it on
+## Turning it off
+
+Memory is on unless you turn it off:
 
 ```sh
-umbra config set memory.enabled true
+umbra config set memory.enabled false
 ```
 
-`--no-memory` turns memory off for one run, the way `--no-mcp` turns MCP servers off.
+`--no-memory` or `UMBRA_MEMORY=0` turns memory off for one run, the way `--no-mcp` turns MCP servers off.
+
+Memory adds no model call before a request. It does add model calls when a session ends: one
+notes call for each session, and one rule check call for each new preference or convention note.
+On a provider that charges for each token, `umbra config set memory.extract off` stops those calls
+and keeps the search over earlier sessions.
 
 Memory needs nothing else installed. It searches by keywords. The embedding model and the
 reranker that `inillucent setup-embeddings` installs can be turned on with `memory.vectors` and
@@ -136,7 +143,7 @@ uses                   1
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `memory.enabled` | false | Turns memory on. |
+| `memory.enabled` | true | Turns memory on. |
 | `memory.store` | empty | The store file. Empty is `~/.umbra/memory/memory.rdb`. |
 | `memory.inject` | `every_user_message` | When a block is added: `off`, `session_start` or `every_user_message`. |
 | `memory.inject_budget_tokens` | 800 | The most tokens one block holds. |

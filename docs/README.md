@@ -36,7 +36,7 @@ bans.
 | 11 | [Editors and ACP](acp.md) | Running Umbra in Zed, a JetBrains IDE or Unluminous, and every message it sends the editor |
 | 12 | [Configuration](configuration.md) | Every setting, a complete example, editing settings from the command line and in the terminal, and the templates |
 | 13 | [Command line](command-line.md) | Every command and option, `umbra config`, `umbra session`, `umbra update`, the environment variables and the exit codes |
-| 14 | [Memory](memory.md) | Memory between sessions: turning it on, what a session sees, `/remember` and `/forget`, `umbra memory`, the settings and where it is kept |
+| 14 | [Memory](memory.md) | Memory between sessions: turning it off, what a session sees, `/remember` and `/forget`, `umbra memory`, the settings and where it is kept |
 
 ## Measurements
 

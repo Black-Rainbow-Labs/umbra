@@ -52,6 +52,12 @@ pub fn prepare_config(common: &CommonArgs) -> Result<(UmbraConfig, PathBuf)> {
     Ok((config, cwd))
 }
 
+/// True when `UMBRA_MEMORY=0` turns memory between sessions off for this process, the way
+/// `UMBRA_UPDATE_CHECK=0` turns the update check off.
+fn memory_off_by_env() -> bool {
+    std::env::var("UMBRA_MEMORY").is_ok_and(|v| v == "0")
+}
+
 /// Applies the shared command line options on top of the config files.
 /// @param config - the merged config
 /// @param common - the shared options
@@ -73,7 +79,7 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
         config.environment.image = image.clone();
     }
     config.mcp.enabled &= !common.no_mcp;
-    config.memory.enabled &= !common.no_memory;
+    config.memory.enabled &= !common.no_memory && !memory_off_by_env();
     if !common.mcp.is_empty() {
         config.mcp.only = common.mcp.clone();
     }

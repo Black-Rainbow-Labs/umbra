@@ -148,6 +148,7 @@ umbra 0.8.0 is the newest release
 | `UMBRA_BANNER=0`, `UMBRA_BANNER=1` | Leave the header out, or draw it into a pipe |
 | `UMBRA_BANNER_ANIMATION=0` | Show the finished logo at once |
 | `UMBRA_UPDATE_CHECK=0` | Turn the daily update check off |
+| `UMBRA_MEMORY=0` | Turn memory between sessions off, the same as `--no-memory` |
 | `UMBRA_FORCE_INTERACTIVE=1` | Treat a piped stdin as a terminal, so a script or a test can type into Umbra's prompts |
 | `UMBRA_HOME_OVERRIDE` | Use this folder as the home folder, for `~/.umbra` and every other tool's files. The tests and the documentation examples use it |
 | `UMBRA_REPLAY_RECORD=<file>` | With the replay provider, add every request to the file as one JSON line |

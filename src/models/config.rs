@@ -159,7 +159,7 @@ pub struct UmbraConfig {
     pub templates: TemplatesConfig,
     pub compaction: CompactionConfig,
     pub images: ImagesConfig,
-    /// Memory between sessions, off unless `[memory] enabled = true`.
+    /// Memory between sessions, on unless `[memory] enabled = false`.
     pub memory: crate::models::memory::MemoryConfig,
 }
 
