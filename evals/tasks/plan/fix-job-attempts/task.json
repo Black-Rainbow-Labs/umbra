@@ -1,0 +1,8 @@
+{
+  "id": "fix-job-attempts",
+  "group": "first-fix",
+  "prompt": "Our job runner gives up on a failing job after 3 attempts. We want 5 attempts instead. The limit has to be the same everywhere it matters: the worker that runs a job, the scheduler's requeue decision, the status text that says \"attempt 2 of 3\", the attempts_left number in the job view from jobs/api.py, the sweep function in jobs/sweeper.py that marks pending jobs dead once they have used all their attempts, drain in jobs/runner.py that runs every job of a queue, and the waits between attempts in jobs/retry_policy.py, which must still have a wait for every attempt that is followed by another one (each wait longer than the one before, starting at 1 second). A `max_attempts` value in a config file such as jobs.json overrides the default of 5 in all of those places, and the jobs.json we deploy has to give 5 too. Each of those functions already takes the loaded config as its `config` argument. docs/operations.md describes the limit and must say 5. Find the places and fix them. Keep the existing function names. Run the tests with `python -m unittest discover tests`.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

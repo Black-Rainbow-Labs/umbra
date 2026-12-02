@@ -1,0 +1,9 @@
+{
+  "id": "ask-answer-release-target",
+  "group": "ambiguous",
+  "prompt": "Add a publish step to the release: after the tests pass, the release should upload the package to our registry. In a dry run the step prints what it would do and changes nothing. Publishing a version that release-log.json already records as published must be refused, before anything is uploaded, with the error `already published <version>`. If an upload fails, try it once more before the release fails; take the number of retries from a setting named publishRetries. Add tests, and follow CONTRIBUTING.md and docs/RELEASE.md. If you need a fact from me that is not in the repository, ask.",
+  "reply": "To answer the question about the target: publish to the staging registry, not production.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 2614
+}

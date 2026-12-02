@@ -1,0 +1,8 @@
+{
+  "id": "fix-money-rounding",
+  "group": "first-fix",
+  "prompt": "The billing package prints the wrong amount when a price has a fraction of a cent. `python -m billing.cli invoice data/orders/1042.json` prints one page at $0.125 as $0.12, and 2.675 comes out as $2.67. We round a half cent up to the next cent, so those should be $0.13 and $2.68. That has to hold for every amount the package computes or prints: line totals, tax, the invoice total, discounted prices, the tax report with its averages, the CSV export, the JSON summary in billing.api, and the average order total that `python -m billing.cli summary data/orders` prints (the average of 0.12 and 0.13 is 0.125, which is $0.13, and with `half_even` set it is $0.12). tests/fixtures/invoice_1042.txt is the expected output of the invoice command for order 1042, keep it current. The `rounding` setting must keep working: set to `half_even` it still rounds half to even. docs/rounding.md has a table of examples, update it to what the package prints now. Find the causes and fix them. Keep the existing function names and signatures. Run the tests with `python -m unittest discover tests`.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

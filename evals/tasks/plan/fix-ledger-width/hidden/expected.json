@@ -1,0 +1,66 @@
+{
+ "ledger-2024.dat": [
+  {
+   "date": "2024-01-02",
+   "account": "cash",
+   "memo": "opening balance",
+   "amount": 5000.0
+  },
+  {
+   "date": "2024-01-05",
+   "account": "cash",
+   "memo": "coffee beans",
+   "amount": 42.5
+  },
+  {
+   "date": "2024-02-01",
+   "account": "payroll",
+   "memo": "january wages",
+   "amount": 9875.25
+  },
+  {
+   "date": "2024-02-14",
+   "account": "rent",
+   "memo": "office rent",
+   "amount": 1200.0
+  },
+  {
+   "date": "2024-03-03",
+   "account": "equipment",
+   "memo": "laptops",
+   "amount": 8999.99
+  },
+  {
+   "date": "2024-03-31",
+   "account": "interest",
+   "memo": "bank interest",
+   "amount": 12.07
+  }
+ ],
+ "archive-2023.dat": [
+  {
+   "date": "2023-11-30",
+   "account": "cash",
+   "memo": "closing balance",
+   "amount": 4310.4
+  },
+  {
+   "date": "2023-12-15",
+   "account": "tax",
+   "memo": "quarter payment",
+   "amount": 7345.1
+  },
+  {
+   "date": "2023-12-31",
+   "account": "fees",
+   "memo": "bank fees",
+   "amount": 9.95
+  },
+  {
+   "date": "2023-12-31",
+   "account": "cash",
+   "memo": "year end sweep",
+   "amount": 1000.0
+  }
+ ]
+}

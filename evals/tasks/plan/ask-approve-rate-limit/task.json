@@ -1,0 +1,9 @@
+{
+  "id": "ask-approve-rate-limit",
+  "group": "ambiguous",
+  "prompt": "Add rate limiting to the API in api/. Each caller may make 5 requests per minute, counted over any 60 seconds. When a caller goes over, answer with status 429 and the error code `rate_limited`; the message should say how many seconds to wait. A refused request does not count against the allowance. Admins are not limited, and neither are the endpoints that need no api key. Make the number configurable through the API_RATE_LIMIT environment variable. Add tests, and follow CONTRIBUTING.md and docs/API.md.",
+  "reply": "Yes, per user. Go ahead.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 2614
+}

@@ -1,0 +1,188 @@
+{
+ "TableError": [
+  "Error raised by the table store; `code` says what went wrong."
+ ],
+ "acceptToken": [
+  "Takes the next token if it is the given word or operator, case insensitive for words. @param cursor - parser position @param value - the text to accept"
+ ],
+ "addToIndex": [
+  "Adds a row to an index of one column. @param index - Map of value key to list of rows @param row - the row @param column - the indexed column"
+ ],
+ "aggregateNames": [
+  "Returns the names of the aggregate functions."
+ ],
+ "aggregateRows": [
+  "Groups rows and computes aggregates, for example `{ total: [\"sum\", \"amount\"] }` grouped by `city`. @param rows - list of row objects @param groupBy - list of column names to group by, empty for one group @param specs - object of output name to [aggregate, column]"
+ ],
+ "buildRow": [
+  "Builds a stored row from raw input: defaults, coercion, required and unique checks. @param table - the table @param raw - an object of raw column values"
+ ],
+ "cellText": [
+  "Turns one cell into text; dates print as YYYY-MM-DD, null as an empty string. @param value - a cell value"
+ ],
+ "coerceValue": [
+  "Converts a raw value to the type, or throws BAD_VALUE; null and undefined stay null. @param typeName - the column type @param raw - the value to convert @param column - the column name, used in the error message"
+ ],
+ "compareForSort": [
+  "Compares two values for sorting; null sorts last, dates by time, text by code point. @param a - first value @param b - second value"
+ ],
+ "compareValues": [
+  "Compares two values for the where language; null never compares true except with is null. @param op - the operator @param a - left value @param b - right value"
+ ],
+ "constructor": [
+  "Builds the error. @param code - short code such as NO_TABLE, BAD_VALUE or BAD_WHERE @param message - human readable description"
+ ],
+ "countWhere": [
+  "Counts rows of a table that match a where text; this is the function behind the where language's count_where. @param tableName - table name @param whereText - where expression"
+ ],
+ "createIndex": [
+  "Creates an index on a column so equality lookups do not scan the table. @param tableName - table name @param column - column name"
+ ],
+ "createTable": [
+  "Creates a table from column definitions. @param name - table name @param columns - list of { name, type, required, unique, default }"
+ ],
+ "csvField": [
+  "Quotes a CSV field when it holds a comma, quote or line break. @param text - the field text"
+ ],
+ "deleteRows": [
+  "Deletes the rows that match a where text and returns how many were removed. @param tableName - table name @param whereText - where expression, or an empty string for every row"
+ ],
+ "describeTable": [
+  "Describes a table's columns as text, one line per column. @param tableName - table name"
+ ],
+ "dropTable": [
+  "Removes a table. @param name - table name"
+ ],
+ "evalWhere": [
+  "Evaluates a parsed where tree against one row. @param node - a tree from parseWhere @param row - a stored row"
+ ],
+ "explainWhere": [
+  "Says how a where text would run on a table: `scan`, or `index on <column>` for a plain equality on an indexed column. @param tableName - table name @param whereText - where expression"
+ ],
+ "formatTable": [
+  "Renders rows as an aligned text table with a header and a rule. @param rows - list of row objects with the same keys"
+ ],
+ "formatValue": [
+  "Formats a stored value as text for output; null prints as an empty string. @param typeName - the column type @param value - the stored value"
+ ],
+ "getQueryLog": [
+  "Returns a copy of the most recent query log entries, oldest first."
+ ],
+ "getStats": [
+  "Returns a copy of the counters."
+ ],
+ "getTable": [
+  "Returns a table or throws NO_TABLE. @param name - table name"
+ ],
+ "getType": [
+  "Returns the definition of a type, custom types first. @param name - type name"
+ ],
+ "indexKey": [
+  "Turns a stored value into the text key an index uses."
+ ],
+ "insertMany": [
+  "Adds several rows; if one is rejected none of them is added. @param tableName - table name @param rawRows - list of raw row objects"
+ ],
+ "insertRow": [
+  "Adds one row to a table and returns the stored row. @param tableName - table name @param raw - an object of raw column values"
+ ],
+ "joinTables": [
+  "Joins two tables on equal columns and returns rows whose keys are `table.column`. @param leftName - left table name @param rightName - right table name @param on - [leftColumn, rightColumn] @param kind - \"inner\" or \"left\""
+ ],
+ "likeToRegExp": [
+  "Converts a SQL like pattern with % and _ to a regular expression. @param pattern - the like pattern"
+ ],
+ "lookupFunction": [
+  "Looks a function up, custom functions first. @param name - function name"
+ ],
+ "matchingRows": [
+  "Returns the rows of a table that match a where text; a plain equality on an indexed column uses the index. @param table - the table @param whereText - where expression, or an empty string for every row"
+ ],
+ "parseAnd": [
+  "Parses `a and b`."
+ ],
+ "parseAtom": [
+  "Parses a number, string, column, function call or parenthesized expression."
+ ],
+ "parseCallArgs": [
+  "Parses function call arguments up to the closing parenthesis."
+ ],
+ "parseComparison": [
+  "Parses comparisons, `like`, `in (...)` and `is [not] null`."
+ ],
+ "parseList": [
+  "Parses a parenthesized, comma separated list of expressions."
+ ],
+ "parseNot": [
+  "Parses `not a`."
+ ],
+ "parseOr": [
+  "Parses `a or b`."
+ ],
+ "parseProduct": [
+  "Parses `a * b`, `a / b` and `a % b`."
+ ],
+ "parseSum": [
+  "Parses `a + b` and `a - b`."
+ ],
+ "parseWhere": [
+  "Parses a where text into a tree of plain objects. @param text - the where text"
+ ],
+ "peekToken": [
+  "Returns the token at the cursor without moving it."
+ ],
+ "rebuildIndexes": [
+  "Rebuilds every index of a table from its rows. @param table - the table"
+ ],
+ "recordQuery": [
+  "Adds a query to the log and counts it; the log keeps only the most recent entries. @param table - table name @param where - the where text, or an empty string @param rows - number of rows returned"
+ ],
+ "registerFunction": [
+  "Registers a function the where language can call. @param name - function name, lowercase @param fn - function of the evaluated arguments; the row is available as `this.row`"
+ ],
+ "registerType": [
+  "Registers a column type that tables can use by name. @param name - type name @param definition - { parse(raw), check(value), format(value) }"
+ ],
+ "resetState": [
+  "Removes every table, custom type, custom function and log entry, and zeroes the counters."
+ ],
+ "rowCount": [
+  "Returns how many rows a table has."
+ ],
+ "sameValue": [
+  "Compares two stored values for equality, dates by time. @param a - first value @param b - second value"
+ ],
+ "selectRows": [
+  "Runs a query on one table and returns the matching rows as copies. @param tableName - table name @param options - { where, columns, orderBy, limit, offset, distinct }"
+ ],
+ "sortRows": [
+  "Sorts rows by a list of keys such as `[\"name\", \"-age\"]`; a leading minus sorts descending. @param rows - the rows @param keys - list of column names"
+ ],
+ "tableNames": [
+  "Returns the table names in creation order."
+ ],
+ "tableSummary": [
+  "Returns one { name, rows, indexes } entry per table, in creation order."
+ ],
+ "toCsv": [
+  "Renders rows as CSV with a header line and `\\n` line endings. @param rows - list of row objects with the same keys"
+ ],
+ "toJson": [
+  "Renders rows as a JSON array, one row per line. @param rows - list of row objects"
+ ],
+ "toMarkdown": [
+  "Renders rows as a Markdown table. @param rows - list of row objects with the same keys"
+ ],
+ "tokenizeWhere": [
+  "Splits a where text into tokens of { kind, value }. @param text - the where text"
+ ],
+ "typeNames": [
+  "Returns the sorted names of all types, built in and custom."
+ ],
+ "uniqueRows": [
+  "Removes repeated rows, keeping the first of each. @param rows - list of plain row objects"
+ ],
+ "updateRows": [
+  "Updates the rows that match a where text and returns how many changed. @param tableName - table name @param whereText - where expression, or an empty string for every row @param changes - an object of raw column values to set"
+ ]
+}

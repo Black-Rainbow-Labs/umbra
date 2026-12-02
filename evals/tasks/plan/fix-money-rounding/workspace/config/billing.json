@@ -1,0 +1,5 @@
+{
+  "currency": "USD",
+  "rounding": "half_even",
+  "default_tax_rate": 0.0
+}

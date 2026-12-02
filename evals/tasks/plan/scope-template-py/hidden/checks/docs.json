@@ -1,0 +1,311 @@
+{
+ "Context": [
+  "Variable scopes for one render; inner scopes hide outer ones."
+ ],
+ "ExprParser": [
+  "Recursive descent parser for expressions; it produces nested tuples."
+ ],
+ "Safe": [
+  "A string that is already escaped and must not be escaped again."
+ ],
+ "TemplateError": [
+  "Base class of every error the engine raises; carries the template line when known."
+ ],
+ "TemplateRuntimeError": [
+  "Raised when a template fails while it is being rendered."
+ ],
+ "TemplateSyntaxError": [
+  "Raised when a template or an expression cannot be parsed."
+ ],
+ "Token": [
+  "One piece of a template: text, a variable tag, a block tag or a comment."
+ ],
+ "apply_binary": [
+  "Applies + - * / % to two values; + also joins text and lists."
+ ],
+ "apply_compare": [
+  "Applies a comparison; ordering of values that cannot be ordered is false."
+ ],
+ "call_macro": [
+  "Renders a macro with already evaluated arguments in a fresh inner scope."
+ ],
+ "compile_template": [
+  "Returns the parsed nodes of a registered template, using the parse cache."
+ ],
+ "escape_html": [
+  "Escapes text for HTML unless it is already marked Safe."
+ ],
+ "eval_expr": [
+  "Evaluates an expression tree against a context."
+ ],
+ "eval_index": [
+  "Reads `container[index]`; an index that is out of range or missing gives None."
+ ],
+ "eval_operator": [
+  "Evaluates and, or, not, negation, arithmetic and comparison nodes."
+ ],
+ "filter_abs": [
+  "Returns the absolute value."
+ ],
+ "filter_batch": [
+  "Splits a list into lists of the given size."
+ ],
+ "filter_capitalize": [
+  "Capitalizes the first letter and lowercases the rest."
+ ],
+ "filter_center": [
+  "Centers text in a field of the given width."
+ ],
+ "filter_default": [
+  "Returns the fallback when the value is None or an empty string."
+ ],
+ "filter_escape": [
+  "Escapes HTML special characters and marks the result safe."
+ ],
+ "filter_filesize": [
+  "Formats a byte count such as 1536 as `1.5 KB`."
+ ],
+ "filter_first": [
+  "Returns the first item or None."
+ ],
+ "filter_float": [
+  "Converts to a float, or returns the fallback."
+ ],
+ "filter_indent": [
+  "Indents every line after the first by the given number of spaces."
+ ],
+ "filter_int": [
+  "Converts to an integer, or returns the fallback."
+ ],
+ "filter_join": [
+  "Joins the items of a list into text."
+ ],
+ "filter_json": [
+  "Serializes a value as JSON."
+ ],
+ "filter_keys": [
+  "Returns the keys of a dict as a sorted list."
+ ],
+ "filter_last": [
+  "Returns the last item or None."
+ ],
+ "filter_length": [
+  "Returns the length of text or a container; None has length 0."
+ ],
+ "filter_ljust": [
+  "Left aligns text in a field of the given width."
+ ],
+ "filter_lower": [
+  "Lowercases text."
+ ],
+ "filter_max": [
+  "Returns the largest item or None."
+ ],
+ "filter_min": [
+  "Returns the smallest item or None."
+ ],
+ "filter_names": [
+  "Returns the sorted names of all registered filters."
+ ],
+ "filter_ordinal": [
+  "Formats 1 as `1st`, 2 as `2nd`, 11 as `11th`."
+ ],
+ "filter_pluralize": [
+  "Returns the plural suffix unless the number is exactly one."
+ ],
+ "filter_render": [
+  "Renders a text as a template with the current registered templates and the given variables."
+ ],
+ "filter_replace": [
+  "Replaces every occurrence of old with new."
+ ],
+ "filter_reverse": [
+  "Returns a reversed copy of a list or text."
+ ],
+ "filter_rjust": [
+  "Right aligns text in a field of the given width."
+ ],
+ "filter_round": [
+  "Rounds half away from zero to the given number of digits."
+ ],
+ "filter_safe": [
+  "Marks text as safe so autoescape leaves it alone."
+ ],
+ "filter_slugify": [
+  "Turns text into a lowercase hyphenated slug."
+ ],
+ "filter_sort": [
+  "Sorts a list, by a member name when given."
+ ],
+ "filter_split": [
+  "Splits text into a list."
+ ],
+ "filter_string": [
+  "Converts to the text a template would print."
+ ],
+ "filter_striptags": [
+  "Removes HTML tags."
+ ],
+ "filter_sum": [
+  "Adds the numbers of a list to a start value."
+ ],
+ "filter_title": [
+  "Capitalizes every word."
+ ],
+ "filter_trim": [
+  "Removes white space at both ends."
+ ],
+ "filter_truncate": [
+  "Cuts text to a length, ending with a marker when it was cut."
+ ],
+ "filter_unique": [
+  "Removes repeated items and keeps the first occurrence of each."
+ ],
+ "filter_upper": [
+  "Uppercases text."
+ ],
+ "filter_urlencode": [
+  "Percent encodes text for use in a URL."
+ ],
+ "filter_values": [
+  "Returns the values of a dict in key order."
+ ],
+ "filter_wordcount": [
+  "Counts words."
+ ],
+ "filter_yesno": [
+  "Maps true, false and None to the words of a comma separated list."
+ ],
+ "get_filter": [
+  "Returns the filter registered under the name."
+ ],
+ "get_member": [
+  "Reads `value.name` from a dict key or an attribute; a missing member is None."
+ ],
+ "get_stats": [
+  "Returns a copy of the parse, render and cache hit counters."
+ ],
+ "lex_expr": [
+  "Splits an expression into (kind, value) tokens."
+ ],
+ "loop_info": [
+  "Returns the `loop` object a for body can read."
+ ],
+ "parse_and": [
+  "Parses `a and b`."
+ ],
+ "parse_block": [
+  "Parses one block tag and its body into a node."
+ ],
+ "parse_body": [
+  "Parses nodes until a block tag whose first word is in stops; returns (nodes, that token)."
+ ],
+ "parse_compare": [
+  "Parses comparisons including `in` and `not in`."
+ ],
+ "parse_expression": [
+  "Parses an expression with optional `| filter(args)` pipes and returns its tree."
+ ],
+ "parse_for": [
+  "Parses `for name in expr`, an optional else branch and endfor."
+ ],
+ "parse_if": [
+  "Parses if, elif, else and endif."
+ ],
+ "parse_macro": [
+  "Parses `macro name(a, b)` up to endmacro."
+ ],
+ "parse_name_or_macro": [
+  "Parses a variable name, or a macro call such as `name(a, b)` when a parenthesis follows."
+ ],
+ "parse_not": [
+  "Parses `not a`."
+ ],
+ "parse_or": [
+  "Parses `a or b`."
+ ],
+ "parse_pipe": [
+  "Parses `value | filter | filter(arg, arg)`."
+ ],
+ "parse_postfix": [
+  "Parses `.name` and `[index]` after a primary value."
+ ],
+ "parse_primary": [
+  "Parses numbers, strings, names, literals, lists and parenthesized expressions."
+ ],
+ "parse_product": [
+  "Parses `a * b`, `a / b` and `a % b`."
+ ],
+ "parse_source": [
+  "Parses template source text into nodes."
+ ],
+ "parse_sum": [
+  "Parses `a + b` and `a - b`."
+ ],
+ "parse_tokens": [
+  "Turns a token list into a list of nodes; unclosed or stray blocks are syntax errors."
+ ],
+ "parse_unary": [
+  "Parses a leading minus."
+ ],
+ "preload_templates": [
+  "Parses the named templates now, so a syntax error shows up before the first render."
+ ],
+ "register_filter": [
+  "Registers a filter by name; used directly or as a decorator `@register_filter(\"name\")`."
+ ],
+ "register_template": [
+  "Stores a template source under a name so that `include` can find it."
+ ],
+ "render_call": [
+  "Renders a `call` block: evaluates the arguments and renders the macro."
+ ],
+ "render_for": [
+  "Renders a for loop; an empty or missing iterable renders the else branch."
+ ],
+ "render_if": [
+  "Renders the first branch whose condition is true, or the else branch."
+ ],
+ "render_include": [
+  "Renders another registered template with the current variables."
+ ],
+ "render_node": [
+  "Renders one node."
+ ],
+ "render_nodes": [
+  "Renders a list of nodes to one string."
+ ],
+ "render_string": [
+  "Renders template source text with the given variables."
+ ],
+ "render_template": [
+  "Renders a registered template by name."
+ ],
+ "render_var": [
+  "Renders a variable tag, escaping the value when autoescape is on."
+ ],
+ "reset_state": [
+  "Clears templates, the parse cache and the counters; registered filters stay."
+ ],
+ "slugify_text": [
+  "Lowercases text and joins its words with hyphens."
+ ],
+ "split_arguments": [
+  "Splits `a, f(b, c), [1, 2]` at top level commas and parses each argument."
+ ],
+ "strip_tags": [
+  "Removes anything that looks like an HTML tag from the text."
+ ],
+ "to_text": [
+  "Converts a value to the text a template prints: None is empty, booleans are lowercase."
+ ],
+ "tokenize": [
+  "Splits template source into text, variable, block and comment tokens with line numbers."
+ ],
+ "trim_whitespace": [
+  "Applies `-` markers: `{{-` and `{%-` strip text before the tag, `-}}` and `-%}` strip text after."
+ ],
+ "truthy": [
+  "Template truthiness: None, false, zero and empty containers are false."
+ ]
+}

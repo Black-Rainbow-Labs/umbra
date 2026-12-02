@@ -1,0 +1,9 @@
+{
+  "id": "ask-correct-import-dupes",
+  "group": "ambiguous",
+  "prompt": "The contacts importer should skip duplicate rows. Count the skipped rows and show the count in the summary line the command prints. Write the skipped rows to skipped.json next to contacts.json, each as { line, duplicateOf } where duplicateOf is the line of the row it repeats. Add a --keep-duplicates option that turns skipping off. Add tests, and follow CONTRIBUTING.md and docs/IMPORT.md.",
+  "reply": "I meant duplicates by email address: when two rows have the same email, keep the first and skip the later ones, even if their name or phone differ. Make sure nothing that only compares whole rows is left.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 2614
+}

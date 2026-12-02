@@ -45,7 +45,11 @@ function launchEnv(input) {
  */
 export function buildLaunch(input) {
   writeConfigDir(input.homeDir);
-  const args = ["-p", "--model", input.model, "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--strict-mcp-config"];
+  // The planning phase of the approve arm (task-3158) runs in Claude Code's plan mode, which works
+  // in print mode: the model reads, writes its plan file under the config folder and ends the turn
+  // without editing. The approval phase resumes with permissions skipped as usual.
+  const permission = input.planPhase === "approve" ? ["--permission-mode", "plan"] : ["--dangerously-skip-permissions"];
+  const args = ["-p", "--model", input.model, "--output-format", "stream-json", "--verbose", ...permission, "--strict-mcp-config"];
   if (input.resume) args.push("--resume", input.resume.sessionRef);
   if (input.resume?.mode === "branch") args.push("--resume-session-at", branchEntry(input.homeDir, input.resume), "--fork-session");
   if (input.resume?.mode === "fork") args.push("--fork-session");

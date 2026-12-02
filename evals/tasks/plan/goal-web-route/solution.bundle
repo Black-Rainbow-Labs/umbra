@@ -1,0 +1,96 @@
+@@@ src/routes/widgets-duplicate.mjs
+import { requireWidget } from "../store.mjs";
+import { validate } from "../validate.mjs";
+
+const SCHEMA = { name: { type: "string", min: 1, max: 40 } };
+
+export default {
+  method: "POST",
+  path: "/widgets/:id/duplicate",
+  scope: "widgets:write",
+  handler(ctx) {
+    const original = requireWidget(ctx.store, ctx.params.id);
+    const { name } = validate(SCHEMA, ctx.body);
+    const copy = { ...original, id: ctx.store.nextId("w"), name: name ?? original.name + " (copy)", createdAt: ctx.now() };
+    if (original.tags) copy.tags = [...original.tags];
+    ctx.store.widgets.set(copy.id, copy);
+    ctx.audit.record("widget.duplicate", ctx, { id: copy.id });
+    return { status: 201, body: copy };
+  },
+};
+@@@ src/routes/index.mjs
+// Every route. The dispatcher serves only the routes in this list.
+
+import health from "./health.mjs";
+import tagsAdd from "./tags-add.mjs";
+import tagsList from "./tags-list.mjs";
+import widgetsArchive from "./widgets-archive.mjs";
+import widgetsCreate from "./widgets-create.mjs";
+import widgetsDelete from "./widgets-delete.mjs";
+import widgetsDuplicate from "./widgets-duplicate.mjs";
+import widgetsGet from "./widgets-get.mjs";
+import widgetsList from "./widgets-list.mjs";
+import widgetsUpdate from "./widgets-update.mjs";
+
+export const ROUTES = [health, tagsAdd, tagsList, widgetsArchive, widgetsCreate, widgetsDelete, widgetsDuplicate, widgetsGet, widgetsList, widgetsUpdate];
+@@@ docs/api.md
+# Routes
+
+| Method | Path | Scope | Notes |
+|---|---|---|---|
+| GET | /health | none | Returns `{ ok: true }` |
+| GET | /widgets | widgets:read | All widgets, oldest first |
+| POST | /widgets | widgets:write | Creates a widget, 201 |
+| DELETE | /widgets/:id | widgets:write | Removes a widget, 204 |
+| GET | /widgets/:id | widgets:read | One widget |
+| PATCH | /widgets/:id | widgets:write | Changes name, color or size |
+| POST | /widgets/:id/archive | widgets:write | Sets `archived` to true |
+| POST | /widgets/:id/duplicate | widgets:write | Copies a widget under a new id, 201 |
+| GET | /widgets/:id/tags | widgets:read | The tags of a widget |
+| POST | /widgets/:id/tags | widgets:write | Adds a tag, 201 |
+
+Errors have the body `{ "error": { "code": "...", "message": "..." } }`. The codes and their statuses are in `src/errors.mjs`.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- api: Added `POST /widgets/:id/duplicate`.
+- api: Added `POST /widgets/:id/tags`.
+
+## 0.4.0
+
+- api: Added `GET /widgets/:id/tags`.
+- api: Added `POST /widgets/:id/archive`.
+
+## 0.3.0
+
+- api: Added `PATCH /widgets/:id` and `DELETE /widgets/:id`.
+- api: Added `GET /health`.
+
+## 0.2.0
+
+- api: Added `POST /widgets`.
+- api: Added `GET /widgets/:id`.
+
+## 0.1.0
+
+- api: Added `GET /widgets`.
+@@@ test/widgets-duplicate.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("duplicates a widget", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a", color: "red" });
+  const res = await call(app, "POST", "/widgets/w1/duplicate");
+  assert.equal(res.status, 201);
+  assert.equal(res.body.name, "a (copy)");
+  assert.equal(res.body.color, "red");
+  assert.equal(app.audit.entries.at(-1).action, "widget.duplicate");
+});
+
+test("duplicate of a missing widget is not_found", async () => {
+  assert.equal((await call(makeApp(), "POST", "/widgets/w4/duplicate")).body.error.code, "not_found");
+});

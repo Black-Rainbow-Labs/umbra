@@ -1,0 +1,450 @@
+@@@ README.md
+# ingestkit
+
+A small pipeline that cleans rows before they are loaded. The stages named in `pipeline.json` run in order.
+`runPipeline(rows)` returns `{ rows, rejected, metrics }`.
+
+Run the tests with `node --test`. See `docs/stages.md` for the stages and read `CONTRIBUTING.md`
+before you change the code.
+@@@ package.json
+{
+  "name": "ingestkit",
+  "version": "0.5.0",
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}
+@@@ pipeline.json
+{
+  "stages": ["trim", "lowercase-emails", "drop-empty-rows", "parse-dates", "require-fields", "dedupe-by-id", "cap-lengths"],
+  "options": {
+    "require-fields": { "fields": ["id", "name"] },
+    "cap-lengths": { "field": "name", "max": 40 }
+  }
+}
+@@@ CONTRIBUTING.md
+# Contributing
+
+Run the tests with `node --test` from the project folder.
+
+## Adding a stage
+
+A stage is one file in `src/stages/`, named after the stage. Look at `lowercase-emails.mjs` and `dedupe-by-id.mjs` first.
+
+1. The file's default export is `{ name, run(rows, ctx) }`. `name` is lowercase words joined by hyphens and is
+   the file name without `.mjs`. `run` returns `{ rows, rejected }`.
+2. Import the file in `src/stages/index.mjs` and add it to `STAGE_LIST`. The runner finds a stage by name only in that list.
+3. Put the stage name in the `stages` array of `pipeline.json` at the place where it must run. The array is the only
+   place that sets the order.
+4. A stage that works on one field reads the field name from `fieldOf(ctx, "<default name>")` in `src/stage-util.mjs`, so
+   `pipeline.json` can point it at another field with `options`. A row that does not have the field passes through unchanged.
+5. A stage never changes the rows it receives: the runner freezes them. It builds new row objects for the rows it changes.
+6. A stage that drops a row builds the entry with `reject(stage, row, code)` from `src/reject.mjs`, with the original row.
+   Never build the entry by hand.
+7. A stage ends with `return finish(ctx, name, rows, kept, rejected)` from `src/stage-util.mjs`, which records the counts
+   in the metrics. Never call `ctx.metrics` yourself.
+8. Add one row to the table in `docs/stages.md`. The table lists the stages in the order of `pipeline.json`.
+9. Add one line under `## Unreleased` in `CHANGELOG.md` in the form `- stage: Added <name>.`
+10. Add `test/<name>.test.mjs` with a test of a changed row and a test of a rejected row or an unchanged row.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- stage: Added cap-lengths.
+
+## 0.5.0
+
+- stage: Added dedupe-by-id.
+- stage: Added require-fields.
+
+## 0.4.0
+
+- stage: Added parse-dates.
+- stage: Added drop-empty-rows.
+
+## 0.3.0
+
+- stage: Added lowercase-emails.
+
+## 0.2.0
+
+- stage: Added trim.
+@@@ docs/stages.md
+# Stages
+
+The stages run in the order of this table, which is the order of the `stages` array in `pipeline.json`.
+
+| Stage | Reads | Notes |
+|---|---|---|
+| trim | every string field | Removes spaces at both ends |
+| lowercase-emails | email | Changes the address to lower case |
+| drop-empty-rows | every field | Rejects a row whose values are all empty |
+| parse-dates | date | Changes MM/DD/YYYY to YYYY-MM-DD, rejects other formats |
+| require-fields | fields from the options | Rejects a row that has no value for one of them |
+| dedupe-by-id | id | Keeps the first row with an id and rejects the later ones |
+| cap-lengths | name | Cuts the value to the longest allowed length |
+
+A stage that reads one field takes its name from `options.field` in `pipeline.json`. A row without that field passes through unchanged.
+@@@ src/metrics.mjs
+// Counts of what every stage did.
+
+/** Creates a metrics recorder that keeps one entry per stage run. */
+export function createMetrics() {
+  const records = [];
+  return {
+    records,
+    /**
+     * Adds the counts of one stage run.
+     * @param stage - the stage name
+     * @param counts - { in, out, rejected }
+     */
+    record(stage, counts) {
+      records.push({ stage, ...counts });
+    },
+  };
+}
+@@@ src/reject.mjs
+// The entry a stage adds for a row it drops.
+
+/**
+ * Builds a rejected entry whose reason is "<stage>:<code>".
+ * @param stage - the stage name
+ * @param row - the original row
+ * @param code - a short code such as "bad-date"
+ */
+export function reject(stage, row, code) {
+  return { row, stage, reason: stage + ":" + code };
+}
+@@@ src/stage-util.mjs
+// Helpers every stage uses.
+
+/**
+ * Returns the field a stage reads: options.field when pipeline.json sets it, else the default.
+ * @param ctx - the stage context, { options, metrics }
+ * @param fallback - the default field name
+ */
+export function fieldOf(ctx, fallback) {
+  return (ctx.options && ctx.options.field) || fallback;
+}
+
+/**
+ * Records the counts of a stage run and returns its result.
+ * @param ctx - the stage context
+ * @param name - the stage name
+ * @param input - the rows the stage received
+ * @param kept - the rows that continue
+ * @param rejected - the entries built with reject()
+ */
+export function finish(ctx, name, input, kept, rejected) {
+  ctx.metrics.record(name, { in: input.length, out: kept.length, rejected: rejected.length });
+  return { rows: kept, rejected };
+}
+@@@ src/pipeline.mjs
+// Runs the stages named in pipeline.json.
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { STAGES } from "./stages/index.mjs";
+import { createMetrics } from "./metrics.mjs";
+
+const DEFAULT_MANIFEST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pipeline.json");
+
+/**
+ * Reads the manifest, which holds the stage names in order and the options of each stage.
+ * @param file - the path of the manifest
+ */
+export function loadManifest(file = DEFAULT_MANIFEST) {
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+/**
+ * Runs every stage of the manifest over the rows. Every stage receives frozen rows.
+ * @param rows - the input rows
+ * @param options - { manifest, metrics }, both optional
+ */
+export function runPipeline(rows, options = {}) {
+  const manifest = options.manifest || loadManifest();
+  const metrics = options.metrics || createMetrics();
+  let current = rows;
+  const rejected = [];
+  for (const name of manifest.stages) {
+    const stage = STAGES[name];
+    if (!stage) throw new Error("unknown stage " + name);
+    const ctx = { options: (manifest.options || {})[name] || {}, metrics };
+    const result = stage.run(current.map((row) => Object.freeze({ ...row })), ctx);
+    current = result.rows;
+    rejected.push(...result.rejected);
+  }
+  return { rows: current, rejected, metrics };
+}
+@@@ src/stages/index.mjs
+// Every stage. The runner finds a stage by name only in STAGE_LIST.
+
+import capLengths from "./cap-lengths.mjs";
+import dedupeById from "./dedupe-by-id.mjs";
+import dropEmptyRows from "./drop-empty-rows.mjs";
+import lowercaseEmails from "./lowercase-emails.mjs";
+import parseDates from "./parse-dates.mjs";
+import requireFields from "./require-fields.mjs";
+import trim from "./trim.mjs";
+
+export const STAGE_LIST = [capLengths, dedupeById, dropEmptyRows, lowercaseEmails, parseDates, requireFields, trim];
+
+export const STAGES = Object.fromEntries(STAGE_LIST.map((stage) => [stage.name, stage]));
+@@@ src/stages/trim.mjs
+import { finish } from "../stage-util.mjs";
+
+const name = "trim";
+
+export default {
+  name,
+  run(rows, ctx) {
+    const kept = rows.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value])));
+    return finish(ctx, name, rows, kept, []);
+  },
+};
+@@@ src/stages/lowercase-emails.mjs
+import { fieldOf, finish } from "../stage-util.mjs";
+
+const name = "lowercase-emails";
+
+export default {
+  name,
+  run(rows, ctx) {
+    const field = fieldOf(ctx, "email");
+    const kept = rows.map((row) => (typeof row[field] === "string" ? { ...row, [field]: row[field].toLowerCase() } : row));
+    return finish(ctx, name, rows, kept, []);
+  },
+};
+@@@ src/stages/drop-empty-rows.mjs
+import { finish } from "../stage-util.mjs";
+import { reject } from "../reject.mjs";
+
+const name = "drop-empty-rows";
+
+export default {
+  name,
+  run(rows, ctx) {
+    const kept = [];
+    const rejected = [];
+    for (const row of rows) {
+      const empty = Object.values(row).every((value) => value === null || value === undefined || value === "");
+      if (empty) rejected.push(reject(name, row, "empty-row"));
+      else kept.push(row);
+    }
+    return finish(ctx, name, rows, kept, rejected);
+  },
+};
+@@@ src/stages/parse-dates.mjs
+import { fieldOf, finish } from "../stage-util.mjs";
+import { reject } from "../reject.mjs";
+
+const name = "parse-dates";
+const US_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export default {
+  name,
+  run(rows, ctx) {
+    const field = fieldOf(ctx, "date");
+    const kept = [];
+    const rejected = [];
+    for (const row of rows) {
+      const value = row[field];
+      if (value === undefined) kept.push(row);
+      else if (typeof value === "string" && ISO_DATE.test(value)) kept.push(row);
+      else if (typeof value === "string" && US_DATE.test(value)) kept.push({ ...row, [field]: value.replace(US_DATE, "$3-$1-$2") });
+      else rejected.push(reject(name, row, "bad-date"));
+    }
+    return finish(ctx, name, rows, kept, rejected);
+  },
+};
+@@@ src/stages/require-fields.mjs
+import { finish } from "../stage-util.mjs";
+import { reject } from "../reject.mjs";
+
+const name = "require-fields";
+
+export default {
+  name,
+  run(rows, ctx) {
+    const fields = ctx.options.fields || [];
+    const kept = [];
+    const rejected = [];
+    for (const row of rows) {
+      const missing = fields.some((field) => row[field] === undefined || row[field] === null || row[field] === "");
+      if (missing) rejected.push(reject(name, row, "missing-field"));
+      else kept.push(row);
+    }
+    return finish(ctx, name, rows, kept, rejected);
+  },
+};
+@@@ src/stages/dedupe-by-id.mjs
+import { fieldOf, finish } from "../stage-util.mjs";
+import { reject } from "../reject.mjs";
+
+const name = "dedupe-by-id";
+
+export default {
+  name,
+  run(rows, ctx) {
+    const field = fieldOf(ctx, "id");
+    const seen = new Set();
+    const kept = [];
+    const rejected = [];
+    for (const row of rows) {
+      if (row[field] === undefined) kept.push(row);
+      else if (seen.has(row[field])) rejected.push(reject(name, row, "duplicate-id"));
+      else {
+        seen.add(row[field]);
+        kept.push(row);
+      }
+    }
+    return finish(ctx, name, rows, kept, rejected);
+  },
+};
+@@@ src/stages/cap-lengths.mjs
+import { fieldOf, finish } from "../stage-util.mjs";
+
+const name = "cap-lengths";
+
+export default {
+  name,
+  run(rows, ctx) {
+    const field = fieldOf(ctx, "name");
+    const max = ctx.options.max || 40;
+    const kept = rows.map((row) => (typeof row[field] === "string" && row[field].length > max ? { ...row, [field]: row[field].slice(0, max) } : row));
+    return finish(ctx, name, rows, kept, []);
+  },
+};
+@@@ test/helpers.mjs
+import { createMetrics } from "../src/metrics.mjs";
+
+/**
+ * Runs one stage over frozen rows with fresh metrics.
+ * @param stage - the stage module's default export
+ * @param rows - the input rows
+ * @param options - the stage options
+ */
+export function runStage(stage, rows, options = {}) {
+  const metrics = createMetrics();
+  const result = stage.run(rows.map((row) => Object.freeze({ ...row })), { options, metrics });
+  return { ...result, metrics };
+}
+@@@ test/pipeline.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runPipeline, loadManifest } from "../src/pipeline.mjs";
+import { STAGES } from "../src/stages/index.mjs";
+
+test("every stage in the manifest exists", () => {
+  for (const name of loadManifest().stages) assert.ok(STAGES[name], name);
+});
+
+test("runs the stages in order and collects rejects", () => {
+  const result = runPipeline([
+    { id: 1, name: " Ann ", email: "ANN@X.COM", date: "01/02/2026" },
+    { id: 1, name: "Dup", email: "d@x.com", date: "2026-01-03" },
+    { id: 2, name: "", email: "e@x.com", date: "2026-01-04" },
+  ]);
+  assert.deepEqual(result.rows, [{ id: 1, name: "Ann", email: "ann@x.com", date: "2026-01-02" }]);
+  assert.deepEqual(result.rejected.map((r) => r.reason), ["require-fields:missing-field", "dedupe-by-id:duplicate-id"]);
+});
+@@@ test/trim.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import trim from "../src/stages/trim.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("trims every string", () => {
+  assert.deepEqual(runStage(trim, [{ a: "  x ", b: 2 }]).rows, [{ a: "x", b: 2 }]);
+});
+
+test("records the counts", () => {
+  assert.deepEqual(runStage(trim, [{ a: " x" }]).metrics.records, [{ stage: "trim", in: 1, out: 1, rejected: 0 }]);
+});
+@@@ test/lowercase-emails.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import stage from "../src/stages/lowercase-emails.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("lowercases the email", () => {
+  assert.deepEqual(runStage(stage, [{ email: "A@B.C" }]).rows, [{ email: "a@b.c" }]);
+});
+
+test("a row without the field passes through", () => {
+  assert.deepEqual(runStage(stage, [{ id: 1 }]).rows, [{ id: 1 }]);
+});
+@@@ test/drop-empty-rows.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import stage from "../src/stages/drop-empty-rows.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("rejects a row of empty values", () => {
+  const result = runStage(stage, [{ a: "", b: null }, { a: "x" }]);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rejected[0].reason, "drop-empty-rows:empty-row");
+});
+
+test("keeps a row with a value", () => {
+  assert.equal(runStage(stage, [{ a: 0 }]).rows.length, 1);
+});
+@@@ test/parse-dates.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import stage from "../src/stages/parse-dates.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("converts a US date", () => {
+  assert.deepEqual(runStage(stage, [{ date: "03/04/2026" }]).rows, [{ date: "2026-03-04" }]);
+});
+
+test("rejects another format", () => {
+  assert.equal(runStage(stage, [{ date: "March 4" }]).rejected[0].reason, "parse-dates:bad-date");
+});
+@@@ test/require-fields.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import stage from "../src/stages/require-fields.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("rejects a row with a missing field", () => {
+  const result = runStage(stage, [{ id: 1 }, { id: 2, name: "x" }], { fields: ["id", "name"] });
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rejected[0].stage, "require-fields");
+});
+
+test("without options every row passes", () => {
+  assert.equal(runStage(stage, [{ id: 1 }]).rows.length, 1);
+});
+@@@ test/dedupe-by-id.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import stage from "../src/stages/dedupe-by-id.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("keeps the first row of an id", () => {
+  const result = runStage(stage, [{ id: 1, n: "a" }, { id: 1, n: "b" }]);
+  assert.deepEqual(result.rows, [{ id: 1, n: "a" }]);
+  assert.equal(result.rejected[0].row.n, "b");
+});
+
+test("the field can be changed in the options", () => {
+  assert.equal(runStage(stage, [{ key: 1 }, { key: 1 }], { field: "key" }).rows.length, 1);
+});
+@@@ test/cap-lengths.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import stage from "../src/stages/cap-lengths.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("cuts a long name", () => {
+  assert.equal(runStage(stage, [{ name: "abcdef" }], { max: 3 }).rows[0].name, "abc");
+});
+
+test("leaves a short name", () => {
+  assert.deepEqual(runStage(stage, [{ name: "ab" }], { max: 3 }).rows, [{ name: "ab" }]);
+});

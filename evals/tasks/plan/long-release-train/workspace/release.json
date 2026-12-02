@@ -1,0 +1,14 @@
+{
+  "version": "2.4.0",
+  "date": "2024-06-30",
+  "server": "2.4.0",
+  "order": [
+    "cli",
+    "api",
+    "utils",
+    "core"
+  ],
+  "tag": "",
+  "manifest": "",
+  "status": "draft"
+}

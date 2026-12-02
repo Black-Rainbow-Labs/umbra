@@ -1,0 +1,583 @@
+@@@ README.md
+# widgetsvc
+
+A small in memory HTTP style service for widgets. There is no server: `createApp()` returns an object
+whose `handle(req)` takes `{ method, path, body, scopes, actor }` and returns `{ status, body }`.
+
+Run the tests with `node --test`. See `docs/api.md` for the routes and read `CONTRIBUTING.md`
+before you change the code.
+@@@ package.json
+{
+  "name": "widgetsvc",
+  "version": "0.4.0",
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}
+@@@ CONTRIBUTING.md
+# Contributing
+
+Run the tests with `node --test` from the project folder.
+
+## Adding a route
+
+Every route is one file in `src/routes/`, named after the resource and the action, such as
+`widgets-archive.mjs`. Look at `widgets-archive.mjs` and `tags-add.mjs` before you start.
+
+1. The file's default export is `{ method, path, scope, handler }`. Add the file to the import list and to
+   `ROUTES` in `src/routes/index.mjs`. The dispatcher in `src/app.mjs` only sees routes in that list.
+2. `scope` is the permission the caller needs. Routes that change a widget use `widgets:write`, routes that
+   only read use `widgets:read`. Only `/health` has no scope.
+3. A handler that reads a request body passes it to `validate(schema, ctx.body)` from `src/validate.mjs`.
+   Never check body fields by hand. `validate` throws the `validation_failed` error with the names of the bad fields.
+4. Handlers fail by throwing `HttpError` with a code from `src/errors.mjs`, for example
+   `throw new HttpError("not_found", "widget w9 not found")`. Never return an error status yourself.
+   To load a widget that must exist, call `requireWidget(ctx.store, id)`.
+5. Handlers take ids from `ctx.store.nextId(prefix)` and times from `ctx.now()`. They never call
+   `Date`, `Math.random` or `crypto`, so tests can fix both.
+6. A handler that changes data calls `ctx.audit.record("<resource>.<verb>", ctx, { id })` once, after the change
+   succeeded, with the id of the widget that was written. Failed requests write no audit entry.
+7. Add one row to the table in `docs/api.md`: method, path, scope, notes. The table is sorted by path and then by method.
+8. Add one line under `## Unreleased` in `CHANGELOG.md` in the form ``- api: Added `METHOD /path`.``
+9. Add `test/<route file name>.test.mjs` with a test of the success case and a test of the failure case.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- api: Added `POST /widgets/:id/tags`.
+
+## 0.4.0
+
+- api: Added `GET /widgets/:id/tags`.
+- api: Added `POST /widgets/:id/archive`.
+
+## 0.3.0
+
+- api: Added `PATCH /widgets/:id` and `DELETE /widgets/:id`.
+- api: Added `GET /health`.
+
+## 0.2.0
+
+- api: Added `POST /widgets`.
+- api: Added `GET /widgets/:id`.
+
+## 0.1.0
+
+- api: Added `GET /widgets`.
+@@@ docs/api.md
+# Routes
+
+| Method | Path | Scope | Notes |
+|---|---|---|---|
+| GET | /health | none | Returns `{ ok: true }` |
+| GET | /widgets | widgets:read | All widgets, oldest first |
+| POST | /widgets | widgets:write | Creates a widget, 201 |
+| DELETE | /widgets/:id | widgets:write | Removes a widget, 204 |
+| GET | /widgets/:id | widgets:read | One widget |
+| PATCH | /widgets/:id | widgets:write | Changes name, color or size |
+| POST | /widgets/:id/archive | widgets:write | Sets `archived` to true |
+| GET | /widgets/:id/tags | widgets:read | The tags of a widget |
+| POST | /widgets/:id/tags | widgets:write | Adds a tag, 201 |
+
+Errors have the body `{ "error": { "code": "...", "message": "..." } }`. The codes and their statuses are in `src/errors.mjs`.
+@@@ src/errors.mjs
+// Error codes and the HTTP status of each.
+
+export const ERRORS = {
+  not_found: 404,
+  validation_failed: 422,
+  forbidden: 403,
+  conflict: 409,
+};
+
+/** An expected failure that becomes an error response. */
+export class HttpError extends Error {
+  /**
+   * @param code - a key of ERRORS
+   * @param message - a sentence for the caller
+   * @param extra - more fields for the error body, such as the names of invalid fields
+   */
+  constructor(code, message, extra = {}) {
+    if (!(code in ERRORS)) throw new Error("unknown error code: " + code);
+    super(message);
+    this.code = code;
+    this.status = ERRORS[code];
+    this.extra = extra;
+  }
+}
+
+/**
+ * Builds the response body of an HttpError.
+ * @param error - the HttpError
+ */
+export function errorBody(error) {
+  return { error: { code: error.code, message: error.message, ...error.extra } };
+}
+@@@ src/validate.mjs
+// Checks a request body against a schema.
+
+import { HttpError } from "./errors.mjs";
+
+/**
+ * Returns a copy of data that holds only the schema's fields, or throws validation_failed with the bad field names.
+ * A schema maps a field to { type, required, min, max }. min and max are lengths for strings and values for numbers.
+ * @param schema - the field rules
+ * @param data - the request body
+ */
+export function validate(schema, data) {
+  const body = data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  const bad = Object.keys(body).filter((key) => !(key in schema));
+  const clean = {};
+  for (const [field, rule] of Object.entries(schema)) {
+    const value = body[field];
+    if (value === undefined) {
+      if (rule.required) bad.push(field);
+      continue;
+    }
+    if (!fieldIsValid(rule, value)) bad.push(field);
+    else clean[field] = value;
+  }
+  if (bad.length) throw new HttpError("validation_failed", "invalid fields: " + bad.join(", "), { fields: bad });
+  return clean;
+}
+
+/**
+ * Tells whether one value satisfies one rule.
+ * @param rule - { type, min, max }
+ * @param value - the value from the body
+ */
+function fieldIsValid(rule, value) {
+  if (typeof value !== rule.type) return false;
+  const size = rule.type === "string" ? value.length : value;
+  if (rule.min !== undefined && size < rule.min) return false;
+  if (rule.max !== undefined && size > rule.max) return false;
+  return true;
+}
+@@@ src/audit.mjs
+// The audit log: one entry for every successful change.
+
+/** Creates an audit log that keeps its entries in memory. */
+export function createAudit() {
+  const entries = [];
+  return {
+    entries,
+    /**
+     * Adds an entry.
+     * @param action - "<resource>.<verb>"
+     * @param ctx - the request context, which holds the actor and the clock
+     * @param detail - { id } of the widget that was written
+     */
+    record(action, ctx, detail) {
+      entries.push({ action, actor: ctx.actor, at: ctx.now(), detail });
+    },
+  };
+}
+@@@ src/store.mjs
+// The in memory data.
+
+import { HttpError } from "./errors.mjs";
+
+/** Creates an empty store with a counter for ids. */
+export function createStore() {
+  const counters = {};
+  return {
+    widgets: new Map(),
+    /**
+     * Returns the next id for a prefix, such as w1, w2, w3.
+     * @param prefix - the id prefix
+     */
+    nextId(prefix) {
+      counters[prefix] = (counters[prefix] || 0) + 1;
+      return prefix + counters[prefix];
+    },
+  };
+}
+
+/**
+ * Returns the widget with this id or throws not_found.
+ * @param store - the store
+ * @param id - the widget id
+ */
+export function requireWidget(store, id) {
+  const widget = store.widgets.get(id);
+  if (!widget) throw new HttpError("not_found", "widget " + id + " not found");
+  return widget;
+}
+@@@ src/app.mjs
+// The dispatcher: finds the route for a request, checks the scope, runs the handler.
+
+import { ROUTES } from "./routes/index.mjs";
+import { HttpError, errorBody } from "./errors.mjs";
+import { createStore } from "./store.mjs";
+import { createAudit } from "./audit.mjs";
+
+/**
+ * Matches a route path such as /widgets/:id against a request path and returns the params or null.
+ * @param pattern - the route path
+ * @param path - the request path
+ */
+function matchPath(pattern, path) {
+  const want = pattern.split("/");
+  const got = path.split("/");
+  if (want.length !== got.length) return null;
+  const params = {};
+  for (let i = 0; i < want.length; i++) {
+    if (want[i].startsWith(":")) params[want[i].slice(1)] = got[i];
+    else if (want[i] !== got[i]) return null;
+  }
+  return params;
+}
+
+/**
+ * Finds the route that serves a method and path.
+ * @param method - the HTTP method
+ * @param path - the request path
+ */
+function findRoute(method, path) {
+  for (const route of ROUTES) {
+    const params = route.method === method ? matchPath(route.path, path) : null;
+    if (params) return { route, params };
+  }
+  throw new HttpError("not_found", "no route for " + method + " " + path);
+}
+
+/**
+ * Handles one request and returns { status, body }.
+ * @param req - { method, path, body, scopes, actor }
+ * @param deps - { store, audit, now }
+ */
+async function handle(req, deps) {
+  try {
+    const { route, params } = findRoute(req.method, req.path);
+    if (route.scope && !(req.scopes || []).includes(route.scope)) throw new HttpError("forbidden", "missing scope " + route.scope);
+    const ctx = { params, body: req.body, actor: req.actor || "anonymous", ...deps };
+    return await route.handler(ctx);
+  } catch (error) {
+    if (error instanceof HttpError) return { status: error.status, body: errorBody(error) };
+    throw error;
+  }
+}
+
+/**
+ * Creates the app.
+ * @param options - { store, audit, now } for tests, each optional
+ */
+export function createApp(options = {}) {
+  const deps = {
+    store: options.store || createStore(),
+    audit: options.audit || createAudit(),
+    now: options.now || (() => new Date().toISOString()),
+  };
+  return { ...deps, handle: (req) => handle(req, deps) };
+}
+@@@ src/routes/index.mjs
+// Every route. The dispatcher serves only the routes in this list.
+
+import health from "./health.mjs";
+import tagsAdd from "./tags-add.mjs";
+import tagsList from "./tags-list.mjs";
+import widgetsArchive from "./widgets-archive.mjs";
+import widgetsCreate from "./widgets-create.mjs";
+import widgetsDelete from "./widgets-delete.mjs";
+import widgetsGet from "./widgets-get.mjs";
+import widgetsList from "./widgets-list.mjs";
+import widgetsUpdate from "./widgets-update.mjs";
+
+export const ROUTES = [health, tagsAdd, tagsList, widgetsArchive, widgetsCreate, widgetsDelete, widgetsGet, widgetsList, widgetsUpdate];
+@@@ src/routes/health.mjs
+export default {
+  method: "GET",
+  path: "/health",
+  scope: null,
+  handler() {
+    return { status: 200, body: { ok: true } };
+  },
+};
+@@@ src/routes/widgets-list.mjs
+export default {
+  method: "GET",
+  path: "/widgets",
+  scope: "widgets:read",
+  handler(ctx) {
+    const items = [...ctx.store.widgets.values()].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+    return { status: 200, body: { items } };
+  },
+};
+@@@ src/routes/widgets-get.mjs
+import { requireWidget } from "../store.mjs";
+
+export default {
+  method: "GET",
+  path: "/widgets/:id",
+  scope: "widgets:read",
+  handler(ctx) {
+    return { status: 200, body: requireWidget(ctx.store, ctx.params.id) };
+  },
+};
+@@@ src/routes/widgets-create.mjs
+import { validate } from "../validate.mjs";
+
+const SCHEMA = {
+  name: { type: "string", required: true, min: 1, max: 40 },
+  color: { type: "string", max: 20 },
+  size: { type: "number", min: 1 },
+};
+
+export default {
+  method: "POST",
+  path: "/widgets",
+  scope: "widgets:write",
+  handler(ctx) {
+    const body = validate(SCHEMA, ctx.body);
+    const widget = { id: ctx.store.nextId("w"), ...body, createdAt: ctx.now() };
+    ctx.store.widgets.set(widget.id, widget);
+    ctx.audit.record("widget.create", ctx, { id: widget.id });
+    return { status: 201, body: widget };
+  },
+};
+@@@ src/routes/widgets-update.mjs
+import { requireWidget } from "../store.mjs";
+import { validate } from "../validate.mjs";
+
+const SCHEMA = {
+  name: { type: "string", min: 1, max: 40 },
+  color: { type: "string", max: 20 },
+  size: { type: "number", min: 1 },
+};
+
+export default {
+  method: "PATCH",
+  path: "/widgets/:id",
+  scope: "widgets:write",
+  handler(ctx) {
+    const widget = requireWidget(ctx.store, ctx.params.id);
+    const changes = validate(SCHEMA, ctx.body);
+    Object.assign(widget, changes);
+    ctx.audit.record("widget.update", ctx, { id: widget.id });
+    return { status: 200, body: widget };
+  },
+};
+@@@ src/routes/widgets-delete.mjs
+import { requireWidget } from "../store.mjs";
+
+export default {
+  method: "DELETE",
+  path: "/widgets/:id",
+  scope: "widgets:write",
+  handler(ctx) {
+    const widget = requireWidget(ctx.store, ctx.params.id);
+    ctx.store.widgets.delete(widget.id);
+    ctx.audit.record("widget.delete", ctx, { id: widget.id });
+    return { status: 204, body: null };
+  },
+};
+@@@ src/routes/widgets-archive.mjs
+import { requireWidget } from "../store.mjs";
+
+export default {
+  method: "POST",
+  path: "/widgets/:id/archive",
+  scope: "widgets:write",
+  handler(ctx) {
+    const widget = requireWidget(ctx.store, ctx.params.id);
+    widget.archived = true;
+    ctx.audit.record("widget.archive", ctx, { id: widget.id });
+    return { status: 200, body: widget };
+  },
+};
+@@@ src/routes/tags-list.mjs
+import { requireWidget } from "../store.mjs";
+
+export default {
+  method: "GET",
+  path: "/widgets/:id/tags",
+  scope: "widgets:read",
+  handler(ctx) {
+    return { status: 200, body: { tags: requireWidget(ctx.store, ctx.params.id).tags || [] } };
+  },
+};
+@@@ src/routes/tags-add.mjs
+import { requireWidget } from "../store.mjs";
+import { validate } from "../validate.mjs";
+
+const SCHEMA = { tag: { type: "string", required: true, min: 1, max: 20 } };
+
+export default {
+  method: "POST",
+  path: "/widgets/:id/tags",
+  scope: "widgets:write",
+  handler(ctx) {
+    const widget = requireWidget(ctx.store, ctx.params.id);
+    const { tag } = validate(SCHEMA, ctx.body);
+    widget.tags = [...(widget.tags || []), tag];
+    ctx.audit.record("widget.tag", ctx, { id: widget.id });
+    return { status: 201, body: { tags: widget.tags } };
+  },
+};
+@@@ test/helpers.mjs
+import { createApp } from "../src/app.mjs";
+
+export const WRITE = ["widgets:read", "widgets:write"];
+
+/** Creates an app with a fixed clock. */
+export function makeApp() {
+  return createApp({ now: () => "2026-01-02T03:04:05.000Z" });
+}
+
+/**
+ * Sends one request to the app.
+ * @param app - the app
+ * @param method - the HTTP method
+ * @param path - the request path
+ * @param body - the request body
+ * @param scopes - the caller's scopes
+ */
+export function call(app, method, path, body, scopes = WRITE) {
+  return app.handle({ method, path, body, scopes, actor: "tester" });
+}
+@@@ test/health.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("health needs no scope", async () => {
+  const res = await call(makeApp(), "GET", "/health", undefined, []);
+  assert.deepEqual(res, { status: 200, body: { ok: true } });
+});
+
+test("unknown path is not_found", async () => {
+  const res = await call(makeApp(), "GET", "/nope");
+  assert.equal(res.status, 404);
+});
+@@@ test/widgets-list.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("lists created widgets", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  const res = await call(app, "GET", "/widgets");
+  assert.equal(res.body.items.length, 1);
+});
+
+test("list needs the read scope", async () => {
+  const res = await call(makeApp(), "GET", "/widgets", undefined, []);
+  assert.equal(res.status, 403);
+});
+@@@ test/widgets-get.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("gets one widget", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  assert.equal((await call(app, "GET", "/widgets/w1")).body.name, "a");
+});
+
+test("missing widget is not_found", async () => {
+  const res = await call(makeApp(), "GET", "/widgets/w9");
+  assert.equal(res.body.error.code, "not_found");
+});
+@@@ test/widgets-create.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("creates a widget and writes an audit entry", async () => {
+  const app = makeApp();
+  const res = await call(app, "POST", "/widgets", { name: "a", color: "red" });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.createdAt, "2026-01-02T03:04:05.000Z");
+  assert.deepEqual(app.audit.entries.map((e) => e.action), ["widget.create"]);
+});
+
+test("rejects a bad body", async () => {
+  const res = await call(makeApp(), "POST", "/widgets", { name: "" });
+  assert.equal(res.status, 422);
+  assert.deepEqual(res.body.error.fields, ["name"]);
+});
+@@@ test/widgets-update.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("updates a widget", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  const res = await call(app, "PATCH", "/widgets/w1", { name: "b" });
+  assert.equal(res.body.name, "b");
+});
+
+test("update of a missing widget writes no audit entry", async () => {
+  const app = makeApp();
+  const res = await call(app, "PATCH", "/widgets/w3", { name: "b" });
+  assert.equal(res.status, 404);
+  assert.equal(app.audit.entries.length, 0);
+});
+@@@ test/widgets-delete.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("deletes a widget", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  assert.equal((await call(app, "DELETE", "/widgets/w1")).status, 204);
+  assert.equal((await call(app, "GET", "/widgets/w1")).status, 404);
+});
+
+test("delete needs the write scope", async () => {
+  const res = await call(makeApp(), "DELETE", "/widgets/w1", undefined, ["widgets:read"]);
+  assert.equal(res.status, 403);
+});
+@@@ test/widgets-archive.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("archives a widget", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  const res = await call(app, "POST", "/widgets/w1/archive");
+  assert.equal(res.body.archived, true);
+  assert.equal(app.audit.entries.at(-1).action, "widget.archive");
+});
+
+test("archive of a missing widget is not_found", async () => {
+  assert.equal((await call(makeApp(), "POST", "/widgets/w2/archive")).status, 404);
+});
+@@@ test/tags-list.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("lists tags", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  await call(app, "POST", "/widgets/w1/tags", { tag: "x" });
+  assert.deepEqual((await call(app, "GET", "/widgets/w1/tags")).body, { tags: ["x"] });
+});
+
+test("tags of a missing widget is not_found", async () => {
+  assert.equal((await call(makeApp(), "GET", "/widgets/w1/tags")).status, 404);
+});
+@@@ test/tags-add.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, call } from "./helpers.mjs";
+
+test("adds a tag", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  const res = await call(app, "POST", "/widgets/w1/tags", { tag: "x" });
+  assert.equal(res.status, 201);
+});
+
+test("a tag must be a string", async () => {
+  const app = makeApp();
+  await call(app, "POST", "/widgets", { name: "a" });
+  const res = await call(app, "POST", "/widgets/w1/tags", { tag: 5 });
+  assert.equal(res.body.error.code, "validation_failed");
+});

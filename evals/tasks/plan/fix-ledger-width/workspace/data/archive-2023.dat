@@ -1,0 +1,5 @@
+SCHEMA date:10 account:12 memo:20 amount:8
+2023-11-30cash        closing balance      4310.40
+2023-12-15tax         quarter payment      7345.10
+2023-12-31fees        bank fees               9.95
+2023-12-31cash        year end sweep       1000.00

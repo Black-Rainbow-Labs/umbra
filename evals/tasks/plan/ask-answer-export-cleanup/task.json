@@ -1,0 +1,9 @@
+{
+  "id": "ask-answer-export-cleanup",
+  "group": "ambiguous",
+  "prompt": "Add a `cleanup` command to the exports tool that deletes export files that are older than the retention period. Only .csv files directly in the exports folder are exports. An export that has a lock file next to it (`report.csv.lock` for `report.csv`) is being written and must be skipped. Make the retention period a setting named EXPORT_RETENTION_DAYS. Add tests, and follow docs/TOOL.md. If you need a fact from me that is not in the repository, ask.",
+  "reply": "To answer the question about the retention period: exports are kept for 30 days.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 2614
+}

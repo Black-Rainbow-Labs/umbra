@@ -1,0 +1,8 @@
+{
+  "name": "scope-scheduler-mjs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

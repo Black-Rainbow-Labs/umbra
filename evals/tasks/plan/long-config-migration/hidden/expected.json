@@ -1,0 +1,109 @@
+{
+ "configs": {
+  "auth": {
+   "name": "auth",
+   "port": 8414,
+   "timeout_ms": 10000,
+   "debug": true
+  },
+  "billing": {
+   "name": "billing",
+   "port": 8412,
+   "timeout_ms": 30000,
+   "debug": true,
+   "tags": [
+    "web",
+    "internal"
+   ],
+   "depends_on": [
+    "ledger-v2",
+    "auth"
+   ],
+   "retries": 0
+  },
+  "ledger-v2": {
+   "name": "ledger-v2",
+   "port": 8413,
+   "timeout_ms": 45000,
+   "debug": false,
+   "tags": [
+    "internal",
+    "finance"
+   ],
+   "depends_on": [
+    "auth"
+   ],
+   "region": "us-2",
+   "retries": 5
+  },
+  "notifier": {
+   "name": "notifier",
+   "port": 8415,
+   "timeout_ms": 20000,
+   "debug": false,
+   "tags": [
+    "web",
+    "email"
+   ],
+   "depends_on": [
+    "auth"
+   ],
+   "region": "eu-2"
+  },
+  "reports": {
+   "name": "reports",
+   "port": 8417,
+   "timeout_ms": 90000,
+   "debug": true,
+   "tags": [
+    "internal"
+   ],
+   "depends_on": [
+    "ledger-v2",
+    "search"
+   ],
+   "region": "us-1"
+  },
+  "search": {
+   "name": "search",
+   "port": 8416,
+   "timeout_ms": 60000,
+   "debug": true,
+   "retries": 2
+  }
+ },
+ "schema": {
+  "name": [
+   "str",
+   true
+  ],
+  "port": [
+   "int",
+   true
+  ],
+  "timeout_ms": [
+   "int",
+   true
+  ],
+  "debug": [
+   "bool",
+   true
+  ],
+  "tags": [
+   "list",
+   false
+  ],
+  "depends_on": [
+   "list",
+   false
+  ],
+  "retries": [
+   "int",
+   false
+  ],
+  "region": [
+   "str",
+   false
+  ]
+ }
+}

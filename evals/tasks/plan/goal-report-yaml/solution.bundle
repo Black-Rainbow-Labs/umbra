@@ -1,0 +1,141 @@
+@@@ reportkit/formats/yaml_fmt.py
+import json
+import re
+
+from . import register_format
+from ._common import check_rows, column_order
+
+_PLAIN = re.compile(r"^[A-Za-z][A-Za-z0-9 _./-]*$")
+_RESERVED = {"true", "false", "null", "yes", "no", "on", "off", "y", "n"}
+
+
+def _text(value):
+    """Returns a string as plain YAML text, or double quoted when plain text would read back as another type."""
+    if _PLAIN.match(value) and value.lower() not in _RESERVED and value == value.strip():
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _scalar(value):
+    """Returns one scalar as YAML text."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    return _text(str(value))
+
+
+@register_format("yaml", ".yaml", "A list with one mapping per row.")
+def render(rows):
+    """Renders the rows as a YAML list of mappings."""
+    check_rows(rows)
+    if not rows:
+        return "[]\n"
+    columns = column_order(rows)
+    lines = []
+    for row in rows:
+        for index, column in enumerate(columns):
+            lines.append(("- " if index == 0 else "  ") + _text(column) + ": " + _scalar(row[column]))
+    return "\n".join(lines) + "\n"
+@@@ reportkit/formats/__init__.py
+"""The registry of output formats. The command line reads FORMATS and nothing else."""
+
+import importlib
+from dataclasses import dataclass
+from typing import Callable
+
+from ..errors import ReportError
+
+_MODULES = ("csv_fmt", "html_fmt", "json_fmt", "markdown_fmt", "ndjson_fmt", "text_fmt", "tsv_fmt", "yaml_fmt")
+
+FORMATS = {}
+
+
+@dataclass(frozen=True)
+class Format:
+    name: str
+    extension: str
+    description: str
+    render: Callable
+
+
+def register_format(name, extension, description):
+    """Decorator that adds a render function to FORMATS under a name."""
+
+    def decorator(func):
+        FORMATS[name] = Format(name, extension, description, func)
+        return func
+
+    return decorator
+
+
+def load_formats():
+    """Imports every module in _MODULES, which registers their formats, and returns FORMATS."""
+    for module in _MODULES:
+        importlib.import_module(__name__ + "." + module)
+    return FORMATS
+
+
+def get_format(name):
+    """Returns the registered format with this name or raises E_UNKNOWN_FORMAT."""
+    formats = load_formats()
+    if name not in formats:
+        raise ReportError("E_UNKNOWN_FORMAT", "unknown format " + name + ", choose one of " + ", ".join(sorted(formats)))
+    return formats[name]
+@@@ docs/formats.md
+# Output formats
+
+| Name | Extension | Notes |
+|---|---|---|
+| csv | .csv | Comma separated, with a header line |
+| html | .html | One table, values escaped |
+| json | .json | A list of objects, indented by two spaces |
+| markdown | .markdown | A pipe table |
+| ndjson | .ndjson | One JSON object per line |
+| text | .text | Columns padded to equal width |
+| tsv | .tsv | Tab separated, with a header line |
+| yaml | .yaml | A list with one mapping per row |
+
+Every format has a test file `tests/test_format_<name>.py` with a test of the output and a test that rows holding a list or a dict raise `E_BAD_ROWS`.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- report: Added the yaml output format.
+- report: Added the ndjson output format.
+
+## 0.3.0
+
+- report: Added the text output format.
+- report: Added the html output format.
+
+## 0.2.0
+
+- report: Added the markdown output format.
+- report: Added the tsv output format.
+
+## 0.1.0
+
+- report: First release with the json and csv output formats.
+@@@ tests/test_format_yaml.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class YamlFormatTest(unittest.TestCase):
+    def test_output(self):
+        rows = [{"a": 1, "b": "x", "c": "true"}]
+        self.assertEqual(get_format("yaml").render(rows), '- a: 1\n  b: x\n  c: "true"\n')
+
+    def test_empty(self):
+        self.assertEqual(get_format("yaml").render([]), "[]\n")
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("yaml").render([{"a": [1]}])
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")

@@ -1,0 +1,479 @@
+@@@ README.md
+# settingskit
+
+Settings for a small service. `load_settings()` reads defaults, then the `[app]` section of an ini file,
+then environment variables, and returns a `Settings` object.
+
+```
+python -m settingskit show
+```
+
+See `docs/settings.md` and `docs/http.md`. Read `CONTRIBUTING.md` before you change the code.
+@@@ CONTRIBUTING.md
+# Contributing
+
+Run the tests from the project folder with `python -m unittest discover -s tests -t .`.
+
+## Adding a setting
+
+Look at `cache_ttl_seconds` and `max_connections` first.
+
+1. Add `Setting(name, kind, default, validator, doc)` to `SETTINGS` in `settingskit/schema.py`. The list is sorted by name.
+   The name is lowercase words joined by underscores. `kind` is `"str"`, `"int"` or `"bool"`. `doc` is one sentence.
+2. The `validator` is a function from `settingskit/validators.py`. A setting that counts seconds uses `positive_int`.
+   Never check a value in the code that uses the setting. Validators raise `ConfigError` with the code `E_CONFIG_INVALID`
+   and the name of the setting.
+3. The environment variable is `APP_` followed by the name in upper case. The loader derives it, so nothing is registered.
+4. Add the setting to `.env.example` as two lines, a comment with the `doc` sentence and then `APP_<NAME>=<default>`.
+   Add it to `settings.example.ini` under `[app]` as `<name> = <default>`. Both files are sorted by name.
+5. Add one row to the table in `docs/settings.md`: setting, environment variable, type, default, notes.
+   The notes are the `doc` sentence. The table is sorted by name.
+6. Code that needs a setting receives the `Settings` object and reads `settings.<name>`. Only `settingskit/loader.py` reads
+   `os.environ`. A page in `docs/` that states a value the setting now controls must be changed to describe the setting.
+7. Add one line under `## Unreleased` in `CHANGELOG.md` in the form `- settings: Added <name>.`
+8. Add `tests/test_setting_<name>.py` with a test of the default, a test of the environment variable and a test that an
+   invalid value raises `ConfigError`.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- settings: Added service_name.
+
+## 0.2.0
+
+- settings: Added enable_metrics.
+- settings: Added log_level.
+
+## 0.1.0
+
+- settings: First release with api_token, cache_ttl_seconds, database_url, max_connections and port.
+@@@ .env.example
+# The token sent with every request.
+APP_API_TOKEN=
+# How long a cached value is kept, in seconds.
+APP_CACHE_TTL_SECONDS=300
+# Where the service stores its data.
+APP_DATABASE_URL=sqlite:///app.db
+# Turns the metrics endpoint on or off.
+APP_ENABLE_METRICS=false
+# The least severe level that is logged.
+APP_LOG_LEVEL=info
+# The most connections open at once.
+APP_MAX_CONNECTIONS=20
+# The port the service listens on.
+APP_PORT=8080
+# The name shown in log lines.
+APP_SERVICE_NAME=settingskit
+@@@ settings.example.ini
+[app]
+api_token =
+cache_ttl_seconds = 300
+database_url = sqlite:///app.db
+enable_metrics = false
+log_level = info
+max_connections = 20
+port = 8080
+service_name = settingskit
+@@@ docs/settings.md
+# Settings
+
+Each setting can be set in the `[app]` section of an ini file and by an environment variable. The environment wins.
+
+| Setting | Environment variable | Type | Default | Notes |
+|---|---|---|---|---|
+| api_token | APP_API_TOKEN | str | (empty) | The token sent with every request. |
+| cache_ttl_seconds | APP_CACHE_TTL_SECONDS | int | 300 | How long a cached value is kept, in seconds. |
+| database_url | APP_DATABASE_URL | str | sqlite:///app.db | Where the service stores its data. |
+| enable_metrics | APP_ENABLE_METRICS | bool | false | Turns the metrics endpoint on or off. |
+| log_level | APP_LOG_LEVEL | str | info | The least severe level that is logged. |
+| max_connections | APP_MAX_CONNECTIONS | int | 20 | The most connections open at once. |
+| port | APP_PORT | int | 8080 | The port the service listens on. |
+| service_name | APP_SERVICE_NAME | str | settingskit | The name shown in log lines. |
+
+`api_token` and `database_url` are secrets: `settings show` prints `***` for them.
+@@@ docs/http.md
+# The HTTP client
+
+`fetch(url, settings)` in `settingskit/http_client.py` downloads a URL and returns the body as text.
+
+The request gives up after 10 seconds. The call raises the error of the opener when that happens.
+
+The client sends the `api_token` setting in the `Authorization` header when it is not empty.
+@@@ settingskit/__init__.py
+"""settingskit: settings for a small service."""
+@@@ settingskit/__main__.py
+import sys
+
+from .cli import main
+
+sys.exit(main(sys.argv[1:]))
+@@@ settingskit/errors.py
+"""The error raised for a bad setting."""
+
+
+class ConfigError(Exception):
+    """A setting has a value that is not allowed. code is always E_CONFIG_INVALID."""
+
+    def __init__(self, key, message):
+        super().__init__(key + ": " + message)
+        self.code = "E_CONFIG_INVALID"
+        self.key = key
+        self.message = message
+@@@ settingskit/validators.py
+"""Validators for settings. Each takes the setting name and the parsed value and raises ConfigError."""
+
+from .errors import ConfigError
+
+
+def anything(name, value):
+    """Accepts every value."""
+
+
+def positive_int(name, value):
+    """Accepts an integer greater than zero."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigError(name, "must be a whole number greater than zero")
+
+
+def port(name, value):
+    """Accepts a port number from 1 to 65535."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+        raise ConfigError(name, "must be a port number from 1 to 65535")
+
+
+def log_level(name, value):
+    """Accepts debug, info, warning or error."""
+    if value not in ("debug", "info", "warning", "error"):
+        raise ConfigError(name, "must be debug, info, warning or error")
+@@@ settingskit/schema.py
+"""The list of settings. The loader, the docs checks and the command line all read SETTINGS."""
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from .validators import anything, log_level, port, positive_int
+
+
+@dataclass(frozen=True)
+class Setting:
+    name: str
+    kind: str
+    default: Any
+    validator: Callable
+    doc: str
+    secret: bool = False
+
+
+SETTINGS = [
+    Setting("api_token", "str", "", anything, "The token sent with every request.", secret=True),
+    Setting("cache_ttl_seconds", "int", 300, positive_int, "How long a cached value is kept, in seconds."),
+    Setting("database_url", "str", "sqlite:///app.db", anything, "Where the service stores its data.", secret=True),
+    Setting("enable_metrics", "bool", False, anything, "Turns the metrics endpoint on or off."),
+    Setting("log_level", "str", "info", log_level, "The least severe level that is logged."),
+    Setting("max_connections", "int", 20, positive_int, "The most connections open at once."),
+    Setting("port", "int", 8080, port, "The port the service listens on."),
+    Setting("service_name", "str", "settingskit", anything, "The name shown in log lines."),
+]
+@@@ settingskit/loader.py
+"""Loads settings from defaults, an ini file and the environment."""
+
+import configparser
+import os
+
+from .errors import ConfigError
+from .schema import SETTINGS
+
+
+class Settings:
+    """The loaded values. Read them as attributes: settings.port."""
+
+    def __init__(self, values):
+        self._values = dict(values)
+
+    def __getattr__(self, name):
+        try:
+            return self._values[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def as_dict(self):
+        """Returns a copy of every value."""
+        return dict(self._values)
+
+
+def env_name(name):
+    """Returns the environment variable of a setting: APP_ and the upper case name."""
+    return "APP_" + name.upper()
+
+
+def read_ini(path):
+    """Returns the [app] section of an ini file as a dict, or an empty dict when there is no file."""
+    if not path or not os.path.exists(path):
+        return {}
+    parser = configparser.ConfigParser()
+    parser.read(path, encoding="utf-8")
+    return dict(parser["app"]) if parser.has_section("app") else {}
+
+
+def parse_value(setting, raw):
+    """Converts the text of a setting to its kind or raises ConfigError."""
+    if setting.kind == "int":
+        try:
+            return int(raw)
+        except ValueError:
+            raise ConfigError(setting.name, "must be a whole number")
+    if setting.kind == "bool":
+        if raw.lower() in ("true", "1", "yes"):
+            return True
+        if raw.lower() in ("false", "0", "no", ""):
+            return False
+        raise ConfigError(setting.name, "must be true or false")
+    return raw
+
+
+def load_settings(env=None, ini_path=None):
+    """Builds Settings from defaults, then the ini file, then the environment, validating every value."""
+    env = os.environ if env is None else env
+    file_values = read_ini(ini_path)
+    values = {}
+    for setting in SETTINGS:
+        raw = env.get(env_name(setting.name))
+        if raw is None:
+            raw = file_values.get(setting.name)
+        value = setting.default if raw is None else parse_value(setting, raw)
+        setting.validator(setting.name, value)
+        values[setting.name] = value
+    return Settings(values)
+@@@ settingskit/http_client.py
+"""A minimal HTTP client."""
+
+from urllib.request import Request, urlopen
+
+
+def fetch(url, settings, opener=urlopen):
+    """Downloads a URL and returns the body as text. The opener is a stand in for urlopen in tests."""
+    headers = {}
+    if settings.api_token:
+        headers["Authorization"] = "Bearer " + settings.api_token
+    with opener(Request(url, headers=headers), timeout=10) as response:
+        return response.read().decode("utf-8")
+@@@ settingskit/cli.py
+"""The command line: settings show."""
+
+import argparse
+
+from .loader import load_settings
+from .schema import SETTINGS
+
+
+def build_parser():
+    """Builds the argument parser."""
+    parser = argparse.ArgumentParser(prog="settingskit")
+    commands = parser.add_subparsers(dest="command", required=True)
+    show = commands.add_parser("show")
+    show.add_argument("--ini")
+    return parser
+
+
+def main(argv):
+    """Prints name=value for every setting, with secrets replaced by ***."""
+    args = build_parser().parse_args(argv)
+    settings = load_settings(ini_path=args.ini)
+    for setting in SETTINGS:
+        value = "***" if setting.secret else getattr(settings, setting.name)
+        print(setting.name + "=" + str(value))
+    return 0
+@@@ tests/__init__.py
+@@@ tests/test_cli.py
+import io
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+from settingskit.cli import main
+
+
+class CliTest(unittest.TestCase):
+    def test_show_masks_secrets(self):
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", {"APP_API_TOKEN": "abc"}), redirect_stdout(out):
+            self.assertEqual(main(["show"]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertIn("api_token=***", lines)
+        self.assertIn("port=8080", lines)
+@@@ tests/test_loader.py
+import os
+import tempfile
+import unittest
+
+from settingskit.errors import ConfigError
+from settingskit.loader import env_name, load_settings
+
+
+class LoaderTest(unittest.TestCase):
+    def test_env_name(self):
+        self.assertEqual(env_name("cache_ttl_seconds"), "APP_CACHE_TTL_SECONDS")
+
+    def test_ini_then_env(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "s.ini")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("[app]\nport = 9000\nlog_level = debug\n")
+            self.assertEqual(load_settings({}, path).port, 9000)
+            self.assertEqual(load_settings({"APP_PORT": "9100"}, path).port, 9100)
+            self.assertEqual(load_settings({"APP_PORT": "9100"}, path).log_level, "debug")
+
+    def test_bad_value_names_the_key(self):
+        with self.assertRaises(ConfigError) as ctx:
+            load_settings({"APP_PORT": "x"})
+        self.assertEqual(ctx.exception.key, "port")
+@@@ tests/test_http_client.py
+import unittest
+
+from settingskit.http_client import fetch
+from settingskit.loader import load_settings
+
+
+class FakeResponse:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return b"hello"
+
+
+class HttpClientTest(unittest.TestCase):
+    def test_fetch_sends_the_token(self):
+        seen = {}
+
+        def opener(request, timeout):
+            seen["auth"] = request.get_header("Authorization")
+            return FakeResponse()
+
+        self.assertEqual(fetch("http://x", load_settings({"APP_API_TOKEN": "t"}), opener), "hello")
+        self.assertEqual(seen["auth"], "Bearer t")
+@@@ tests/test_setting_api_token.py
+import unittest
+
+from settingskit.loader import load_settings
+
+
+class ApiTokenTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).api_token, "")
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_API_TOKEN": "t"}).api_token, "t")
+@@@ tests/test_setting_cache_ttl_seconds.py
+import unittest
+
+from settingskit.errors import ConfigError
+from settingskit.loader import load_settings
+
+
+class CacheTtlTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).cache_ttl_seconds, 300)
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_CACHE_TTL_SECONDS": "60"}).cache_ttl_seconds, 60)
+
+    def test_invalid(self):
+        with self.assertRaises(ConfigError):
+            load_settings({"APP_CACHE_TTL_SECONDS": "0"})
+@@@ tests/test_setting_database_url.py
+import unittest
+
+from settingskit.loader import load_settings
+
+
+class DatabaseUrlTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).database_url, "sqlite:///app.db")
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_DATABASE_URL": "x"}).database_url, "x")
+@@@ tests/test_setting_enable_metrics.py
+import unittest
+
+from settingskit.errors import ConfigError
+from settingskit.loader import load_settings
+
+
+class EnableMetricsTest(unittest.TestCase):
+    def test_default(self):
+        self.assertIs(load_settings({}).enable_metrics, False)
+
+    def test_env(self):
+        self.assertIs(load_settings({"APP_ENABLE_METRICS": "true"}).enable_metrics, True)
+
+    def test_invalid(self):
+        with self.assertRaises(ConfigError):
+            load_settings({"APP_ENABLE_METRICS": "maybe"})
+@@@ tests/test_setting_log_level.py
+import unittest
+
+from settingskit.errors import ConfigError
+from settingskit.loader import load_settings
+
+
+class LogLevelTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).log_level, "info")
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_LOG_LEVEL": "error"}).log_level, "error")
+
+    def test_invalid(self):
+        with self.assertRaises(ConfigError):
+            load_settings({"APP_LOG_LEVEL": "loud"})
+@@@ tests/test_setting_max_connections.py
+import unittest
+
+from settingskit.errors import ConfigError
+from settingskit.loader import load_settings
+
+
+class MaxConnectionsTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).max_connections, 20)
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_MAX_CONNECTIONS": "5"}).max_connections, 5)
+
+    def test_invalid(self):
+        with self.assertRaises(ConfigError):
+            load_settings({"APP_MAX_CONNECTIONS": "-1"})
+@@@ tests/test_setting_port.py
+import unittest
+
+from settingskit.errors import ConfigError
+from settingskit.loader import load_settings
+
+
+class PortTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).port, 8080)
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_PORT": "80"}).port, 80)
+
+    def test_invalid(self):
+        with self.assertRaises(ConfigError):
+            load_settings({"APP_PORT": "70000"})
+@@@ tests/test_setting_service_name.py
+import unittest
+
+from settingskit.loader import load_settings
+
+
+class ServiceNameTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).service_name, "settingskit")
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_SERVICE_NAME": "x"}).service_name, "x")

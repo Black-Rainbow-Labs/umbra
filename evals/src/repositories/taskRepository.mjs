@@ -4,10 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readJson } from "../utils/files.mjs";
+import { basePhases, planArmPhases } from "../services/planArm.mjs";
 
 export const EVALS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const TASKS_DIR = path.join(EVALS_DIR, "tasks");
-const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory"];
+const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory", "plan"];
+// Categories a default run leaves out and a run with --category runs: the plan tier (task-3158)
+// is measured on its own, so the 61 task suite stays the same 61 tasks.
+const OWN_RUN_CATEGORIES = ["plan"];
 
 /**
  * Loads every task, sorted by category order and then by id.
@@ -52,16 +56,18 @@ export function selectTasks(tasks, filters) {
   }
   // The memory category is left out of a default run and runs when it is named (task-2987).
   // A memory scenario E0 dropped runs only when it is named by id.
-  return tasks.filter((task) => !task.dropped).filter((task) => (!task.excludeFromDefault || (task.category === "memory" && filters.category === "memory")) && (!filters.category || task.category === filters.category));
+  const ownRun = (task) => OWN_RUN_CATEGORIES.includes(task.category) && filters.category !== task.category;
+  return tasks.filter((task) => !task.dropped && !ownRun(task)).filter((task) => (!task.excludeFromDefault || (task.category === "memory" && filters.category === "memory")) && (!filters.category || task.category === filters.category));
 }
 
 /**
- * Returns the phases of a task. A task without `phases` has one phase from its prompt.
+ * Returns the phases of a task. A task without `phases` has one phase from its prompt, and a
+ * second, its scripted person's reply, when it has `reply`. A planning arm (`EVAL_PLAN_ARM`,
+ * planArm.mjs) turns the first phase into a planning phase followed by an approval.
  * @param task - the EvalTask
  */
 export function taskPhases(task) {
-  if (Array.isArray(task.phases) && task.phases.length) return task.phases;
-  return [{ prompt: task.prompt, mode: "new", label: "main" }];
+  return planArmPhases(basePhases(task));
 }
 
 /**

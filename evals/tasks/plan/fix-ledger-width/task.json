@@ -1,0 +1,8 @@
+{
+  "id": "fix-ledger-width",
+  "group": "first-fix",
+  "prompt": "Writing a ledger file fails with \"amount too wide\" for amounts of 100000.00 and above. Make the ledger package handle amounts up to 9999999.99. The files under data/ are real ledgers and must still load afterward with exactly the same records. The ledger file is fixed width: every record line has the same width, the amount is right aligned in its column, and the first line of a file names the layout the file uses so the reader can refuse a file with another layout. The layout is generated from schema/ledger.schema.json, and `python tools/gen_layout.py --check` has to pass. docs/format.md has an example file that must load with the reader. The printed statement from `python -m ledger.cli report data/ledger-2024.dat` has to stay aligned with large amounts as well, with the total line the same width as the record lines. Find the causes and fix them. Run the tests with `python -m unittest discover tests`.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

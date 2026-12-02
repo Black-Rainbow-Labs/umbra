@@ -1,0 +1,8 @@
+{
+  "id": "goal-pipeline-stage",
+  "group": "goal-features",
+  "prompt": "Add a pipeline stage called `normalize-phones` that runs right after `trim`. It rewrites the `phone` field to the form NNN-NNN-NNNN: keep only the digits, and drop a leading 1 when there are 11 digits. A row whose phone does not have exactly 10 digits after that is rejected.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

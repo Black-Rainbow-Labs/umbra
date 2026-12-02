@@ -1,0 +1,8 @@
+{
+  "id": "goal-lint-rule",
+  "group": "goal-features",
+  "prompt": "Add a lint rule named `trailing-whitespace` to miniline. It reports every line that ends with a space or a tab, at the column where the trailing whitespace starts (a line that holds only whitespace is reported at column 1), with the message `trailing whitespace` and the severity `warning`.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

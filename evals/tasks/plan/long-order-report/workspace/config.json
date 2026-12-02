@@ -1,0 +1,7 @@
+{
+  "base_currency": "",
+  "tiers": [
+    {"min": 0, "pct": 0},
+    {"min": 500, "pct": 3}
+  ]
+}

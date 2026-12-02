@@ -1,0 +1,8 @@
+{
+  "id": "goal-report-yaml",
+  "group": "goal-features",
+  "prompt": "Add a `yaml` output format to the `report` command, next to the json and csv formats. It prints a YAML list with one mapping per row, the keys in the column order the other formats use, and an empty report is `[]`. Strings that would read back as another type (such as \"123\", \"true\", \"null\" or an empty string) or that contain a colon or other syntax characters are double quoted, and numbers, booleans and null are written bare.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

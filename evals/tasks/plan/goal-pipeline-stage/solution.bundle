@@ -1,0 +1,112 @@
+@@@ src/stages/normalize-phones.mjs
+import { fieldOf, finish } from "../stage-util.mjs";
+import { reject } from "../reject.mjs";
+
+const name = "normalize-phones";
+
+/**
+ * Returns a phone number as NNN-NNN-NNNN, or null when it does not have 10 digits after a leading 1 is dropped.
+ * @param value - the phone value
+ */
+function formatPhone(value) {
+  const digits = String(value).replace(/\D/g, "");
+  const local = digits.length === 11 && digits[0] === "1" ? digits.slice(1) : digits;
+  return local.length === 10 ? local.slice(0, 3) + "-" + local.slice(3, 6) + "-" + local.slice(6) : null;
+}
+
+export default {
+  name,
+  run(rows, ctx) {
+    const field = fieldOf(ctx, "phone");
+    const kept = [];
+    const rejected = [];
+    for (const row of rows) {
+      if (row[field] === undefined) {
+        kept.push(row);
+        continue;
+      }
+      const phone = formatPhone(row[field]);
+      if (phone === null) rejected.push(reject(name, row, "bad-phone"));
+      else kept.push({ ...row, [field]: phone });
+    }
+    return finish(ctx, name, rows, kept, rejected);
+  },
+};
+@@@ src/stages/index.mjs
+// Every stage. The runner finds a stage by name only in STAGE_LIST.
+
+import capLengths from "./cap-lengths.mjs";
+import dedupeById from "./dedupe-by-id.mjs";
+import dropEmptyRows from "./drop-empty-rows.mjs";
+import lowercaseEmails from "./lowercase-emails.mjs";
+import normalizePhones from "./normalize-phones.mjs";
+import parseDates from "./parse-dates.mjs";
+import requireFields from "./require-fields.mjs";
+import trim from "./trim.mjs";
+
+export const STAGE_LIST = [capLengths, dedupeById, dropEmptyRows, lowercaseEmails, normalizePhones, parseDates, requireFields, trim];
+
+export const STAGES = Object.fromEntries(STAGE_LIST.map((stage) => [stage.name, stage]));
+@@@ pipeline.json
+{
+  "stages": ["trim", "normalize-phones", "lowercase-emails", "drop-empty-rows", "parse-dates", "require-fields", "dedupe-by-id", "cap-lengths"],
+  "options": {
+    "require-fields": { "fields": ["id", "name"] },
+    "cap-lengths": { "field": "name", "max": 40 }
+  }
+}
+@@@ docs/stages.md
+# Stages
+
+The stages run in the order of this table, which is the order of the `stages` array in `pipeline.json`.
+
+| Stage | Reads | Notes |
+|---|---|---|
+| trim | every string field | Removes spaces at both ends |
+| normalize-phones | phone | Writes the number as NNN-NNN-NNNN, rejects numbers without 10 digits |
+| lowercase-emails | email | Changes the address to lower case |
+| drop-empty-rows | every field | Rejects a row whose values are all empty |
+| parse-dates | date | Changes MM/DD/YYYY to YYYY-MM-DD, rejects other formats |
+| require-fields | fields from the options | Rejects a row that has no value for one of them |
+| dedupe-by-id | id | Keeps the first row with an id and rejects the later ones |
+| cap-lengths | name | Cuts the value to the longest allowed length |
+
+A stage that reads one field takes its name from `options.field` in `pipeline.json`. A row without that field passes through unchanged.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- stage: Added normalize-phones.
+- stage: Added cap-lengths.
+
+## 0.5.0
+
+- stage: Added dedupe-by-id.
+- stage: Added require-fields.
+
+## 0.4.0
+
+- stage: Added parse-dates.
+- stage: Added drop-empty-rows.
+
+## 0.3.0
+
+- stage: Added lowercase-emails.
+
+## 0.2.0
+
+- stage: Added trim.
+@@@ test/normalize-phones.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import stage from "../src/stages/normalize-phones.mjs";
+import { runStage } from "./helpers.mjs";
+
+test("formats a phone number", () => {
+  assert.deepEqual(runStage(stage, [{ phone: "+1 (555) 123-4567" }]).rows, [{ phone: "555-123-4567" }]);
+});
+
+test("rejects a short number", () => {
+  assert.equal(runStage(stage, [{ phone: "12345" }]).rejected[0].reason, "normalize-phones:bad-phone");
+});

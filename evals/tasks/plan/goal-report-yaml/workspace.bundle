@@ -1,0 +1,489 @@
+@@@ README.md
+# reportkit
+
+A small command line tool that reads rows from a JSON file and prints them as a report.
+
+```
+python -m reportkit report sample/sales.json --format json
+python -m reportkit report --list-formats
+```
+
+See `docs/cli.md` for the options and `docs/formats.md` for the output formats.
+@@@ CONTRIBUTING.md
+# Contributing
+
+Run the tests from the project folder with `python -m unittest discover -s tests -t .`.
+
+## Adding an output format
+
+Every output format is added the same way. Look at an existing one, such as `reportkit/formats/tsv_fmt.py`.
+
+1. Create `reportkit/formats/<name>_fmt.py`. It holds one function `render(rows)` that returns the
+   whole report as a string ending in a newline. Decorate it with `@register_format(name, extension, description)`.
+   The extension is a dot followed by the format name, for example `.tsv`. The description is one short sentence.
+2. Add the module name to `_MODULES` in `reportkit/formats/__init__.py`. A module that is not listed there is never loaded.
+3. The first line of `render` calls `check_rows(rows)` from `reportkit/formats/_common.py`. Use `column_order(rows)`
+   for the column order so every format lists columns the same way.
+4. Report failures by raising `ReportError` with a code from `reportkit/errors.py`. Never raise `ValueError` or print and exit.
+   The command line turns the code into the exit status.
+5. Add one row to the table in `docs/formats.md`. The columns are name, extension and notes, and the rows are sorted by name.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- report: Added the ndjson output format.
+
+## 0.3.0
+
+- report: Added the text output format.
+- report: Added the html output format.
+
+## 0.2.0
+
+- report: Added the markdown output format.
+- report: Added the tsv output format.
+
+## 0.1.0
+
+- report: First release with the json and csv output formats.
+@@@ docs/cli.md
+# Command line
+
+```
+python -m reportkit report SOURCE --format NAME
+python -m reportkit report --list-formats
+```
+
+`SOURCE` is a JSON file that holds a list of objects. All objects have the same keys and only scalar values.
+
+`--format` picks the output format and defaults to `json`. `--list-formats` prints one line for every format
+with its name, extension and description.
+
+Exit status: 0 on success. A `ReportError` ends the run with the exit status of its code, listed in `reportkit/errors.py`,
+and prints `error [CODE]: message` on standard error.
+@@@ docs/formats.md
+# Output formats
+
+| Name | Extension | Notes |
+|---|---|---|
+| csv | .csv | Comma separated, with a header line |
+| html | .html | One table, values escaped |
+| json | .json | A list of objects, indented by two spaces |
+| markdown | .markdown | A pipe table |
+| ndjson | .ndjson | One JSON object per line |
+| text | .text | Columns padded to equal width |
+| tsv | .tsv | Tab separated, with a header line |
+
+Every format has a test file `tests/test_format_<name>.py` with a test of the output and a test that rows holding a list or a dict raise `E_BAD_ROWS`.
+@@@ sample/sales.json
+[
+  {"region": "north", "units": 12, "price": 3.5, "active": true, "note": null},
+  {"region": "south west", "units": 7, "price": 10.0, "active": false, "note": "rush: call first"},
+  {"region": "east", "units": 0, "price": 0.25, "active": true, "note": "123"}
+]
+@@@ reportkit/__init__.py
+"""reportkit: print rows as a report."""
+
+__version__ = "0.3.0"
+@@@ reportkit/__main__.py
+import sys
+
+from .cli import main
+
+sys.exit(main(sys.argv[1:]))
+@@@ reportkit/errors.py
+"""Errors raised by reportkit. Every error carries a code from CODES."""
+
+CODES = {
+    "E_BAD_ROWS": 2,
+    "E_UNKNOWN_FORMAT": 2,
+    "E_SOURCE_READ": 3,
+}
+
+
+class ReportError(Exception):
+    """An expected failure. The command line prints the code and exits with the status of the code."""
+
+    def __init__(self, code, message):
+        if code not in CODES:
+            raise ValueError("unknown error code: " + code)
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.exit_code = CODES[code]
+@@@ reportkit/sources.py
+"""Reading rows from a file."""
+
+import json
+
+from .errors import ReportError
+
+
+def load_rows(path):
+    """Reads a JSON file holding a list of objects and returns the list."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError) as error:
+        raise ReportError("E_SOURCE_READ", "cannot read " + str(path) + ": " + str(error))
+@@@ reportkit/cli.py
+"""The command line: report SOURCE --format NAME."""
+
+import argparse
+import sys
+
+from .errors import ReportError
+from .formats import get_format, load_formats
+from .sources import load_rows
+
+
+def build_parser():
+    """Builds the argument parser for the report command."""
+    parser = argparse.ArgumentParser(prog="reportkit")
+    commands = parser.add_subparsers(dest="command", required=True)
+    report = commands.add_parser("report", help="print rows as a report")
+    report.add_argument("source", nargs="?")
+    report.add_argument("--format", default="json")
+    report.add_argument("--list-formats", action="store_true")
+    return parser
+
+
+def list_formats():
+    """Prints one line for every registered format."""
+    for fmt in sorted(load_formats().values(), key=lambda item: item.name):
+        print(fmt.name + "\t" + fmt.extension + "\t" + fmt.description)
+
+
+def run_report(args):
+    """Loads the source rows and prints them in the chosen format."""
+    if args.list_formats:
+        list_formats()
+        return 0
+    if not args.source:
+        raise ReportError("E_SOURCE_READ", "a source file is required")
+    fmt = get_format(args.format)
+    sys.stdout.write(fmt.render(load_rows(args.source)))
+    return 0
+
+
+def main(argv):
+    """Runs the command line and returns the exit status."""
+    args = build_parser().parse_args(argv)
+    try:
+        return run_report(args)
+    except ReportError as error:
+        print("error [" + error.code + "]: " + error.message, file=sys.stderr)
+        return error.exit_code
+@@@ reportkit/formats/__init__.py
+"""The registry of output formats. The command line reads FORMATS and nothing else."""
+
+import importlib
+from dataclasses import dataclass
+from typing import Callable
+
+from ..errors import ReportError
+
+_MODULES = ("csv_fmt", "html_fmt", "json_fmt", "markdown_fmt", "ndjson_fmt", "text_fmt", "tsv_fmt")
+
+FORMATS = {}
+
+
+@dataclass(frozen=True)
+class Format:
+    name: str
+    extension: str
+    description: str
+    render: Callable
+
+
+def register_format(name, extension, description):
+    """Decorator that adds a render function to FORMATS under a name."""
+
+    def decorator(func):
+        FORMATS[name] = Format(name, extension, description, func)
+        return func
+
+    return decorator
+
+
+def load_formats():
+    """Imports every module in _MODULES, which registers their formats, and returns FORMATS."""
+    for module in _MODULES:
+        importlib.import_module(__name__ + "." + module)
+    return FORMATS
+
+
+def get_format(name):
+    """Returns the registered format with this name or raises E_UNKNOWN_FORMAT."""
+    formats = load_formats()
+    if name not in formats:
+        raise ReportError("E_UNKNOWN_FORMAT", "unknown format " + name + ", choose one of " + ", ".join(sorted(formats)))
+    return formats[name]
+@@@ reportkit/formats/_common.py
+"""Helpers every output format uses."""
+
+from ..errors import ReportError
+
+
+def check_rows(rows):
+    """Raises E_BAD_ROWS unless rows is a list of objects with the same keys and only scalar values."""
+    if not isinstance(rows, list):
+        raise ReportError("E_BAD_ROWS", "the rows must be a list")
+    first = None
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ReportError("E_BAD_ROWS", "row " + str(index) + " is not an object")
+        if first is None:
+            first = set(row)
+        elif set(row) != first:
+            raise ReportError("E_BAD_ROWS", "row " + str(index) + " has different columns")
+        for key, value in row.items():
+            if isinstance(value, (list, dict)):
+                raise ReportError("E_BAD_ROWS", "row " + str(index) + " column " + key + " is not a scalar")
+
+
+def column_order(rows):
+    """Returns the column names in the order they first appear."""
+    columns = []
+    for row in rows:
+        for key in row:
+            if key not in columns:
+                columns.append(key)
+    return columns
+@@@ reportkit/formats/json_fmt.py
+import json
+
+from . import register_format
+from ._common import check_rows
+
+
+@register_format("json", ".json", "A list of objects, indented by two spaces.")
+def render(rows):
+    """Renders the rows as indented JSON."""
+    check_rows(rows)
+    return json.dumps(rows, indent=2) + "\n"
+@@@ reportkit/formats/csv_fmt.py
+import csv
+import io
+
+from . import register_format
+from ._common import check_rows, column_order
+
+
+@register_format("csv", ".csv", "Comma separated values with a header line.")
+def render(rows):
+    """Renders the rows as CSV."""
+    check_rows(rows)
+    columns = column_order(rows)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow([row[column] for column in columns])
+    return out.getvalue()
+@@@ reportkit/formats/tsv_fmt.py
+from . import register_format
+from ._common import check_rows, column_order
+
+
+@register_format("tsv", ".tsv", "Tab separated values with a header line.")
+def render(rows):
+    """Renders the rows as TSV."""
+    check_rows(rows)
+    columns = column_order(rows)
+    lines = ["\t".join(columns)]
+    for row in rows:
+        lines.append("\t".join(str(row[column]) for column in columns))
+    return "\n".join(lines) + "\n"
+@@@ reportkit/formats/markdown_fmt.py
+from . import register_format
+from ._common import check_rows, column_order
+
+
+@register_format("markdown", ".markdown", "A pipe table.")
+def render(rows):
+    """Renders the rows as a Markdown pipe table."""
+    check_rows(rows)
+    columns = column_order(rows)
+    lines = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+    for row in rows:
+        lines.append("| " + " | ".join(str(row[column]) for column in columns) + " |")
+    return "\n".join(lines) + "\n"
+@@@ reportkit/formats/html_fmt.py
+import html
+
+from . import register_format
+from ._common import check_rows, column_order
+
+
+@register_format("html", ".html", "One table with the values escaped.")
+def render(rows):
+    """Renders the rows as an HTML table."""
+    check_rows(rows)
+    columns = column_order(rows)
+    lines = ["<table>", "<tr>" + "".join("<th>" + html.escape(c) + "</th>" for c in columns) + "</tr>"]
+    for row in rows:
+        lines.append("<tr>" + "".join("<td>" + html.escape(str(row[c])) + "</td>" for c in columns) + "</tr>")
+    lines.append("</table>")
+    return "\n".join(lines) + "\n"
+@@@ reportkit/formats/ndjson_fmt.py
+import json
+
+from . import register_format
+from ._common import check_rows
+
+
+@register_format("ndjson", ".ndjson", "One JSON object per line.")
+def render(rows):
+    """Renders every row as one line of JSON."""
+    check_rows(rows)
+    return "".join(json.dumps(row) + "\n" for row in rows)
+@@@ reportkit/formats/text_fmt.py
+from . import register_format
+from ._common import check_rows, column_order
+
+
+@register_format("text", ".text", "Columns padded to equal width.")
+def render(rows):
+    """Renders the rows as padded plain text columns."""
+    check_rows(rows)
+    columns = column_order(rows)
+    cells = [columns] + [[str(row[c]) for c in columns] for row in rows]
+    widths = [max(len(line[i]) for line in cells) for i in range(len(columns))]
+    return "".join("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(line)).rstrip() + "\n" for line in cells)
+@@@ tests/__init__.py
+@@@ tests/test_cli.py
+import io
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+from reportkit.cli import main
+
+
+class CliTest(unittest.TestCase):
+    def run_cli(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_json_report(self):
+        code, out, _ = self.run_cli(["report", "sample/sales.json", "--format", "json"])
+        self.assertEqual(code, 0)
+        self.assertIn('"region": "north"', out)
+
+    def test_unknown_format_exit_status(self):
+        code, _, err = self.run_cli(["report", "sample/sales.json", "--format", "nope"])
+        self.assertEqual(code, 2)
+        self.assertIn("E_UNKNOWN_FORMAT", err)
+
+    def test_list_formats(self):
+        code, out, _ = self.run_cli(["report", "--list-formats"])
+        self.assertEqual(code, 0)
+        self.assertIn("tsv\t.tsv\t", out)
+@@@ tests/test_format_json.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class JsonFormatTest(unittest.TestCase):
+    def test_output(self):
+        self.assertIn('"a": 1', get_format("json").render([{"a": 1}]))
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("json").render([{"a": [1]}])
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")
+@@@ tests/test_format_csv.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class CsvFormatTest(unittest.TestCase):
+    def test_output(self):
+        self.assertEqual(get_format("csv").render([{"a": 1, "b": "x"}]), "a,b\n1,x\n")
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("csv").render([{"a": {"b": 1}}])
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")
+@@@ tests/test_format_tsv.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class TsvFormatTest(unittest.TestCase):
+    def test_output(self):
+        self.assertEqual(get_format("tsv").render([{"a": 1, "b": "x"}]), "a\tb\n1\tx\n")
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("tsv").render([{"a": 1}, {"b": 2}])
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")
+@@@ tests/test_format_markdown.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class MarkdownFormatTest(unittest.TestCase):
+    def test_output(self):
+        self.assertEqual(get_format("markdown").render([{"a": 1}]), "| a |\n|---|\n| 1 |\n")
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("markdown").render("nope")
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")
+@@@ tests/test_format_html.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class HtmlFormatTest(unittest.TestCase):
+    def test_output(self):
+        self.assertIn("<td>a &lt; b</td>", get_format("html").render([{"a": "a < b"}]))
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("html").render([{"a": [1, 2]}])
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")
+@@@ tests/test_format_ndjson.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class NdjsonFormatTest(unittest.TestCase):
+    def test_output(self):
+        self.assertEqual(get_format("ndjson").render([{"a": 1}, {"a": 2}]), '{"a": 1}\n{"a": 2}\n')
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("ndjson").render([{"a": [1]}])
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")
+@@@ tests/test_format_text.py
+import unittest
+
+from reportkit.errors import ReportError
+from reportkit.formats import get_format
+
+
+class TextFormatTest(unittest.TestCase):
+    def test_output(self):
+        self.assertEqual(get_format("text").render([{"name": "ab", "n": 1}]), "name  n\nab    1\n")
+
+    def test_bad_rows(self):
+        with self.assertRaises(ReportError) as ctx:
+            get_format("text").render([{"a": [1]}])
+        self.assertEqual(ctx.exception.code, "E_BAD_ROWS")

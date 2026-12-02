@@ -16,6 +16,7 @@ import * as umbraAdapter from "../../agents/umbra.mjs";
 import * as piAdapter from "../../agents/pi.mjs";
 import * as claudeCodeAdapter from "../../agents/claudecode.mjs";
 import { frozenTaskDir, memoryArm, frozenId } from "./memoryCell.mjs";
+import { PLAN_ARM, checkPlanArm } from "./planArm.mjs";
 
 const ADAPTERS = { umbra: umbraAdapter, pi: piAdapter, claudecode: claudeCodeAdapter };
 
@@ -141,6 +142,7 @@ async function runJobs(jobs, parallel) {
  * @param options - { agents: string[], reps: number, taskIds: string[]|null, category: string|null, runId: string, parallel?: number }
  */
 export async function runEval(options) {
+  checkPlanArm();
   acquireRunLock(options.runId, lockFileFor());
   const adapters = adaptersFor(options.agents);
   const tasks = selectTasks(loadAllTasks(), { taskIds: options.taskIds, category: options.category });
@@ -149,7 +151,7 @@ export async function runEval(options) {
   const versions = agentVersions(options.agents);
   const parallel = IS_ANTHROPIC ? Math.max(1, Number(options.parallel || 1)) : 1;
   checkVersionsUnchanged(options.runId, versions);
-  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, upstream: IS_ANTHROPIC ? "anthropic" : "local", parallel, versions, ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
+  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, upstream: IS_ANTHROPIC ? "anthropic" : "local", parallel, versions, planArm: PLAN_ARM || null, ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
   console.log(`run ${options.runId}: ${tasks.length} tasks x ${adapters.length} agents x ${options.reps} reps`);
   if (!IS_ANTHROPIC) {
     const ping = await waitForIdleServer(model);

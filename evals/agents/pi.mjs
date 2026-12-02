@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonl, writeJson } from "../src/utils/files.mjs";
+import { PI_PLAN_PARAGRAPH } from "../src/services/planArm.mjs";
 
 export const name = "pi";
 const PROVIDER = "evalproxy";
@@ -42,7 +43,9 @@ export function buildLaunch(input) {
   const args = [PI_CLI, "-p", "--mode", "json", ...common];
   if (input.resume?.mode === "resume") args.push("--session", input.resume.sessionRef);
   if (input.resume?.mode === "fork") args.push("--fork", input.resume.sessionRef);
-  args.push("--", input.prompt);
+  // The planning phase of the approve arm (task-3158): pi has no plan mode, so it gets the
+  // paragraph its author recommends, with the plan kept in PLAN.md.
+  args.push("--", input.planPhase === "approve" ? `${PI_PLAN_PARAGRAPH}\n\n${input.prompt}` : input.prompt);
   return { command: process.execPath, args, env, cwd: input.workspaceDir, artifacts };
 }
 

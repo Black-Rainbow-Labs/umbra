@@ -1,0 +1,7 @@
+{
+  "fields": [
+    {"name": "name", "type": "str", "required": true},
+    {"name": "port", "type": "int", "required": true},
+    {"name": "debug", "type": "bool", "required": true}
+  ]
+}

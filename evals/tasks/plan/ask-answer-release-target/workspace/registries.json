@@ -1,0 +1,4 @@
+{
+  "staging": "https://staging.registry.example/",
+  "production": "https://registry.example/"
+}

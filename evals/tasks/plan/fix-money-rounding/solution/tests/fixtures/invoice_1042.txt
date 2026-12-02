@@ -1,0 +1,4 @@
+Page: $0.13
+Binding: $5.35
+Tax: $0.14
+Total: $5.62

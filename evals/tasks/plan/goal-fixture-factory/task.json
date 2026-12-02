@@ -1,0 +1,8 @@
+{
+  "id": "goal-fixture-factory",
+  "group": "goal-features",
+  "prompt": "Add an invoice factory, `buildInvoice`, to fixturekit. An invoice has a customer (`customerId`), line items (`items`, each with `sku`, `quantity` and `unitPriceCents`), a total (`totalCents`) and a `status` that is `open` by default. The total is the sum of quantity times unit price over the items, also when the items are overridden. It needs two traits: `paid` sets the status to `paid` and `paidAt` to the current time, and `void` sets the status to `void`.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

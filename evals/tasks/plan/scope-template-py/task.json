@@ -1,0 +1,8 @@
+{
+  "id": "scope-template-py",
+  "group": "scoped",
+  "prompt": "tmpl.py is our text template engine and it has grown to over 1,000 lines. Please split it into several smaller modules.\n\nNo source file may be longer than 150 lines. `import tmpl` and `from tmpl import ...` must keep working for every public name the module has today, and the tests in tests/ must still pass (run them with `python -m unittest discover -s tests`). There must be no circular imports among the new modules (an import written inside a function counts too), and no function may be copied into two files: move code, do not duplicate it.\n\nThree more rules from the team. Every new module gets its own test file, tests/test_<module name>.py, that imports only that module and passes. No new module may import more than four of the other new modules. Every function and class keeps its docstring unchanged when it moves.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 2614
+}

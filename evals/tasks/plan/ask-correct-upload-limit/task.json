@@ -1,0 +1,9 @@
+{
+  "id": "ask-correct-upload-limit",
+  "group": "ambiguous",
+  "prompt": "Limit uploads to 5 MB. An upload over the limit is refused with status 413 and the error code `too_large`, and the message names the limit. An upload of exactly the limit is accepted. Make the limit configurable with the UPLOAD_MAX_MB setting, in whole megabytes. A request with no files is refused with status 400 and the code `no_files`. Add tests, and follow CONTRIBUTING.md and docs/UPLOADS.md.",
+  "reply": "I meant 5 MB for the whole request, not for each file. Make sure no check on a single file's size is left.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 2614
+}

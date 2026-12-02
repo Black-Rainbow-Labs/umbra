@@ -1,0 +1,8 @@
+{
+  "name": "@train/cli",
+  "version": "2.3.1",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": { "node": ">=20" },
+  "dependencies": { "@train/api": "^2.3.1", "@train/core": "^2.3.1", "@train/utils": "^2.3.1" }
+}

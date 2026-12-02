@@ -1,0 +1,88 @@
+@@@ src/factories/invoice.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const invoice = makeFactory({
+  name: "invoice",
+  defaults: {
+    id: (ctx) => ctx.nextId("inv"),
+    customerId: (ctx) => ctx.ref("customer"),
+    items: [{ sku: "SKU-1", quantity: 1, unitPriceCents: 1000 }],
+    totalCents: 0,
+    status: "open",
+    createdAt: (ctx) => ctx.clock(),
+    paidAt: null,
+  },
+  traits: { paid: { status: "paid", paidAt: (ctx) => ctx.clock() }, void: { status: "void" } },
+  derive: (row) => ({ totalCents: row.items.reduce((sum, item) => sum + item.quantity * item.unitPriceCents, 0) }),
+});
+
+export const buildInvoice = (overrides, ctx, traitNames) => invoice.build(overrides, ctx, traitNames);
+@@@ src/factories/index.mjs
+// Every factory. A factory that is not exported here is never registered.
+
+export { buildAddress } from "./address.mjs";
+export { buildCoupon } from "./coupon.mjs";
+export { buildCustomer } from "./customer.mjs";
+export { buildInvoice } from "./invoice.mjs";
+export { buildOrder } from "./order.mjs";
+export { buildPayment } from "./payment.mjs";
+export { buildProduct } from "./product.mjs";
+export { buildReview } from "./review.mjs";
+export { buildShipment } from "./shipment.mjs";
+@@@ docs/factories.md
+# Factories
+
+| Factory | Builder | Fields | Traits |
+|---|---|---|---|
+| address | buildAddress | id, customerId, line1, city, postalCode | none |
+| coupon | buildCoupon | id, code, percentOff, expiresAt | expired |
+| customer | buildCustomer | id, name, email, tier, createdAt | vip |
+| invoice | buildInvoice | id, customerId, items, totalCents, status, createdAt, paidAt | paid, void |
+| order | buildOrder | id, customerId, items, totalCents, status, createdAt | shipped, cancelled |
+| payment | buildPayment | id, orderId, amountCents, createdAt, refundedAt | refunded |
+| product | buildProduct | id, sku, name, priceCents | onSale |
+| review | buildReview | id, productId, customerId, rating, body, createdAt | none |
+| shipment | buildShipment | id, orderId, carrier, trackingNumber, deliveredAt | delivered |
+
+`order.totalCents` is the sum of `quantity * unitPriceCents` over the items, also when the items are overridden.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- factory: Added invoice.
+- factory: Added coupon.
+
+## 0.3.0
+
+- factory: Added review.
+- factory: Added shipment.
+
+## 0.2.0
+
+- factory: Added payment.
+- factory: Added address.
+
+## 0.1.0
+
+- factory: First release with customer, product and order.
+@@@ test/invoice.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildInvoice } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults", () => {
+  const row = buildInvoice({}, fixedContext());
+  assert.equal(row.status, "open");
+  assert.equal(row.totalCents, 1000);
+});
+
+test("total follows overridden items", () => {
+  assert.equal(buildInvoice({ items: [{ sku: "A", quantity: 3, unitPriceCents: 100 }] }, fixedContext()).totalCents, 300);
+});
+
+test("traits", () => {
+  assert.equal(buildInvoice({}, fixedContext(), ["paid"]).paidAt, "2030-02-03T04:05:06.000Z");
+  assert.equal(buildInvoice({}, fixedContext(), ["void"]).status, "void");
+});

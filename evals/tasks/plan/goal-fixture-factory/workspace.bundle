@@ -1,0 +1,508 @@
+@@@ README.md
+# fixturekit
+
+Factories that build test rows. Every factory is made with `makeFactory`, takes overrides, and returns a frozen row.
+
+```js
+import { createContext, buildOrder } from "./src/index.mjs";
+const ctx = createContext();
+const order = buildOrder({ items: [{ sku: "A", quantity: 2, unitPriceCents: 500 }] }, ctx, ["shipped"]);
+```
+
+Run the tests with `node --test`. See `docs/factories.md` and read `CONTRIBUTING.md` before you change the code.
+@@@ package.json
+{
+  "name": "fixturekit",
+  "version": "0.3.0",
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}
+@@@ CONTRIBUTING.md
+# Contributing
+
+Run the tests with `node --test` from the project folder.
+
+## Adding a factory
+
+Look at `order.mjs` and `payment.mjs` first.
+
+1. The file `src/factories/<name>.mjs` exports the factory made with `makeFactory({ name, defaults, traits, derive })`
+   under the name, and a builder `build<Name>(overrides, ctx, traitNames)` that calls `<name>.build(...)`.
+   The name is one lower case word. `makeFactory` rejects an override key that is not a field and an unknown trait.
+2. `defaults` maps every field to a value or to a function `(ctx) => value`. A function runs only when the field is not
+   overridden. Ids come from `ctx.nextId("<prefix>")`, where the prefix is the first three letters of the name. Times come
+   from `ctx.clock()`. A field that points at another row is `ctx.ref("<factory name>")`, which builds that row and returns its id.
+   Never write an id by hand and never use `Date`, `Math.random` or `crypto`.
+3. Money is a whole number of cents and the field name ends with `Cents`. A field computed from other fields is returned
+   by `derive(row)`, which runs after the traits and the overrides.
+4. Traits are `{ traitName: { field: value } }`. A trait only sets fields that exist in `defaults`. A trait value can be a
+   function `(ctx) => value` too.
+5. Add `export { build<Name> } from "./<name>.mjs";` to `src/factories/index.mjs`, in alphabetical order. A factory that
+   is not exported there is never registered. `src/index.mjs` re-exports that file.
+6. Add one row to the table in `docs/factories.md`: factory, builder, fields and traits. Fields are the field names in
+   the order of `defaults`, separated by commas and a space. Traits are listed the same way, or `none`. The table is sorted by factory.
+7. Add one line under `## Unreleased` in `CHANGELOG.md` in the form `- factory: Added <name>.`
+8. Add `test/<name>.test.mjs` with a test of the defaults, a test of an override and a test of each trait.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- factory: Added coupon.
+
+## 0.3.0
+
+- factory: Added review.
+- factory: Added shipment.
+
+## 0.2.0
+
+- factory: Added payment.
+- factory: Added address.
+
+## 0.1.0
+
+- factory: First release with customer, product and order.
+@@@ docs/factories.md
+# Factories
+
+| Factory | Builder | Fields | Traits |
+|---|---|---|---|
+| address | buildAddress | id, customerId, line1, city, postalCode | none |
+| coupon | buildCoupon | id, code, percentOff, expiresAt | expired |
+| customer | buildCustomer | id, name, email, tier, createdAt | vip |
+| order | buildOrder | id, customerId, items, totalCents, status, createdAt | shipped, cancelled |
+| payment | buildPayment | id, orderId, amountCents, createdAt, refundedAt | refunded |
+| product | buildProduct | id, sku, name, priceCents | onSale |
+| review | buildReview | id, productId, customerId, rating, body, createdAt | none |
+| shipment | buildShipment | id, orderId, carrier, trackingNumber, deliveredAt | delivered |
+
+`order.totalCents` is the sum of `quantity * unitPriceCents` over the items, also when the items are overridden.
+@@@ src/errors.mjs
+// The error every factory raises for a misuse.
+
+export class FixtureError extends Error {
+  /**
+   * @param code - unknown_field, unknown_trait or unknown_factory
+   * @param message - what was wrong
+   */
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+@@@ src/registry.mjs
+// Every factory registers itself here when makeFactory runs.
+
+export const FACTORIES = {};
+
+/**
+ * Adds a factory under its name.
+ * @param factory - the object returned by makeFactory
+ */
+export function register(factory) {
+  FACTORIES[factory.name] = factory;
+}
+@@@ src/context.mjs
+// The context a build runs in: ids, the clock, references to other rows and a log of every row built.
+
+import { FACTORIES } from "./registry.mjs";
+import { FixtureError } from "./errors.mjs";
+
+/**
+ * Creates a context.
+ * @param options - { clock } where clock is a function that returns an ISO time
+ */
+export function createContext(options = {}) {
+  const counters = {};
+  const ctx = {
+    created: [],
+    clock: options.clock || (() => "2026-01-01T00:00:00.000Z"),
+    /**
+     * Returns the next id for a prefix, such as cus1, cus2.
+     * @param prefix - three letters
+     */
+    nextId(prefix) {
+      counters[prefix] = (counters[prefix] || 0) + 1;
+      return prefix + counters[prefix];
+    },
+    /**
+     * Builds a row of another factory and returns its id.
+     * @param name - the factory name
+     * @param overrides - overrides for that row
+     */
+    ref(name, overrides = {}) {
+      const factory = FACTORIES[name];
+      if (!factory) throw new FixtureError("unknown_factory", "no factory named " + name);
+      return factory.build(overrides, ctx).id;
+    },
+  };
+  return ctx;
+}
+@@@ src/factory.mjs
+// makeFactory: builds the factory object every module in src/factories/ exports.
+
+import { createContext } from "./context.mjs";
+import { FixtureError } from "./errors.mjs";
+import { register } from "./registry.mjs";
+
+/**
+ * Freezes a value and everything inside it.
+ * @param value - an object, array or primitive
+ */
+function deepFreeze(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    Object.values(value).forEach(deepFreeze);
+  }
+  return value;
+}
+
+/**
+ * Collects the fields of the named traits, in order.
+ * @param name - the factory name
+ * @param traits - the factory's traits
+ * @param names - the trait names asked for
+ */
+function pickTraits(name, traits, names) {
+  const picked = {};
+  for (const trait of names) {
+    if (!traits[trait]) throw new FixtureError("unknown_trait", name + " has no trait " + trait);
+    Object.assign(picked, traits[trait]);
+  }
+  return picked;
+}
+
+/**
+ * Creates a factory and registers it.
+ * @param spec - { name, defaults, traits, derive }
+ */
+export function makeFactory({ name, defaults, traits = {}, derive = null }) {
+  const resolve = (value, ctx) => (typeof value === "function" ? value(ctx) : value);
+  const factory = {
+    name,
+    traits,
+    /**
+     * Builds one frozen row: defaults, then traits, then overrides, then derived fields.
+     * @param overrides - field values that replace the defaults
+     * @param ctx - the context, a new one when absent
+     * @param traitNames - the traits to apply
+     */
+    build(overrides = {}, ctx = createContext(), traitNames = []) {
+      for (const key of Object.keys(overrides)) {
+        if (!(key in defaults)) throw new FixtureError("unknown_field", name + " has no field " + key);
+      }
+      const picked = pickTraits(name, traits, traitNames);
+      const row = {};
+      for (const [field, value] of Object.entries(defaults)) {
+        row[field] = field in overrides ? overrides[field] : resolve(field in picked ? picked[field] : value, ctx);
+      }
+      if (derive) Object.assign(row, derive(row));
+      ctx.created.push({ factory: name, row });
+      return deepFreeze(row);
+    },
+  };
+  register(factory);
+  return factory;
+}
+@@@ src/index.mjs
+export { FACTORIES } from "./registry.mjs";
+export { createContext } from "./context.mjs";
+export { FixtureError } from "./errors.mjs";
+export * from "./factories/index.mjs";
+@@@ src/factories/index.mjs
+// Every factory. A factory that is not exported here is never registered.
+
+export { buildAddress } from "./address.mjs";
+export { buildCoupon } from "./coupon.mjs";
+export { buildCustomer } from "./customer.mjs";
+export { buildOrder } from "./order.mjs";
+export { buildPayment } from "./payment.mjs";
+export { buildProduct } from "./product.mjs";
+export { buildReview } from "./review.mjs";
+export { buildShipment } from "./shipment.mjs";
+@@@ src/factories/customer.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const customer = makeFactory({
+  name: "customer",
+  defaults: {
+    id: (ctx) => ctx.nextId("cus"),
+    name: "Test Customer",
+    email: "customer@example.test",
+    tier: "standard",
+    createdAt: (ctx) => ctx.clock(),
+  },
+  traits: { vip: { tier: "vip" } },
+});
+
+export const buildCustomer = (overrides, ctx, traitNames) => customer.build(overrides, ctx, traitNames);
+@@@ src/factories/address.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const address = makeFactory({
+  name: "address",
+  defaults: {
+    id: (ctx) => ctx.nextId("add"),
+    customerId: (ctx) => ctx.ref("customer"),
+    line1: "1 Main Street",
+    city: "Springfield",
+    postalCode: "12345",
+  },
+});
+
+export const buildAddress = (overrides, ctx, traitNames) => address.build(overrides, ctx, traitNames);
+@@@ src/factories/product.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const product = makeFactory({
+  name: "product",
+  defaults: {
+    id: (ctx) => ctx.nextId("pro"),
+    sku: "SKU-1",
+    name: "Test Product",
+    priceCents: 1000,
+  },
+  traits: { onSale: { priceCents: 750 } },
+});
+
+export const buildProduct = (overrides, ctx, traitNames) => product.build(overrides, ctx, traitNames);
+@@@ src/factories/order.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const order = makeFactory({
+  name: "order",
+  defaults: {
+    id: (ctx) => ctx.nextId("ord"),
+    customerId: (ctx) => ctx.ref("customer"),
+    items: [{ sku: "SKU-1", quantity: 1, unitPriceCents: 1000 }],
+    totalCents: 0,
+    status: "pending",
+    createdAt: (ctx) => ctx.clock(),
+  },
+  traits: { shipped: { status: "shipped" }, cancelled: { status: "cancelled" } },
+  derive: (row) => ({ totalCents: row.items.reduce((sum, item) => sum + item.quantity * item.unitPriceCents, 0) }),
+});
+
+export const buildOrder = (overrides, ctx, traitNames) => order.build(overrides, ctx, traitNames);
+@@@ src/factories/payment.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const payment = makeFactory({
+  name: "payment",
+  defaults: {
+    id: (ctx) => ctx.nextId("pay"),
+    orderId: (ctx) => ctx.ref("order"),
+    amountCents: 1000,
+    createdAt: (ctx) => ctx.clock(),
+    refundedAt: null,
+  },
+  traits: { refunded: { refundedAt: (ctx) => ctx.clock() } },
+});
+
+export const buildPayment = (overrides, ctx, traitNames) => payment.build(overrides, ctx, traitNames);
+@@@ src/factories/shipment.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const shipment = makeFactory({
+  name: "shipment",
+  defaults: {
+    id: (ctx) => ctx.nextId("shi"),
+    orderId: (ctx) => ctx.ref("order"),
+    carrier: "post",
+    trackingNumber: (ctx) => "TRK" + ctx.nextId("trk"),
+    deliveredAt: null,
+  },
+  traits: { delivered: { deliveredAt: (ctx) => ctx.clock() } },
+});
+
+export const buildShipment = (overrides, ctx, traitNames) => shipment.build(overrides, ctx, traitNames);
+@@@ src/factories/review.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const review = makeFactory({
+  name: "review",
+  defaults: {
+    id: (ctx) => ctx.nextId("rev"),
+    productId: (ctx) => ctx.ref("product"),
+    customerId: (ctx) => ctx.ref("customer"),
+    rating: 5,
+    body: "",
+    createdAt: (ctx) => ctx.clock(),
+  },
+});
+
+export const buildReview = (overrides, ctx, traitNames) => review.build(overrides, ctx, traitNames);
+@@@ src/factories/coupon.mjs
+import { makeFactory } from "../factory.mjs";
+
+export const coupon = makeFactory({
+  name: "coupon",
+  defaults: {
+    id: (ctx) => ctx.nextId("cou"),
+    code: "SAVE10",
+    percentOff: 10,
+    expiresAt: null,
+  },
+  traits: { expired: { expiresAt: "2020-01-01T00:00:00.000Z" } },
+});
+
+export const buildCoupon = (overrides, ctx, traitNames) => coupon.build(overrides, ctx, traitNames);
+@@@ test/helpers.mjs
+import { createContext } from "../src/index.mjs";
+
+/** Creates a context with a fixed clock. */
+export function fixedContext() {
+  return createContext({ clock: () => "2030-02-03T04:05:06.000Z" });
+}
+@@@ test/factory.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildOrder, FixtureError, FACTORIES } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("every factory is registered under its name", () => {
+  for (const name of ["address", "coupon", "customer", "order", "payment", "product", "review", "shipment"]) assert.equal(FACTORIES[name].name, name);
+});
+
+test("an unknown override is a FixtureError", () => {
+  assert.throws(() => buildOrder({ nope: 1 }, fixedContext()), (error) => error instanceof FixtureError && error.code === "unknown_field");
+});
+
+test("an unknown trait is a FixtureError", () => {
+  assert.throws(() => buildOrder({}, fixedContext(), ["nope"]), (error) => error.code === "unknown_trait");
+});
+
+test("rows are frozen", () => {
+  assert.throws(() => { "use strict"; buildOrder({}, fixedContext()).items[0].quantity = 5; }, TypeError);
+});
+@@@ test/context.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createContext } from "../src/index.mjs";
+
+test("ids count per prefix", () => {
+  const ctx = createContext();
+  assert.deepEqual([ctx.nextId("a"), ctx.nextId("a"), ctx.nextId("b")], ["a1", "a2", "b1"]);
+});
+
+test("ref builds the other row and logs it", () => {
+  const ctx = createContext();
+  assert.equal(ctx.ref("customer"), "cus1");
+  assert.deepEqual(ctx.created.map((c) => c.factory), ["customer"]);
+});
+@@@ test/customer.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildCustomer } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults", () => {
+  const row = buildCustomer({}, fixedContext());
+  assert.equal(row.id, "cus1");
+  assert.equal(row.createdAt, "2030-02-03T04:05:06.000Z");
+});
+
+test("override and trait", () => {
+  assert.equal(buildCustomer({ name: "Ann" }, fixedContext(), ["vip"]).tier, "vip");
+});
+@@@ test/address.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildAddress } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults build a customer", () => {
+  const ctx = fixedContext();
+  assert.equal(buildAddress({}, ctx).customerId, "cus1");
+  assert.equal(ctx.created.length, 2);
+});
+
+test("an overridden customerId builds no customer", () => {
+  const ctx = fixedContext();
+  buildAddress({ customerId: "x" }, ctx);
+  assert.equal(ctx.created.length, 1);
+});
+@@@ test/product.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildProduct } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults", () => {
+  assert.equal(buildProduct({}, fixedContext()).priceCents, 1000);
+});
+
+test("onSale trait", () => {
+  assert.equal(buildProduct({}, fixedContext(), ["onSale"]).priceCents, 750);
+});
+@@@ test/order.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildOrder } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("total follows the items", () => {
+  const row = buildOrder({ items: [{ sku: "A", quantity: 2, unitPriceCents: 500 }, { sku: "B", quantity: 1, unitPriceCents: 250 }] }, fixedContext());
+  assert.equal(row.totalCents, 1250);
+});
+
+test("traits", () => {
+  assert.equal(buildOrder({}, fixedContext(), ["shipped"]).status, "shipped");
+  assert.equal(buildOrder({}, fixedContext(), ["cancelled"]).status, "cancelled");
+});
+@@@ test/payment.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildPayment } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults build an order", () => {
+  const ctx = fixedContext();
+  assert.equal(buildPayment({}, ctx).orderId, "ord1");
+});
+
+test("refunded trait sets the time", () => {
+  assert.equal(buildPayment({}, fixedContext(), ["refunded"]).refundedAt, "2030-02-03T04:05:06.000Z");
+});
+@@@ test/shipment.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildShipment } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults", () => {
+  assert.equal(buildShipment({}, fixedContext()).deliveredAt, null);
+});
+
+test("delivered trait", () => {
+  assert.equal(buildShipment({}, fixedContext(), ["delivered"]).deliveredAt, "2030-02-03T04:05:06.000Z");
+});
+@@@ test/review.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildReview } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults build a product and a customer", () => {
+  const ctx = fixedContext();
+  const row = buildReview({}, ctx);
+  assert.deepEqual([row.productId, row.customerId], ["pro1", "cus1"]);
+});
+
+test("rating override", () => {
+  assert.equal(buildReview({ rating: 2 }, fixedContext()).rating, 2);
+});
+@@@ test/coupon.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildCoupon } from "../src/index.mjs";
+import { fixedContext } from "./helpers.mjs";
+
+test("defaults", () => {
+  assert.equal(buildCoupon({}, fixedContext()).expiresAt, null);
+});
+
+test("expired trait", () => {
+  assert.equal(buildCoupon({}, fixedContext(), ["expired"]).expiresAt, "2020-01-01T00:00:00.000Z");
+});

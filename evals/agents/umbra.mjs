@@ -10,6 +10,8 @@ import { readAccessToken, cleanChildEnv } from "../src/utils/anthropicAuth.mjs";
 export const name = "umbra";
 const PROVIDER = "evalproxy";
 export const UMBRA_BIN = process.env.UMBRA_BIN || "umbra";
+// The start of the tool result Umbra's plan guard sends when it refuses a command while planning.
+const PLAN_GUARD_PATTERN = /^Refused while planning/;
 const FORMAT_ERROR_PATTERNS = [/Error parsing tool call arguments/, /Missing 'command' argument/, /Unknown tool '/];
 
 /**
@@ -98,6 +100,9 @@ export function buildLaunch(input) {
   if (input.resume) args.push("--resume", input.resume.sessionRef);
   if (input.resume?.mode === "branch") args.push("--at", String(branchIndex(input.resume)), "--fork");
   if (input.resume?.mode === "fork") args.push("--fork");
+  // The planning phase of the approve arm (task-3158): Umbra plans, saves the plan and exits. The
+  // next phase resumes the session, and its message approves the plan.
+  if (input.planPhase === "approve") args.push("--plan-only");
   args.push("-t", input.prompt);
   const env = { ...launchEnv(), UMBRA_HOME_OVERRIDE: input.homeDir, ...(input.extraEnv || {}) };
   return { command: UMBRA_BIN, args, env, cwd: input.workspaceDir, artifacts: { trajectoryPath, homeDir: input.homeDir, startedAt: Date.now() } };
@@ -212,6 +217,7 @@ export function readArtifacts(launch) {
     malformedToolCalls: userTexts.filter((text) => FORMAT_ERROR_PATTERNS.some((re) => re.test(text))).length,
     agentExitStatus: trajectory.info?.exit_status || null,
     toolCalls: messages.filter((m) => m.role === "tool").length,
+    planGuardRefusals: messages.filter((m) => m.role === "tool" && PLAN_GUARD_PATTERN.test(typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""))).length,
     compactions: (trajectory.info?.compactions || []).length,
     messageCount: messages.length,
     trajectoryPath: file,

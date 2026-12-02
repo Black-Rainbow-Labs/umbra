@@ -1,0 +1,7 @@
+SCHEMA date:10 account:12 memo:20 amount:10
+2024-01-02cash        opening balance        5000.00
+2024-01-05cash        coffee beans             42.50
+2024-02-01payroll     january wages          9875.25
+2024-02-14rent        office rent            1200.00
+2024-03-03equipment   laptops                8999.99
+2024-03-31interest    bank interest            12.07

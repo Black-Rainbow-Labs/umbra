@@ -1,0 +1,8 @@
+{
+  "id": "goal-web-route",
+  "group": "goal-features",
+  "prompt": "Add a `POST /widgets/:id/duplicate` route to the widget service. It creates a copy of the widget under a new id and returns it with status 201. The body may contain a `name` for the copy; without one the copy is named after the original with \" (copy)\" added at the end. When the original widget does not exist the response is a 404.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

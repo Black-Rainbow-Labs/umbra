@@ -1,0 +1,8 @@
+{
+  "id": "goal-config-setting",
+  "group": "goal-features",
+  "prompt": "Add a setting `request_timeout_seconds` to the app settings, with a default of 30. `fetch` in settingskit/http_client.py should use it as the request timeout instead of the hard coded 10 seconds.",
+  "timeoutSeconds": 1500,
+  "stepLimit": 120,
+  "seed": 3158
+}

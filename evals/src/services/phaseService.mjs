@@ -95,7 +95,7 @@ export async function runPhase(ctx) {
   const cwd = phase.cwd ? path.join(ctx.workspaceDir, phase.cwd) : ctx.workspaceDir;
   if (phase.cwd) fs.mkdirSync(cwd, { recursive: true });
   const memoryInput = isG2 ? { memoryLines: memory.armConfigLines(memory.memoryArm()), extraEnv: {} } : isMemory ? { memoryLines: memory.armConfigLines(arm), extraEnv: { UMBRA_MEMORY_NOW: String(memory.phaseClock(phase, index)) } } : {};
-  const input = { workspaceDir: cwd, prompt: isMemory ? memory.armPrompt(task, phase, arm) : phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume, ...memoryInput };
+  const input = { workspaceDir: cwd, prompt: isMemory ? memory.armPrompt(task, phase, arm) : phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume, planPhase: phase.planPhase || null, ...memoryInput };
   const cut = phase.cutSessionBytes && resume ? cutSessionFile(adapter, input, phase.cutSessionBytes) : {};
   const launch = adapter.buildLaunch(input);
   const jobrun = isMemory || isG2 ? memory.jobrunPath() : null;
@@ -106,7 +106,7 @@ export async function runPhase(ctx) {
   proxyBox.onChat = null;
   await waitForProxyIdle(proxy);
   const artifacts = safeReadArtifacts(adapter, launch);
-  const workspaceFiles = Array.isArray(task.phases) || isMemory ? listFiles(ctx.workspaceDir) : undefined;
+  const workspaceFiles = taskPhases(task).length > 1 || isMemory ? listFiles(ctx.workspaceDir) : undefined;
   const measured = phaseMeasurements(phase, outcome, proxy, phaseDir);
   const memoryFields = isMemory ? { cwd: phase.cwd || "", setup: Boolean(phase.setup), test: Boolean(phase.test), captured, memoryStats: artifacts.memoryStats || null } : {};
   return { index, label: phase.label || `phase-${index}`, mode: resume?.mode || "new", resumedFrom: resume?.sessionRef || null, contextWindow, ...outcome, ...cut, ...measured, stdoutPath: path.join(phaseDir, "stdout.log"), ...artifacts, requests: proxy.state.phaseChatCount, workspaceFiles, ...memoryFields };

@@ -1,0 +1,9 @@
+{
+  "endpoints": [
+    { "name": "listRepos", "method": "GET", "path": "/repos", "query": ["page", "perPage"], "summary": "List repositories." },
+    { "name": "getRepo", "method": "GET", "path": "/repos/{repoId}", "summary": "Get one repository." },
+    { "name": "listFiles", "method": "GET", "path": "/repos/{repoId}/files", "query": ["ref"], "summary": "List the files of a repository." },
+    { "name": "getFile", "method": "GET", "path": "/repos/{repoId}/files/{fileId}", "summary": "Get one file." },
+    { "name": "deleteFile", "method": "DELETE", "path": "/repos/{repoId}/files/{fileId}", "summary": "Delete one file." }
+  ]
+}

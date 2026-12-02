@@ -1,0 +1,85 @@
+@@@ miniline/rules/trailing_whitespace.py
+from ..model import Hit, Rule
+from ._common import numbered_lines
+
+CODE = "ML007"
+
+
+def check(lines, options):
+    """Reports lines that end with a space or a tab, at the column where the trailing whitespace starts."""
+    return [Hit(number, len(line.rstrip(" \t")) + 1, "trailing whitespace")
+            for number, line in numbered_lines(lines, CODE) if line != line.rstrip(" \t")]
+
+
+RULE = Rule(CODE, "trailing-whitespace", "warning", "Reports lines that end with a space or a tab.", check)
+@@@ miniline/rules/__init__.py
+"""The registry of rules. The engine and the command line read all_rules() and nothing else."""
+
+import importlib
+
+_MODULES = ("bare_except", "line_too_long", "missing_final_newline", "repeated_blank_lines", "tab_indent", "todo_comment", "trailing_whitespace")
+
+
+def all_rules():
+    """Imports every module in _MODULES and returns their rules sorted by code. Codes must be unique."""
+    rules = [importlib.import_module(__name__ + "." + name).RULE for name in _MODULES]
+    codes = [rule.code for rule in rules]
+    if len(set(codes)) != len(codes):
+        raise ValueError("two rules share a code: " + ", ".join(codes))
+    return sorted(rules, key=lambda rule: rule.code)
+@@@ docs/rules/ML007.md
+# ML007 trailing-whitespace
+
+## What it checks
+
+Reports a line that ends with a space or a tab. The column is where the trailing whitespace starts.
+
+## Example
+
+A line `x = 1` followed by two spaces.
+
+## How to fix
+
+Remove the whitespace at the end of the line.
+@@@ docs/rules/README.md
+# Rules
+
+| Code | Name | Severity | Summary |
+|---|---|---|---|
+| ML001 | line-too-long | warning | Reports lines longer than the maximum length. |
+| ML002 | tab-indent | warning | Reports lines that start with a tab. |
+| ML003 | missing-final-newline | warning | Reports a file whose last line has no newline. |
+| ML004 | todo-comment | info | Reports comments that start with TODO. |
+| ML005 | repeated-blank-lines | warning | Reports the third blank line in a row. |
+| ML006 | bare-except | error | Reports an except clause without an exception type. |
+| ML007 | trailing-whitespace | warning | Reports lines that end with a space or a tab. |
+
+Each rule has a page named after its code, and a test file `tests/test_rule_<module name>.py` with a test that flags a bad line and a test that a suppression comment hides it.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- rule: Added ML007 trailing-whitespace.
+- rule: Added ML006 bare-except.
+
+## 0.2.0
+
+- rule: Added ML005 repeated-blank-lines.
+- rule: Added ML004 todo-comment.
+
+## 0.1.0
+
+- rule: First release with ML001 line-too-long, ML002 tab-indent and ML003 missing-final-newline.
+@@@ tests/test_rule_trailing_whitespace.py
+import unittest
+
+from miniline.engine import lint_text
+
+
+class TrailingWhitespaceTest(unittest.TestCase):
+    def test_flags_trailing_whitespace(self):
+        self.assertEqual([(f.code, f.line, f.column) for f in lint_text("ok\nbad  \n")], [("ML007", 2, 4)])
+
+    def test_suppression_hides_it(self):
+        self.assertEqual(lint_text("bad  # miniline: ignore[ML007]  \n"), [])

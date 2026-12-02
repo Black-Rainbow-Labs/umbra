@@ -1,0 +1,158 @@
+{
+ "DueQueue": [
+  "A binary heap of { at, name } entries ordered by `at`, then by name."
+ ],
+ "SchedulerError": [
+  "Error raised for invalid schedules, jobs and policies; `code` says which kind."
+ ],
+ "backoffDelay": [
+  "Returns how long to wait before the given retry (1 is the first retry). @param policy - a normalized retry policy @param retryNumber - 1 for the first retry, 2 for the second, and so on"
+ ],
+ "before": [
+  "Tells whether the entry at index a must come before the entry at index b. @param a - first index @param b - second index"
+ ],
+ "computeNextRun": [
+  "Works out when a job runs next after a moment, from its cron or its interval. @param job - a registered job @param from - Date to start after"
+ ],
+ "constructor": [
+  "Builds the error. @param code - short machine readable code such as BAD_CRON or UNKNOWN_JOB @param message - human readable description"
+ ],
+ "cronMatches": [
+  "Tells whether a cron fires at the minute of the given date. @param cron - a parsed cron @param date - the date to test"
+ ],
+ "cronValue": [
+  "Converts one cron value (a number or a month or day name) to a number. @param token - the text of the value @param spec - the field definition"
+ ],
+ "dayMatches": [
+  "Tells whether the day of a date satisfies the day of month and day of week fields. @param cron - a parsed cron @param date - the date to test"
+ ],
+ "defineJob": [
+  "Validates a job definition, registers it and returns the stored job. @param definition - { name, schedule, handler, retry, timeoutMs, tags }"
+ ],
+ "describeBackoff": [
+  "Returns the delays a policy would wait for all its retries, for display. @param policy - a normalized retry policy"
+ ],
+ "describeCron": [
+  "Describes a cron in short words, such as `every 15 minutes` or `at 02:30`. @param cron - a parsed cron"
+ ],
+ "describeJobBackoff": [
+  "Describes the retry delays of a registered job, for display. @param name - the job name"
+ ],
+ "describeJobSchedule": [
+  "Describes the schedule of a registered job in short words. @param name - the job name"
+ ],
+ "dueJobNames": [
+  "Returns the names of the jobs that are due at a moment, earliest first. @param at - Date to compare with each job's next run"
+ ],
+ "emit": [
+  "Calls every listener of an event with a payload; a listener that throws does not stop the others. @param name - event name @param payload - value handed to the listeners"
+ ],
+ "forecast": [
+  "Returns the jobs expected to run in a window, as { name, at } entries in time order. @param from - Date the window starts after @param to - Date the window ends at, inclusive"
+ ],
+ "formatDuration": [
+  "Formats milliseconds as the shortest duration text, such as 5400000 as `1h30m`. @param ms - milliseconds"
+ ],
+ "formatJobTable": [
+  "Formats the registered jobs as an aligned text table. @param tag - optional tag to filter by"
+ ],
+ "getJob": [
+  "Returns a registered job. @param name - the job name"
+ ],
+ "getStats": [
+  "Returns a copy of the counters."
+ ],
+ "listJobs": [
+  "Lists registered jobs in definition order, optionally only those with a tag. @param tag - optional tag to filter by"
+ ],
+ "listenerCount": [
+  "Returns how many listeners an event has."
+ ],
+ "nextCronRun": [
+  "Returns the first time after `from` that the cron fires, in UTC, or null within five years. @param cron - a parsed cron @param from - Date to start after"
+ ],
+ "nextCronRuns": [
+  "Returns the next several times a cron fires. @param cron - a parsed cron @param from - Date to start after @param count - how many times to return"
+ ],
+ "nextRunsOfJob": [
+  "Returns the next several run times of a registered job, starting with its scheduled next run. @param name - the job name @param count - how many times to return"
+ ],
+ "normalizeRetryPolicy": [
+  "Validates a retry policy and fills in defaults. @param policy - { attempts, kind, delayMs, maxDelayMs, retryOn }"
+ ],
+ "now": [
+  "Returns the current time as a Date, read from the scheduler's clock."
+ ],
+ "off": [
+  "Removes a listener added with on. @param name - event name @param fn - the same function passed to on"
+ ],
+ "on": [
+  "Subscribes a function to an event name. @param name - event name such as job:start @param fn - listener called with the event payload"
+ ],
+ "once": [
+  "Subscribes a function that runs once and then removes itself. @param name - event name @param fn - listener"
+ ],
+ "parseCron": [
+  "Parses a five field cron expression or an alias such as @daily into a cron object. @param expression - the cron text"
+ ],
+ "parseCronField": [
+  "Parses one comma separated cron field into a sorted list of allowed numbers. @param text - the field text, for example `*\\/15` or `1-5,10` @param spec - the field definition"
+ ],
+ "parseDuration": [
+  "Parses a duration such as `1h30m`, `45s` or `250ms` into milliseconds. @param text - the duration text"
+ ],
+ "parseInterval": [
+  "Parses an interval schedule such as `every 5m` into milliseconds, or returns null for other text. @param text - schedule text"
+ ],
+ "pauseJob": [
+  "Pauses a job so it is skipped until it is resumed. @param name - the job name"
+ ],
+ "peek": [
+  "Returns the earliest entry without removing it."
+ ],
+ "pop": [
+  "Removes and returns the earliest entry."
+ ],
+ "push": [
+  "Adds an entry. @param entry - { at: number, name: string }"
+ ],
+ "removeJob": [
+  "Removes a job from the registry. @param name - the job name"
+ ],
+ "resetState": [
+  "Clears the registry, the listeners, the counters and the random seed; the clock and sleep are restored."
+ ],
+ "resumeJob": [
+  "Resumes a paused job and schedules its next run from the current time. @param name - the job name"
+ ],
+ "runDue": [
+  "Runs every job that is due at the given moment, in due order, and schedules each one's next run. @param at - Date to treat as the current time; defaults to the scheduler's clock"
+ ],
+ "runJob": [
+  "Runs a job with its retry policy, waiting between attempts with the scheduler's sleep. @param job - the job"
+ ],
+ "runWithTimeout": [
+  "Runs a handler once and fails with a timeout error when it takes longer than the limit. @param job - the job @param attempt - attempt number starting at 1"
+ ],
+ "seededRandom": [
+  "Returns a random number in [0, 1) from the scheduler's seeded generator, so jitter is repeatable."
+ ],
+ "setClock": [
+  "Replaces the function the scheduler reads the current time from. @param fn - function returning milliseconds since the epoch"
+ ],
+ "setSleep": [
+  "Replaces the function the scheduler waits with between retries. @param fn - function taking milliseconds and returning a promise"
+ ],
+ "shouldRetry": [
+  "Tells whether a failed attempt should be retried. @param policy - a normalized retry policy @param attempt - the attempt that just failed, starting at 1 @param error - the error it threw"
+ ],
+ "size": [
+  "Returns how many entries are queued."
+ ],
+ "summarizeJob": [
+  "Returns a summary object for a job that is safe to print or serialize. @param job - a registered job"
+ ],
+ "triggerJob": [
+  "Runs a job now whether or not it is due, without changing its schedule. @param name - the job name"
+ ]
+}

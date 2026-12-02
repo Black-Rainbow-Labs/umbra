@@ -1,0 +1,5 @@
+{
+  "workers": 4,
+  "poll_seconds": 0.5,
+  "max_attempts": 5
+}

@@ -1,0 +1,132 @@
+@@@ settingskit/schema.py
+"""The list of settings. The loader, the docs checks and the command line all read SETTINGS."""
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from .validators import anything, log_level, port, positive_int
+
+
+@dataclass(frozen=True)
+class Setting:
+    name: str
+    kind: str
+    default: Any
+    validator: Callable
+    doc: str
+    secret: bool = False
+
+
+SETTINGS = [
+    Setting("api_token", "str", "", anything, "The token sent with every request.", secret=True),
+    Setting("cache_ttl_seconds", "int", 300, positive_int, "How long a cached value is kept, in seconds."),
+    Setting("database_url", "str", "sqlite:///app.db", anything, "Where the service stores its data.", secret=True),
+    Setting("enable_metrics", "bool", False, anything, "Turns the metrics endpoint on or off."),
+    Setting("log_level", "str", "info", log_level, "The least severe level that is logged."),
+    Setting("max_connections", "int", 20, positive_int, "The most connections open at once."),
+    Setting("port", "int", 8080, port, "The port the service listens on."),
+    Setting("request_timeout_seconds", "int", 30, positive_int, "How long an HTTP request may take, in seconds."),
+    Setting("service_name", "str", "settingskit", anything, "The name shown in log lines."),
+]
+@@@ settingskit/http_client.py
+"""A minimal HTTP client."""
+
+from urllib.request import Request, urlopen
+
+
+def fetch(url, settings, opener=urlopen):
+    """Downloads a URL and returns the body as text. The opener is a stand in for urlopen in tests."""
+    headers = {}
+    if settings.api_token:
+        headers["Authorization"] = "Bearer " + settings.api_token
+    with opener(Request(url, headers=headers), timeout=settings.request_timeout_seconds) as response:
+        return response.read().decode("utf-8")
+@@@ .env.example
+# The token sent with every request.
+APP_API_TOKEN=
+# How long a cached value is kept, in seconds.
+APP_CACHE_TTL_SECONDS=300
+# Where the service stores its data.
+APP_DATABASE_URL=sqlite:///app.db
+# Turns the metrics endpoint on or off.
+APP_ENABLE_METRICS=false
+# The least severe level that is logged.
+APP_LOG_LEVEL=info
+# The most connections open at once.
+APP_MAX_CONNECTIONS=20
+# The port the service listens on.
+APP_PORT=8080
+# How long an HTTP request may take, in seconds.
+APP_REQUEST_TIMEOUT_SECONDS=30
+# The name shown in log lines.
+APP_SERVICE_NAME=settingskit
+@@@ settings.example.ini
+[app]
+api_token =
+cache_ttl_seconds = 300
+database_url = sqlite:///app.db
+enable_metrics = false
+log_level = info
+max_connections = 20
+port = 8080
+request_timeout_seconds = 30
+service_name = settingskit
+@@@ docs/settings.md
+# Settings
+
+Each setting can be set in the `[app]` section of an ini file and by an environment variable. The environment wins.
+
+| Setting | Environment variable | Type | Default | Notes |
+|---|---|---|---|---|
+| api_token | APP_API_TOKEN | str | (empty) | The token sent with every request. |
+| cache_ttl_seconds | APP_CACHE_TTL_SECONDS | int | 300 | How long a cached value is kept, in seconds. |
+| database_url | APP_DATABASE_URL | str | sqlite:///app.db | Where the service stores its data. |
+| enable_metrics | APP_ENABLE_METRICS | bool | false | Turns the metrics endpoint on or off. |
+| log_level | APP_LOG_LEVEL | str | info | The least severe level that is logged. |
+| max_connections | APP_MAX_CONNECTIONS | int | 20 | The most connections open at once. |
+| port | APP_PORT | int | 8080 | The port the service listens on. |
+| request_timeout_seconds | APP_REQUEST_TIMEOUT_SECONDS | int | 30 | How long an HTTP request may take, in seconds. |
+| service_name | APP_SERVICE_NAME | str | settingskit | The name shown in log lines. |
+
+`api_token` and `database_url` are secrets: `settings show` prints `***` for them.
+@@@ docs/http.md
+# The HTTP client
+
+`fetch(url, settings)` in `settingskit/http_client.py` downloads a URL and returns the body as text.
+
+The request gives up after `request_timeout_seconds` (default 30). The call raises the error of the opener when that happens.
+
+The client sends the `api_token` setting in the `Authorization` header when it is not empty.
+@@@ CHANGELOG.md
+# Changelog
+
+## Unreleased
+
+- settings: Added request_timeout_seconds.
+- settings: Added service_name.
+
+## 0.2.0
+
+- settings: Added enable_metrics.
+- settings: Added log_level.
+
+## 0.1.0
+
+- settings: First release with api_token, cache_ttl_seconds, database_url, max_connections and port.
+@@@ tests/test_setting_request_timeout_seconds.py
+import unittest
+
+from settingskit.errors import ConfigError
+from settingskit.loader import load_settings
+
+
+class RequestTimeoutTest(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(load_settings({}).request_timeout_seconds, 30)
+
+    def test_env(self):
+        self.assertEqual(load_settings({"APP_REQUEST_TIMEOUT_SECONDS": "5"}).request_timeout_seconds, 5)
+
+    def test_invalid(self):
+        with self.assertRaises(ConfigError):
+            load_settings({"APP_REQUEST_TIMEOUT_SECONDS": "0"})

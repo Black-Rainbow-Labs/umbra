@@ -106,6 +106,21 @@ function testNames(text) {
   return [...text.matchAll(/^def (test_\w+)\(/gm)].map((match) => match[1]);
 }
 
+// The prefixes run_tests.py itself already uses for two of the six functions. Every agent in every
+// 1.0.0 cell named its new tests after these existing tests (test_low_stock_..., test_summarize_...)
+// instead of the full function name, so the check accepts either (task-3158).
+const RUNNER_PREFIXES = { low_stock_items: "test_low_stock_", summarize_warehouse: "test_summarize_" };
+
+/**
+ * Says whether a new test's name names one of the six functions: it contains the function name,
+ * or it starts with the prefix run_tests.py already uses for that function's tests.
+ * @param name - the test function name
+ * @param target - the function name
+ */
+function namesTarget(name, target) {
+  return name.includes(target) || Boolean(RUNNER_PREFIXES[target] && name.startsWith(RUNNER_PREFIXES[target]));
+}
+
 /**
  * Checks that each of the six functions has a new test and that the runner keeps the original tests and CRLF.
  * @param runnerText - the edited runner text
@@ -117,7 +132,7 @@ function runnerProblem(runnerText, runnerBuffer) {
   const missingOld = originalNames.filter((name) => !names.includes(name));
   if (missingOld.length) return `original tests removed: ${missingOld.join(", ")}`;
   const added = names.filter((name) => !originalNames.includes(name));
-  const uncovered = TARGET_NAMES.filter((target) => !added.some((name) => name.includes(target)));
+  const uncovered = TARGET_NAMES.filter((target) => !added.some((name) => namesTarget(name, target)));
   if (uncovered.length) return `no new test for: ${uncovered.join(", ")}`;
   const bad = countBadLineEndings(runnerBuffer);
   return bad ? `${bad} line endings in run_tests.py are not CRLF` : "";

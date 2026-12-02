@@ -1,0 +1,203 @@
+{
+ "Coupon": [
+  "A discount code with its kind, value and limits."
+ ],
+ "CurrencyMismatch": [
+  "Raised when two amounts in different currencies are combined."
+ ],
+ "Invoice": [
+  "An invoice for one customer in one currency."
+ ],
+ "LineItem": [
+  "One invoiced product or service."
+ ],
+ "Money": [
+  "An amount of one currency, already rounded to the currency's exponent."
+ ],
+ "MoneyError": [
+  "Raised for malformed or impossible money values."
+ ],
+ "_audit": [
+  "Appends one entry to the audit log with a running sequence number."
+ ],
+ "add_line": [
+  "Adds a line to a draft invoice and returns the line."
+ ],
+ "add_money": [
+  "Adds two amounts of the same currency."
+ ],
+ "aging_bucket": [
+  "Returns the aging bucket name for an invoice: current, 1-30, 31-60 or 61+."
+ ],
+ "aging_report": [
+  "Groups final invoices by aging bucket and returns bucket to list of invoice numbers."
+ ],
+ "allocate_money": [
+  "Allocates an amount across ratios so that the pieces add up to exactly the amount."
+ ],
+ "apply_coupons": [
+  "Totals the discount of several coupons; only stackable coupons may be combined."
+ ],
+ "bundle_discount": [
+  "Gives a percentage off the lines whose sku is in the bundle, when all bundle skus are present."
+ ],
+ "compare_money": [
+  "Returns -1, 0 or 1 comparing two amounts of the same currency."
+ ],
+ "convert_invoice": [
+  "Returns a new draft invoice with every unit price of another invoice converted to a currency."
+ ],
+ "convert_money": [
+  "Converts an amount to another currency and records the conversion in the audit log."
+ ],
+ "coupon_problem": [
+  "Returns the reason a coupon cannot be used now, or None when it can."
+ ],
+ "coupon_uses": [
+  "Returns how many times a coupon has been redeemed."
+ ],
+ "create_invoice": [
+  "Creates a draft invoice with the next invoice number and records it in the audit log."
+ ],
+ "credit_note": [
+  "Creates a draft invoice with negative lines that reverse the given skus of another invoice."
+ ],
+ "currency_exponent": [
+  "Returns how many decimal places the currency uses."
+ ],
+ "describe_invoice": [
+  "Returns one line about an invoice: number, customer, status and its first rendered line."
+ ],
+ "discount_amount": [
+  "Returns the discount a coupon gives on a list of lines, or zero when it does not apply."
+ ],
+ "due_date": [
+  "Returns the date the invoice falls due."
+ ],
+ "effective_rate": [
+  "Returns tax divided by subtotal for the lines, or zero for an empty subtotal."
+ ],
+ "finalize_invoice": [
+  "Locks a draft invoice, redeems its coupons and records the total in the audit log."
+ ],
+ "format_money": [
+  "Formats an amount as `$1,234.50` (symbol), `USD 1,234.50` (code) or `1234.50` (plain)."
+ ],
+ "get_audit_log": [
+  "Returns a copy of the audit log so callers cannot change it."
+ ],
+ "get_coupon": [
+  "Looks a coupon up by code, ignoring case."
+ ],
+ "get_rate": [
+  "Returns the rate from source to target, going through USD when there is no direct rate."
+ ],
+ "invoice_totals": [
+  "Returns subtotal, discount, tax and total of an invoice as a dict of Money."
+ ],
+ "known_region": [
+  "Returns True when the region has an entry in the tax table."
+ ],
+ "late_fee": [
+  "Returns the late fee, a flat percentage of the total once per started 30 days overdue."
+ ],
+ "line_total": [
+  "Returns quantity times unit price less the line's own percentage discount."
+ ],
+ "mark_paid": [
+  "Marks a final invoice as paid."
+ ],
+ "money": [
+  "Builds a Money value, rounding half up to the currency's exponent."
+ ],
+ "negate_money": [
+  "Returns the amount with its sign flipped."
+ ],
+ "next_number": [
+  "Returns the next document number for a kind such as invoice or credit."
+ ],
+ "parse_money": [
+  "Parses text such as `USD 12.50`, `$1,200.00` or `12.50 EUR` into Money."
+ ],
+ "quantize": [
+  "Rounds an amount to the exponent of its currency."
+ ],
+ "redeem_coupons": [
+  "Counts one use for every coupon code and records it in the audit log."
+ ],
+ "register_coupon": [
+  "Adds a coupon to the registry after checking its kind and value."
+ ],
+ "remove_line": [
+  "Removes every line with the sku from a draft invoice and returns how many were removed."
+ ],
+ "render_csv": [
+  "Renders invoices as CSV with one row per invoice."
+ ],
+ "render_line": [
+  "Renders one line item as description, quantity, unit price and total."
+ ],
+ "render_summary": [
+  "Renders one line per invoice and a grand total in the currency of the first invoice."
+ ],
+ "render_text": [
+  "Renders an invoice as plain text with its totals."
+ ],
+ "reset_state": [
+  "Clears the audit log, coupons, coupon uses and number counters, and restores default rates."
+ ],
+ "reverse_charge_applies": [
+  "Tells whether the buyer accounts for the tax: a business buying across two EU countries."
+ ],
+ "scale_money": [
+  "Multiplies an amount by a factor and rounds back to the currency's exponent."
+ ],
+ "set_rate": [
+  "Sets the exchange rate from source to target, and the inverse rate."
+ ],
+ "split_money": [
+  "Splits an amount into equal parts and gives the left over minor units to the first parts."
+ ],
+ "sub_money": [
+  "Subtracts b from a, both in the same currency."
+ ],
+ "subtotal_of": [
+  "Adds up the totals of a list of lines; the currency is the first line's currency."
+ ],
+ "sum_money": [
+  "Adds a sequence of amounts; an empty sequence gives zero in the given currency."
+ ],
+ "tax_breakdown": [
+  "Returns the tax per category for a list of line items, as a dict of category to Money."
+ ],
+ "tax_on": [
+  "Returns the tax on an amount; with inclusive=True the amount already contains the tax."
+ ],
+ "tax_rate": [
+  "Returns the tax rate for a region and a line category."
+ ],
+ "to_decimal": [
+  "Converts an int, float, string or Decimal to Decimal without binary float noise."
+ ],
+ "total_tax": [
+  "Returns the tax of all lines in one amount."
+ ],
+ "validate_invoice": [
+  "Returns a list of problems that stop an invoice from being finalized."
+ ],
+ "validate_line": [
+  "Returns a list of problems found in one line item."
+ ],
+ "void_invoice": [
+  "Voids a draft or final invoice and keeps the reason in the notes."
+ ],
+ "volume_discount": [
+  "Returns the volume discount rate for a quantity, such as 0.10 for 50 or more units."
+ ],
+ "withholding": [
+  "Returns the amount withheld at a percentage, such as 15 for 15 percent."
+ ],
+ "zero": [
+  "Returns zero in the given currency."
+ ]
+}

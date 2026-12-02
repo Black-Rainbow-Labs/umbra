@@ -114,6 +114,11 @@ async function main(argv) {
     console.log(writePrediction(listFlag(positional[0]), { referenceRunId: flags.ref || null, zeroBandRunId: flags["zero-band-ref"] || null, draws: Number(flags.draws) || 300, prior: flags.prior === undefined ? 0.5 : Number(flags.prior) }));
     return 0;
   }
+  if (command === "armdiff" && positional[1]) {
+    const { writeArmDiff } = await import("./src/services/armDiffService.mjs");
+    console.log(writeArmDiff(positional[0], positional[1], listFlag(flags.tasks)));
+    return 0;
+  }
   if (command === "proxycheck") return (await runProxyCheck(flags.run || null)) ? 0 : 1;
   if (command === "report" && (positional[0] || listFlag(flags.pool))) {
     console.log(writeReport(listFlag(flags.pool) || positional[0], flags.compare || null, flags.ref || null, flags["zero-band-ref"] || null, flags["reference-agent"] || null));

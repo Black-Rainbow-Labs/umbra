@@ -8,11 +8,12 @@ import { startProxy } from "./proxy.mjs";
 import { runPhase } from "./phaseService.mjs";
 import { taskPhases, importTaskModule } from "../repositories/taskRepository.mjs";
 import { writeCellResult } from "../repositories/runRepository.mjs";
-import { copyTree, removeCreatedTree, readJsonl } from "../utils/files.mjs";
+import { copyTree, removeCreatedTree, readJsonl, snapshotTree, changedFiles } from "../utils/files.mjs";
 import { UPSTREAM, WORK_ROOT, WINDOW_RULE } from "../utils/config.mjs";
 import { refuseInstructionLeak, refuseLeakedRequest } from "./instructionLeak.mjs";
 import { reachedTaskDefinitions } from "./scorecardCells.mjs";
 import * as memory from "./memoryCell.mjs";
+import { PLAN_ARM } from "./planArm.mjs";
 
 /**
  * Creates the agent's workspace outside the repository, so the agent cannot find the
@@ -57,10 +58,13 @@ export async function runVerifier(task, workspaceDir, runInfo) {
 async function runAllPhases(ctx) {
   const phases = taskPhases(ctx.task);
   const results = [...(ctx.earlier || [])];
+  const snapshots = phases.length > 1 && !memory.isMemoryTask(ctx.task);
+  let before = snapshots ? snapshotTree(ctx.workspaceDir) : null;
   for (let index = ctx.start || 0; index < (ctx.end ?? phases.length); index += 1) {
     const phase = phases[index];
     const phaseDir = phases.length === 1 ? ctx.cellDir : path.join(ctx.cellDir, `phase-${index}`);
     const result = await runPhase({ ...ctx, phase, index, phaseDir, earlier: results });
+    if (snapshots) { const after = snapshotTree(ctx.workspaceDir); Object.assign(result, { filesChanged: changedFiles(before, after), planPhase: phase.planPhase || null, reply: Boolean(phase.reply || phase.approval) }); before = after; }
     results.push(result);
     if (memory.isMemoryTask(ctx.task)) memory.setSessionClock(path.join(ctx.cellDir, "home"), result.sessionRef, memory.phaseClock(phase, index));
     console.log(`    phase ${index} ${phase.label || ""}: exit ${result.exitCode} ${result.killReason || ""} ${(result.wallMs / 1000).toFixed(1)}s session ${result.sessionRef || "-"}`);
@@ -215,6 +219,19 @@ function saveWorkspace(task, scratch, cellDir) {
 }
 
 /**
+ * Returns the plan mode fields of a cell (task-3158): the planning arm, how many workspace files
+ * changed before the scripted reply or the approval was sent (null when the task has neither),
+ * and how many commands Umbra's plan guard refused.
+ * @param phases - the phase results
+ */
+function planFields(phases) {
+  const replyIndex = phases.findIndex((p) => p.reply);
+  const before = replyIndex > 0 ? phases.slice(0, replyIndex) : null;
+  const changed = before ? new Set(before.flatMap((p) => p.filesChanged || [])) : null;
+  return { planArm: PLAN_ARM || null, filesChangedBeforeReply: changed ? changed.size : null, filesChangedBeforeReplyList: changed ? [...changed].slice(0, 40) : null, planGuardRefusals: Math.max(0, ...phases.map((p) => p.planGuardRefusals || 0)) };
+}
+
+/**
  * Combines the verifier verdict, phase results and request records into result.json. A task
  * with a context window fails when any request went over that window, unless the window rule is
  * off (`WINDOW_RULE`).
@@ -235,6 +252,7 @@ function buildCellResult(input) {
     malformedToolCalls: phases.reduce((sum, p) => sum + (p.malformedToolCalls || 0), 0),
     agentCompactions: phases.reduce((sum, p) => sum + (p.compactions || 0), 0),
     agentVersion: phases.find((p) => p.agentVersion)?.agentVersion || null,
+    ...planFields(phases),
     phases, startedAt: input.startedAt, finishedAt: new Date().toISOString(),
   };
 }
