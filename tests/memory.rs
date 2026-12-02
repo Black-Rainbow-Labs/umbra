@@ -288,13 +288,16 @@ fn two_processes_that_close_sessions_at_the_same_moment_both_have_their_windows_
         let model = replay_model(&setup.scratch, &format!("{name}.json"), &json!(["Noted."]));
         let mut command = common::umbra_command(&home, &["-y", "--no-mcp", "--no-skills", "--no-instructions", "-m", &model, "--cwd", &slash(&setup.work), fact]);
         command.env("UMBRA_MEMORY", "1");
-        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap()
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()
     };
-    let mut a = spawn("a", "The first marker is QQA-4F. Acknowledge.");
-    let mut b = spawn("b", "The second marker is QQB-7K. Acknowledge.");
-    assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
+    let a = spawn("a", "The first marker is QQA-4F. Acknowledge.");
+    let b = spawn("b", "The second marker is QQB-7K. Acknowledge.");
+    let (a, b) = (a.wait_with_output().unwrap(), b.wait_with_output().unwrap());
+    assert!(a.status.success() && b.status.success(), "{}\n{}", text(&a), text(&b));
+    let journal = |output: &std::process::Output| text(output).lines().find(|line| line.trim_start().starts_with("session ")).map(str::to_string);
+    assert_ne!(journal(&a), journal(&b), "two sessions that started together share a journal");
     let out = text(&setup.memory(&setup.work, &["search", "--min-confidence", "0", "marker", "qqa-4f", "qqb-7k"]));
-    assert!(out.contains("QQA-4F") && out.contains("QQB-7K"), "{out}");
+    assert!(out.contains("QQA-4F") && out.contains("QQB-7K"), "{out}\nfirst process: {}\nsecond process: {}", text(&a), text(&b));
 }
 
 #[test]

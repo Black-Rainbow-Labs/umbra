@@ -349,7 +349,8 @@ once, in case the main thread is stuck somewhere that does not check the flag.
 ## Sessions
 
 A session is one journal file, `~/.umbra/trajectories/<id>.traj.journal.jsonl`, identified by its
-start time in milliseconds. After every step Umbra appends what changed to the journal, and at the
+start time in milliseconds. A new session reserves its id by creating the empty index file, so two
+sessions that start in the same millisecond get different ids. After every step Umbra appends what changed to the journal, and at the
 start and at each turn end it writes a small index entry, `~/.umbra/sessions/<id>.json`, that holds the
 folder, model, first task, title, summary, status, call count, cost, the MCP servers turned off and
 the agent time, so `umbra sessions` and the resume picker can list sessions without reading

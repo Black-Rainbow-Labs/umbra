@@ -204,12 +204,14 @@ impl Server {
     }
 }
 
-/// A new session id that no open session has. Ids are the time in milliseconds.
+/// A new session id that no open session has. Ids are the time in milliseconds, and
+/// `new_session_id` reserves each one by creating its index file, so a saved session never shares
+/// one.
 /// @param sessions - the open sessions
 fn unique_session_id(sessions: &std::collections::HashMap<String, session::SessionHandle>) -> String {
     loop {
         let id = new_session_id();
-        if !sessions.contains_key(&id) && !crate::repositories::session_repository::sessions_dir().join(format!("{id}.json")).exists() {
+        if !sessions.contains_key(&id) {
             return id;
         }
         std::thread::sleep(Duration::from_millis(2));

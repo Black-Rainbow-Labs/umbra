@@ -14,10 +14,29 @@ pub fn sessions_dir() -> PathBuf {
     umbra_home().join("sessions")
 }
 
-/// A new session id: the time in milliseconds, which sorts by start time.
+/// A new session id: the time in milliseconds, which sorts by start time. The id is reserved by
+/// creating its empty index file, so two processes that start in the same millisecond get
+/// different ids and never share a journal; the second one takes the next free millisecond. An
+/// empty index file is skipped by every listing until the session writes its entry.
 pub fn new_session_id() -> String {
     let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    millis.to_string()
+    let dir = sessions_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return millis.to_string();
+    }
+    (0..1000u128).map(|offset| (millis + offset).to_string()).find(|id| reserve_id(&dir, id)).unwrap_or_else(|| millis.to_string())
+}
+
+/// Creates the empty index file of a session id, and answers whether this call created it. A
+/// file that already exists belongs to another session. Any other error lets the id through, so
+/// a folder that cannot be written still gives a session an id.
+/// @param dir - the sessions folder
+/// @param id - the id to reserve
+fn reserve_id(dir: &Path, id: &str) -> bool {
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(format!("{id}.json"))) {
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::AlreadyExists,
+    }
 }
 
 /// Writes a session's index entry, through a temporary file so a reader never sees half of it.
