@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -178,8 +178,8 @@ pub struct Agent {
     finish_check: FinishCheck,
     /// Appends each step to the session journal next to the trajectory.
     journal: JournalWriter,
-    /// True once the session's index entry has been written in this run.
-    index_written: bool,
+    /// When the session's index entry was last written in this run, None before the first time.
+    index_written_at: Option<Instant>,
     /// A hash of the trajectory JSON last written in this run, so an unchanged one is not
     /// written again.
     trajectory_written: Cell<Option<u64>>,
@@ -247,7 +247,7 @@ impl Agent {
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory };
         agent.rebuild_tools();
         agent
     }
@@ -691,7 +691,15 @@ impl Agent {
     }
 
     /// Stops the environment and the MCP servers, after memory has stored this session.
+    /// A session that never got a message, such as an editor session closed before its first
+    /// prompt, writes nothing and gives back its reserved id.
     pub fn close(&mut self) {
+        if self.messages.is_empty() {
+            self.memory = None;
+            if self.index_written_at.is_none() {
+                crate::repositories::session_repository::release_unused_id(&self.parts.session.id);
+            }
+        }
         self.close_memory();
         work_clock::stop();
         super::control_service::close();
@@ -715,8 +723,18 @@ impl Agent {
         &self.messages
     }
 
-    /// Names the session after its first task, for listings, when it has no name yet.
-    /// @param task - the person's words
+    /// Titles the session from the person's words, before the first task opens it, when it has no
+    /// title yet. An editor's first prompt holds its own instructions too, so the editor's caller
+    /// passes only the person's part.
+    /// @param text - the person's words
+    pub fn set_initial_title(&mut self, text: &str) {
+        if self.parts.session.title.is_empty() {
+            self.parts.session.title = initial_title(text);
+        }
+    }
+
+    /// Records the session's first task, which a listing shows when the session has no title.
+    /// @param task - the first task text
     pub fn name_session(&mut self, task: &str) {
         if self.parts.session.task.is_empty() {
             self.parts.session.task = task.chars().take(200).collect();
@@ -1558,19 +1576,20 @@ impl Agent {
     }
 
     /// Saves the step: appends what changed to the session journal. The session's index entry is
-    /// written on the first save, so the session can be found and resumed from the start, and
-    /// again with the trajectory JSON by `save_trajectory_file` when a turn ends, when the run
-    /// ends and after Ctrl+C. Between those the index only changes its counters, and rewriting
-    /// it on every step cost about 1 KB per step. A failure to write is reported but does not
+    /// written on the first save, so the session can be found and resumed from the start, again
+    /// at most every `INDEX_REFRESH` while the turn runs, so a session that is killed or closed
+    /// mid turn still lists its model calls and cost, and again with the trajectory JSON by
+    /// `save_trajectory_file` when a turn ends, when the run ends and after Ctrl+C. Rewriting the
+    /// index on every step cost about 1 KB per step. A failure to write is reported but does not
     /// stop the run.
     fn save(&mut self) {
         let info = self.trajectory_info();
         if let Err(error) = self.journal.write(&info, &self.messages) {
             eprintln!("umbra: could not save the session journal: {error:#}");
         }
-        if !self.index_written {
+        if self.index_written_at.is_none_or(|at| at.elapsed() >= INDEX_REFRESH) {
             self.write_index(info);
-            self.index_written = true;
+            self.index_written_at = Some(Instant::now());
         }
     }
 
@@ -1862,6 +1881,10 @@ fn running_phase(actions: &[Action]) -> Phase {
 pub fn now_seconds() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
+
+/// The longest a running session's index entry goes without being written again while steps are
+/// saved.
+const INDEX_REFRESH: Duration = Duration::from_secs(30);
 
 /// A hash of a trajectory's JSON, to tell whether it changed since it was last written.
 /// @param trajectory - the trajectory

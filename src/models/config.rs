@@ -38,7 +38,13 @@ pub enum Mode {
     Yolo,
     /// The person types the commands and the model is not called.
     Human,
+    /// Refuse every action that is not on the whitelist, without asking. Needs no terminal, so a
+    /// script can ask a question without letting the model run anything.
+    Refuse,
 }
+
+/// What the model is told when refuse mode refuses its commands.
+pub const REFUSED_IN_REFUSE_MODE: &str = "Commands not executed. Umbra is in refuse mode, so it runs no command and changes no file. Answer from what you already know, and say which command you would have run and why.";
 
 /// The top level config.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -714,6 +720,16 @@ impl NamedModel {
     pub fn spec(&self) -> String {
         format!("{}/{}", self.provider, self.model)
     }
+
+    /// Why this named model cannot be used, or None when it has a provider and a model.
+    pub fn problem(&self) -> Option<&'static str> {
+        match (self.provider.trim().is_empty(), self.model.trim().is_empty()) {
+            (true, true) => Some("provider and model are not set"),
+            (true, false) => Some("provider is not set"),
+            (false, true) => Some("model is not set"),
+            (false, false) => None,
+        }
+    }
 }
 
 /// The `models` setting. It is written either as a table of named models or, as before, as a list
@@ -725,9 +741,10 @@ pub struct ModelsConfig {
 }
 
 impl ModelsConfig {
-    /// Every `provider/model` string, named models first, without repeats.
+    /// Every `provider/model` string, named models first, without repeats. A named model with no
+    /// provider or no model is left out.
     pub fn specs(&self) -> Vec<String> {
-        let mut specs: Vec<String> = self.named.values().map(NamedModel::spec).collect();
+        let mut specs: Vec<String> = self.named.values().filter(|named| named.problem().is_none()).map(NamedModel::spec).collect();
         for spec in &self.listed {
             if !specs.contains(spec) {
                 specs.push(spec.clone());

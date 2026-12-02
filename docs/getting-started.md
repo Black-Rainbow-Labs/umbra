@@ -65,8 +65,9 @@ To add it to an editor that speaks ACP, the command is `umbra` with the argument
 
 ## Choose a model
 
-`umbra setup` asks which provider and model to use, saves the answer as `model` in
-`~/.umbra/config.toml`, and sends one short request to check that the model answers.
+`umbra setup` asks which provider and model to use, sends one short request to check that the
+model answers, and then saves the answer as `model` in `~/.umbra/config.toml`. A model that fails
+the test is not saved, so the default model stays as it was.
 
 ```text
 $ umbra setup
@@ -84,6 +85,7 @@ Model name [claude-sonnet-5-5]:
 |---|---|
 | `--model provider/model` | Saves this model without asking, such as `umbra setup --model local/qwen` |
 | `--no-test` | Saves the model without sending the test request |
+| `--check-only` | Sends the test request to the model named with `--model` and saves nothing |
 
 If you are signed in to Claude Code, Umbra uses that login for Claude and you need no key.
 Otherwise set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, or paste the key when

@@ -205,7 +205,8 @@ impl AnthropicProvider {
     fn send(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
         let started = Instant::now();
-        let (raw, times) = if self.streaming() { self.send_streaming(&url, body, started)? } else { (self.send_whole(&url, body)?, StreamTimes::default()) };
+        let sent = if self.streaming() { self.send_streaming(&url, body, started) } else { self.send_whole(&url, body).map(|raw| (raw, StreamTimes::default())) };
+        let (raw, times) = sent.map_err(|error| error.naming_host(&url))?;
         let mut response = parse_response(&raw);
         response.cost = cost_of(&response.usage, price_for(&self.model, &self.config));
         response.timing = call_timing(started.elapsed(), times);

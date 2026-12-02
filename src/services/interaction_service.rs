@@ -89,6 +89,9 @@ impl Interaction {
     /// run with no terminal never ask.
     /// @param actions - the actions the model wants to run
     pub fn confirm(&mut self, actions: &[Action]) -> Decision {
+        if self.mode == Mode::Refuse {
+            return refuse_unless_whitelisted(actions, |action| self.is_whitelisted(action));
+        }
         if self.mode != Mode::Confirm || !self.interactive || actions.iter().all(|a| self.is_whitelisted(a)) {
             return Decision::Run;
         }
@@ -241,7 +244,19 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Yolo => "yolo",
         Mode::Confirm => "confirm",
         Mode::Human => "human",
+        Mode::Refuse => "refuse",
     }
+}
+
+/// Refuse mode's answer: run the actions when every one is allowed without asking, otherwise
+/// refuse them all and tell the model why.
+/// @param actions - the actions the model wants to run
+/// @param allowed - whether one action may run without asking
+pub fn refuse_unless_whitelisted(actions: &[Action], allowed: impl Fn(&Action) -> bool) -> Decision {
+    if actions.iter().all(allowed) {
+        return Decision::Run;
+    }
+    Decision::Reject(crate::models::config::REFUSED_IN_REFUSE_MODE.into())
 }
 
 /// Shows the commands waiting for approval above the input in the fullscreen view, in full.
@@ -575,6 +590,19 @@ pub fn prompt_with_hint(hint: &str) -> Input {
 #[cfg(test)]
 mod display_tests {
     use super::*;
+
+    #[test]
+    fn refuse_mode_runs_only_what_is_allowed_without_asking() {
+        let mut interaction = Interaction::detached(Mode::Refuse);
+        interaction.whitelist = vec![Regex::new("^(?:ls)").unwrap()];
+        let ls = Action::Bash { command: "ls -la".into(), tool_call_id: None, timeout: None };
+        let rm = Action::Bash { command: "rm -rf build".into(), tool_call_id: None, timeout: None };
+        assert!(matches!(interaction.confirm(&[ls.clone()]), Decision::Run));
+        match interaction.confirm(&[ls, rm]) {
+            Decision::Reject(reason) => assert!(reason.contains("refuse mode"), "{reason}"),
+            _ => panic!("a command off the whitelist ran in refuse mode"),
+        }
+    }
 
     #[test]
     fn wraps_at_spaces_and_keeps_long_words_whole() {

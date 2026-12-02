@@ -111,7 +111,7 @@ fn disable_sources(config: &mut UmbraConfig, names: &[String]) -> Result<()> {
 /// @param args - the run options
 fn apply_run_args(config: &mut UmbraConfig, args: &RunArgs) -> Result<()> {
     if let Some(mode) = &args.mode {
-        config.mode = serde_json::from_value(json!(mode)).with_context(|| format!("unknown mode '{mode}'. Use confirm, yolo or human"))?;
+        config.mode = serde_json::from_value(json!(mode)).with_context(|| format!("unknown mode '{mode}'. Use confirm, yolo, human or refuse"))?;
     }
     if args.yolo {
         config.mode = Mode::Yolo;
@@ -173,8 +173,8 @@ pub fn run_task(args: &RunArgs) -> Result<i32> {
     crate::ui::highlight::set_enabled(config.syntax_highlight);
     enable_status_bar(config.status_bar);
     let interaction = Interaction::new(config.mode, &config.whitelist_actions, config.confirm_exit);
-    if !interaction.interactive && config.mode != Mode::Yolo {
-        bail!("stdin is not a terminal, so Umbra cannot ask before running commands. Pass --yolo to run without asking");
+    if !interaction.interactive && !matches!(config.mode, Mode::Yolo | Mode::Refuse) {
+        bail!("stdin is not a terminal, so Umbra cannot ask before running commands. Pass --yolo to run without asking, or --mode refuse to refuse every command");
     }
     // Before the prompt, so a task is never asked for and then dropped because no model can run it.
     // `umbra resume` with no model configured waits for the picker: the chosen session names the
@@ -675,7 +675,8 @@ pub fn print_prompt(args: &PromptArgs) -> Result<()> {
         config.model = "replay/none".into();
     }
     let context = load_run_context(&config, &discovery_context(&config, &cwd));
-    let task = expand_slash_command(&args.task_words.join(" "), &context);
+    let given = args.task.clone().unwrap_or_else(|| args.task_words.join(" "));
+    let task = expand_slash_command(&given, &context);
     let interaction = Interaction::new(Mode::Yolo, &[], false);
     let session = AgentSession { session: SessionInfo::default(), trajectory_path: PathBuf::new(), need_provider: false, events: Box::new(NoEvents), mcp: None };
     let agent = build_agent(config, &cwd, &context, interaction, session)?;

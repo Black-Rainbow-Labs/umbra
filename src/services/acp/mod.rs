@@ -108,6 +108,7 @@ impl Server {
             "session/prompt" => forward(&shared, id, method, params),
             "session/set_config_option" if params["configId"] == "mode" => Some(with_session(&shared, params, |s| set_mode(s, params["value"].as_str().unwrap_or("")).map(|_| json!({ "configOptions": config_options(s) })))),
             "session/set_config_option" => forward(&shared, id, method, params),
+            "session/set_model" => forward(&shared, id, method, params),
             "session/set_mode" => Some(with_session(&shared, params, |s| set_mode(s, params["modeId"].as_str().unwrap_or("")).map(|_| json!({})))),
             "session/list" => Some(Ok(list(params))),
             "session/close" => Some(close(&shared, params)),

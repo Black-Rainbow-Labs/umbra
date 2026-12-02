@@ -33,7 +33,16 @@ by hand. Choosing a model checks its credential and switches the model for the r
 without changing the config file. See [the terminal view](terminal.md#pickers).
 
 `umbra models` lists the default model, the named models, and the models Umbra knows a label and a
-price for:
+price for. A named model with no provider, no model, or a provider the config does not define is
+listed as not usable, and pickers leave it out:
+
+```text
+named models ([models.<name>] in the config)
+  claude-desktop   claude-desktop/claude-opus-5-5
+  haiku            not usable: model is not set. Set it with umbra config set models.haiku.<provider|model> <value>
+```
+
+With no config file it lists:
 
 ```text
 $ umbra models
@@ -71,7 +80,8 @@ Umbra finds a credential in this order:
 1. `api_key` or the variable named by `api_key_env` in the provider config (`ANTHROPIC_API_KEY`
    by default), sent as `x-api-key`.
 2. `ANTHROPIC_AUTH_TOKEN`, sent as a bearer token.
-3. The login Claude Code saved, sent as a bearer token with the
+3. The login Claude Code saved, but only when `base_url` is `https://api.anthropic.com`. It is sent
+   as a bearer token with the
    `oauth-2025-04-20` beta header. Requests made with this login must start their system prompt
    with Claude Code's identity line, and Umbra adds it. Umbra only reads this file. It never
    refreshes the token, because a refresh replaces the refresh token Claude Code depends on. When
@@ -81,6 +91,17 @@ Umbra finds a credential in this order:
 
 Set `auth = "api_key"` to use only a key, or `auth = "claude_code"` to use only the Claude Code
 login.
+
+A provider whose `base_url` names another host, such as a company gateway, never gets the Claude
+Code login unless it sets `auth = "claude_code"`. Without a key, Umbra stops before it sends
+anything:
+
+```text
+Umbra cannot use anthropic/claude-haiku-5-5 yet: no API key for gateway.example.com: set ANTHROPIC_API_KEY, or set auth = "claude_code" on the provider to send your Claude Code login there
+```
+
+An HTTP error from any provider names the host that sent it, such as
+`HTTP 401 from gateway.example.com: {"message":"Unauthorized"}`.
 
 **Weekly usage.** When the session uses the Claude Code login (or `ANTHROPIC_AUTH_TOKEN`), the
 status bar shows the share of the weekly limit used, as `week ███░░░ 23%`. Umbra asks
@@ -249,14 +270,26 @@ In the `/config` modal, every provider has a Test button. It runs three steps on
 shows one line for each:
 
 1. Credentials: which credential was found (an API key from the config, an environment variable, or
-   the Claude Code login and when it expires). The value is never shown.
+   the Claude Code login and when it expires). The value is never shown. A token sent to a host
+   other than `api.anthropic.com` names that host.
 2. Reachability: for an OpenAI compatible server, `GET <base_url>/models` with the HTTP status, the
    time taken and the number of models listed. For llama.cpp, `GET /props` is also tried and shows
-   the loaded model and the context size.
+   the loaded model and the context size. For an Anthropic provider whose `base_url` is another
+   host, `GET <base_url>` with no credential, which passes when the host answers with any status.
+   An Anthropic provider on `api.anthropic.com` skips this step.
 3. Completion: a one message "Say hello." request to the provider's model, with the time taken and
    the first 60 characters of the reply, or the HTTP status and the first line of the error.
 
-`umbra setup` runs the same completion request.
+`umbra setup` runs the same three steps before it saves a model. `umbra setup --check-only -m
+<model>` runs them and saves nothing, so checking a model does not change the default:
+
+```text
+$ umbra setup --check-only -m anthropic/claude-haiku-5-5
+Testing anthropic/claude-haiku-5-5...
+  [ok]     credentials: Claude Code login, expires in 5h 12m, sent to 127.0.0.1
+  [ok]     reachability: 127.0.0.1 answered HTTP 401 in 9 ms
+  [failed] completion: HTTP 401 from 127.0.0.1: {"message":"Unauthorized","errorType":"UNAUTHORIZED"}
+```
 
 ## Streaming and Ctrl+C
 

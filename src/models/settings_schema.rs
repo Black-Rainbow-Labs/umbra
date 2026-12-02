@@ -105,7 +105,7 @@ use Applies::{Now, NextModelCall as Call, NextSession as Next};
 use FieldKind::*;
 use Section::*;
 
-const MODES: &[&str] = &["confirm", "yolo", "human"];
+const MODES: &[&str] = &["confirm", "yolo", "human", "refuse"];
 const FORMATS: &[&str] = &["tools", "text"];
 const FINISHES: &[&str] = &["reply", "submit"];
 const DEFER: &[&str] = &["auto", "always", "never"];
@@ -128,7 +128,7 @@ macro_rules! s {
 const MODELS_AND_PROVIDERS: &[SettingSpec] = &[
     s!("model", Models, "Default model", "The provider/model used when none is chosen on the command line.", Model, Call),
     s!("models", Models, "Model list", "Extra provider/model strings offered in the model pickers.", List, Call),
-    s!("models.*.provider", Models, "Provider", "The provider this named model uses.", Choice(KINDS), Call),
+    s!("models.*.provider", Models, "Provider", "The provider this named model uses: a name under [providers], such as anthropic or local.", Text, Call),
     s!("models.*.model", Models, "Model", "The model id sent to the provider.", Model, Call),
     s!("models.*.label", Models, "Label", "The name shown in pickers.", Text, Call),
     s!("providers.*.kind", Providers, "Kind", "The wire format: anthropic, openai (any OpenAI compatible server) or replay.", Choice(KINDS), Call),
@@ -185,7 +185,7 @@ const COMPACTION_AND_MCP: &[SettingSpec] = &[
 ];
 
 const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
-    s!("mode", Behavior, "Mode", "confirm asks before actions, yolo runs everything, human types the commands.", Choice(MODES), Now),
+    s!("mode", Behavior, "Mode", "confirm asks before actions, yolo runs everything, human types the commands, refuse refuses every command without asking.", Choice(MODES), Now),
     s!("step_limit", Behavior, "Step limit", "Stop after this many steps. 0 means no limit.", Integer { min: 0, max: 1_000_000 }, Now),
     s!("cost_limit", Behavior, "Cost limit", "Stop after this many dollars. 0 means no limit.", Float { min: 0.0, max: 1_000_000.0 }, Now),
     s!("wall_time_limit_seconds", Behavior, "Time limit", "Stop after this many seconds. 0 means no limit.", Integer { min: 0, max: 31_536_000 }, Now),

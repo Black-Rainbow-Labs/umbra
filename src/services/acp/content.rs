@@ -50,6 +50,14 @@ pub fn prompt_input(blocks: &[Value], settings: &ImagesConfig) -> PromptInput {
     PromptInput { text: parts.join("\n\n").trim().to_string(), images, notices }
 }
 
+/// The text a session's title is taken from: the last text block of the prompt that has any
+/// text. An editor that sends its own instructions in a block before the person's message gets a
+/// title from the message. Empty when the prompt has no text block.
+/// @param blocks - the prompt's content blocks
+pub fn title_text(blocks: &[Value]) -> String {
+    blocks.iter().rev().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).map(str::trim).find(|t| !t.is_empty()).unwrap_or("").to_string()
+}
+
 /// An embedded file as text for the task: its path, then its text in a fence. A binary file is
 /// named and left out.
 /// @param resource - the `resource` member of a `resource` block
@@ -288,6 +296,13 @@ pub fn iso_time(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_title_comes_from_the_last_text_block() {
+        let blocks = vec![json!({ "type": "text", "text": "You are answering in a chat pane." }), json!({ "type": "text", "text": "  fix the build  " }), json!({ "type": "resource_link", "uri": "file:///a.rs" })];
+        assert_eq!(title_text(&blocks), "fix the build");
+        assert_eq!(title_text(&[json!({ "type": "image" })]), "");
+    }
 
     #[test]
     fn reads_text_files_and_links_from_a_prompt() {

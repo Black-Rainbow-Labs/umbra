@@ -9,7 +9,7 @@ the environment variables Umbra reads, and the exit codes. `umbra --help` and
 | Command | What it does |
 |---|---|
 | `umbra [options] <task>` | Runs a task. `umbra run` is the same. Words after the options are joined with spaces. A task that starts with `/name` runs that slash command or skill |
-| `umbra prompt <task>` | Prints the system prompt and first message the task would get, without running it |
+| `umbra prompt <task>` or `umbra prompt -t <task>` | Prints the system prompt and first message the task would get, without running it |
 | `umbra instructions` | Lists the instruction files in prompt order, with sizes |
 | `umbra skills` | Lists the skills and where each came from |
 | `umbra commands` | Lists the slash commands |
@@ -24,7 +24,7 @@ the environment variables Umbra reads, and the exit codes. `umbra --help` and
 | `umbra resume [id] [--all] [task]` | Opens the session picker, or resumes the session with that id or the start of its id |
 | `umbra export <id> [-o file]` | Writes a saved session as a trajectory JSON file in mini-swe-agent's format, next to its journal or to the file given |
 | `umbra acp` | Runs as an ACP agent on stdin and stdout, for an editor. See [Editors and ACP](acp.md) |
-| `umbra setup [--model <m>] [--no-test]` | Asks for a provider and model, saves it in `~/.umbra/config.toml`, and checks that the model answers |
+| `umbra setup [--model <m>] [--no-test] [--check-only]` | Asks for a provider and model, checks that the model answers, and saves it in `~/.umbra/config.toml`. `--check-only` checks the model named with `--model` and saves nothing |
 | `umbra memory <command>` | Inspects and manages memory between sessions: `stats`, `list`, `show`, `search`, `remember`, `forget`, `reindex`, `extract`, `export`, `import`. See [Memory](memory.md#commands) |
 
 The listing commands (`instructions`, `skills`, `commands`, `mcp`, `config`, `models`, `sessions`)
@@ -37,7 +37,7 @@ take `--json`.
 | `-t, --task <task>` | The task, as one argument |
 | `-m, --model provider/model` | Which model to use, or a name from `[models.<name>]` |
 | `-y, --yolo` | Run commands without asking |
-| `--mode confirm\|yolo\|human` | The mode to start in |
+| `--mode confirm\|yolo\|human\|refuse` | The mode to start in. `refuse` needs no terminal. See [Modes](modes.md#refuse-mode) |
 | `--text` | Text mode instead of tool calls |
 | `--finish reply\|submit` | How a turn ends: a reply with no command (the default), or the submit command |
 | `-l, --cost-limit <dollars>` | Stop once the run has cost this much. 0, the default, means no limit |
@@ -86,11 +86,29 @@ compaction.target_ratio                60%                      default  A mask 
 | Command | What it does |
 |---|---|
 | `umbra config` | Prints the merged config |
-| `umbra config list [prefix]` | Every setting with its value, the file it comes from (`default`, `user`, `project`) and what it does |
+| `umbra config list [prefix]` | Every setting with its value, the file it comes from (`default`, `user`, `project`) and what it does. Each provider, named model and MCP server in the config files is listed under its own name |
 | `umbra config get <key>` | One value |
 | `umbra config set <key> <value>` | Sets a value in `~/.umbra/config.toml`. Lists are comma separated, maps are `k=v, k=v`, and a percent setting takes `70` for 70%. A value of the wrong kind is refused, and the file is left as it was |
-| `umbra config unset <key>` | Removes the key, so the default or another file applies |
+| `umbra config unset <key>` | Removes the key, so the default or another file applies. A section the removal leaves empty, such as `[models.<name>]`, is removed too |
 | `umbra config path` | The file `set` changes |
+
+A provider's settings are listed under its name. A provider shows its kind and base URL, an
+Anthropic provider also its `auth`, and every provider any other setting it sets:
+
+```text
+$ umbra config list providers.claude
+providers.claude-desktop.kind          anthropic                user     The wire format: anthropic, openai (any OpenAI compatible server) or replay.
+providers.claude-desktop.base_url      https://api.anthropic.com user     The server address, such as http://localhost:8080/v1.
+providers.claude-desktop.auth          claude_code              user     Anthropic only: auto, api_key or claude_code.
+```
+
+`models.<name>.provider` takes the name of a provider the config files define, and any other name
+is refused:
+
+```text
+$ umbra config set models.haiku.provider desktop
+umbra: no provider named desktop. Choose one of: anthropic, claude-desktop, local, ollama, openai, openrouter, replay
+```
 
 `--project` makes `set`, `unset`, `path` and `list` use `<project>/.umbra/config.toml`, and `--cwd`
 names the folder. A change applies to the next session. `umbra session` changes a running one.
@@ -106,7 +124,7 @@ name the session with `--session <id>`.
 | `umbra session status` | Prints the session's id, model, mode and MCP servers |
 | `umbra session list` | Lists the running sessions |
 | `umbra session model <name>` | Switches the model from the next model call. A name from `[models]` or a `provider/model` |
-| `umbra session mode <confirm\|yolo\|human>` | Switches the mode |
+| `umbra session mode <confirm\|yolo\|human\|refuse>` | Switches the mode |
 | `umbra session mcp <on\|off> <name>` | Turns an MCP server on or off in this session only |
 | `umbra session compact [focus]` | Summarizes the history before the next model call |
 | `umbra session quit` | Ends the session after the current step |

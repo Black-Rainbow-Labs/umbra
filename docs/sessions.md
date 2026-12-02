@@ -134,8 +134,15 @@ because a script has no other way to learn the id.
 |---|---|
 | `~/.umbra/trajectories/<time>.traj.journal.jsonl` | The session journal: one line appended after every step, so a crash loses at most the step in progress. Resume reads it |
 | `~/.umbra/trajectories/<time>.traj.json` | The whole session in mini-swe-agent's trajectory format, written only when asked for: `-o <file>` or `output` writes it at each turn end, and `umbra export <id>` writes it from the journal at any time |
-| `~/.umbra/sessions/<id>.json` | A small index entry: the folder, model, first task, title, summary, status, number of calls, cost, the MCP servers turned off and the agent time |
+| `~/.umbra/sessions/<id>.json` | A small index entry: the folder, model, first task, title, summary, status, number of calls, cost, the MCP servers turned off and the agent time. It is written at the first step, at most every 30 seconds while a turn runs, and when a turn ends |
 | `~/.umbra/control/<id>/` | Only while a terminal session runs: what `umbra session` reads and writes. See [Command line](command-line.md#umbra-session) |
+
+A session that was killed or closed in the middle of a turn keeps the index entry it last wrote.
+`umbra sessions`, `umbra resume` and an editor's session list read the journal of an unfinished
+session whose journal is newer than its index entry, and save the number of calls, the cost and the
+message count from it. An index file is empty only between a session getting its id and its first
+step. A session that ends before its first step, such as an editor session closed without a prompt,
+removes that empty file, and a listing removes one that is more than a day old.
 
 [Architecture](architecture.md#the-trajectory-file) describes the trajectory file field by field. A resumed session appends to its journal. `umbra export <id> [-o file]` writes the trajectory JSON next to the journal, or to the file given.
 

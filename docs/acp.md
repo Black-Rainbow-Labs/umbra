@@ -25,7 +25,7 @@ The options of `umbra acp` go after `acp`:
 | Option | Meaning |
 |---|---|
 | `-m provider/model` | The model, instead of the one in `~/.umbra/config.toml` |
-| `--yolo`, `--mode confirm\|yolo` | The mode a new session starts in. The default is `confirm`, or the config's `mode`. |
+| `--yolo`, `--mode confirm\|yolo\|refuse` | The mode a new session starts in. The default is `confirm`, or the config's `mode`. |
 | `-l <dollars>`, `--step-limit <n>` | Limits for each turn |
 | `-c <file>`, `--no-mcp`, `--mcp a,b`, `--no-skills`, `--no-instructions`, `--no-source` | The same as for a terminal run |
 | `--setup` | Runs `umbra setup` in a terminal instead of serving ACP |
@@ -45,13 +45,18 @@ a request to sign in. The sign in methods Umbra offers are:
 `umbra-setup` is offered only to an editor that says it can run a terminal sign in
 (`clientCapabilities.auth.terminal`).
 
-The editor's model picker lists the session's model and every `provider/model` in the config's
-`models` list:
+The editor's model picker lists the session's model, every named model and `provider/model` in the
+config's `models` list, and each model in `umbra models` on every provider that points at that
+model maker's own API and has a credential, such as `claude-desktop/claude-haiku-5-5`. A provider
+whose `base_url` is another host, such as a gateway, offers only the models the config names:
 
 ```toml
 model = "anthropic/claude-sonnet-5-5"
 models = ["anthropic/claude-haiku-5-5", "local/qwen", "openrouter/openai/gpt-5"]
 ```
+
+The `session/new` answer lists them twice: as `models` (`availableModels` and `currentModelId`) for
+`session/set_model`, and as the `model` entry of `configOptions` for `session/set_config_option`.
 
 ## What a turn looks like to the editor
 
@@ -61,7 +66,7 @@ when a command prints the submit line instead.
 
 | What happens | What Umbra sends |
 |---|---|
-| The first prompt of a session | `session_info_update` with the title |
+| The first prompt of a session | `session_info_update` with the title, from the first line of the prompt's last text block. An editor that sends its own instructions in a block before the person's message gets a title from the message |
 | The model replies | `usage_update` (`used`, `size`, `cost`), then `agent_message_chunk` with its text |
 | The model asks for a command | `tool_call` with `kind: execute`, the command as `title` and `rawInput.command` |
 | The model asks for an MCP tool | `tool_call` with `kind: other` and `server.tool` as `title` |
@@ -101,7 +106,8 @@ trajectory JSON file.
 | `session/resume` | Opens a saved session without sending the history |
 | `session/list` | The saved sessions, for `cwd` when given, with the first task as the title |
 | `session/close` | Cancels the session's turn and stops its MCP servers |
-| `session/set_mode`, `session/set_config_option` | Change the mode (`confirm`, `yolo`) or the model |
+| `session/set_mode`, `session/set_config_option` | Change the mode (`confirm`, `yolo`, `refuse`) or the model |
+| `session/set_model` | Changes the model from the next model call, as `modelId` |
 
 A session started in an editor can be continued in a terminal with `umbra --resume <id>`, and the
 other way round.

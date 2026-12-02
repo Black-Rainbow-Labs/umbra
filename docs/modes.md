@@ -1,6 +1,6 @@
-# Modes: confirm, yolo and human
+# Modes: confirm, yolo, human and refuse
 
-This page explains the three modes, how to refuse a command, which commands can run without asking,
+This page explains the four modes, how to refuse a command, which commands can run without asking,
 and how to run every command in a Docker container.
 
 | Mode | Flag | What happens |
@@ -8,8 +8,10 @@ and how to run every command in a Docker container.
 | Confirm | the default | Umbra shows each command and waits. Press Enter to run it, or type a reason to refuse it. The reason is sent to the model. |
 | Yolo | `-y` or `--yolo` | Commands run without asking. Use it in a container (`--docker <image>`) or a checkout you can throw away. |
 | Human | `--mode human` | You type the commands. The model sees them when you switch back with `/c` or `/y`. |
+| Refuse | `--mode refuse` | Commands are refused without asking, and the model is told so. Needs no terminal. |
 
-`mode = "yolo"` in `~/.umbra/config.toml` sets the mode every session starts in.
+`mode = "yolo"` in `~/.umbra/config.toml` sets the mode every session starts in, including every
+editor session that does not pass `--mode`. `umbra config get mode` shows it.
 
 In every mode, a command whose text names a path outside the working directory is not run on this
 machine, and the model gets this message instead of the output:
@@ -69,8 +71,33 @@ Without a terminal on stdin, as in a script or a pipe, Umbra refuses to start in
 never waits for an answer nobody can give:
 
 ```text
-umbra: stdin is not a terminal, so Umbra cannot ask before running commands. Pass --yolo to run without asking
+umbra: stdin is not a terminal, so Umbra cannot ask before running commands. Pass --yolo to run without asking, or --mode refuse to refuse every command
 ```
+
+## Refuse mode
+
+Refuse mode runs no command and changes no file, and never asks. A command on
+`whitelist_actions`, or one an editor allowed with **Always allow**, still runs. Every other
+command is refused, and the model gets this message instead of its output:
+
+```text
+Commands not executed. Umbra is in refuse mode, so it runs no command and changes no file. Answer from what you already know, and say which command you would have run and why.
+```
+
+Refuse mode needs no terminal, so a script can ask a question without letting the model run
+anything:
+
+```text
+$ umbra -m replay/refuse.json --mode refuse -t "what files are here?" < /dev/null
+❯ what files are here?
+
+● I will list the files.
+  $ ls
+
+● I would have run ls to list the files in the folder.
+```
+
+An editor offers it as the mode `refuse`, and `umbra acp --mode refuse` starts every session in it.
 
 ## Human mode
 

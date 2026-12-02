@@ -227,6 +227,9 @@ impl AgentEvents for AcpEvents {
 
     /// In confirm mode, asks the editor about each action that may not run without asking.
     fn confirm(&mut self, actions: &[Action]) -> Option<Decision> {
+        if self.shared.mode() == Mode::Refuse {
+            return Some(crate::services::interaction_service::refuse_unless_whitelisted(actions, |action| self.allowed_without_asking(action)));
+        }
         if self.shared.mode() != Mode::Confirm {
             return Some(Decision::Run);
         }

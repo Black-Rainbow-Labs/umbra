@@ -67,16 +67,18 @@ pub fn mode_name(mode: Mode) -> &'static str {
         Mode::Confirm => "confirm",
         Mode::Yolo => "yolo",
         Mode::Human => "human",
+        Mode::Refuse => "refuse",
     }
 }
 
 /// Reads a mode word.
-/// @param text - confirm, yolo or human
+/// @param text - confirm, yolo, human or refuse
 pub fn parse_mode(text: &str) -> Option<Mode> {
     match text.trim() {
         "confirm" => Some(Mode::Confirm),
         "yolo" => Some(Mode::Yolo),
         "human" => Some(Mode::Human),
+        "refuse" => Some(Mode::Refuse),
         _ => None,
     }
 }
@@ -84,7 +86,7 @@ pub fn parse_mode(text: &str) -> Option<Mode> {
 /// The mode picker.
 pub fn mode_picker() -> Box<dyn Overlay> {
     let current = live::header().map(|h| h.mode).unwrap_or_default();
-    let items = [("confirm", "ask before each command"), ("yolo", "run commands without asking"), ("human", "you type the commands")].into_iter().map(|(name, detail)| PickItem { label: name.into(), detail: detail.into(), current: current == name, value: name.into(), ..Default::default() }).collect();
+    let items = [("confirm", "ask before each command"), ("yolo", "run commands without asking"), ("human", "you type the commands"), ("refuse", "refuse every command without asking")].into_iter().map(|(name, detail)| PickItem { label: name.into(), detail: detail.into(), current: current == name, value: name.into(), ..Default::default() }).collect();
     Box::new(Picker::new(&format!("Mode: {current}"), items, true, Box::new(|item, _| {
         let mode = parse_mode(&item.value).ok_or_else(|| "unknown mode".to_string())?;
         switch_mode(mode);

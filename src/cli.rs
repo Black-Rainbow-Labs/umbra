@@ -153,7 +153,7 @@ pub enum MemoryAction {
 pub struct AcpArgs {
     #[command(flatten)]
     pub common: CommonArgs,
-    /// The mode a new session starts in: confirm (ask the editor before each command) or yolo.
+    /// The mode a new session starts in: confirm (ask the editor before each command), yolo, or refuse (refuse every command without asking).
     #[arg(long)]
     pub mode: Option<String>,
     /// Start new sessions in yolo mode.
@@ -177,9 +177,12 @@ pub struct SetupArgs {
     /// Use this provider/model without asking, for example anthropic/claude-haiku-5-5.
     #[arg(short, long)]
     pub model: Option<String>,
-    /// Do not send the test request to the model.
+    /// Do not send the test request to the model; save it without testing.
     #[arg(long)]
     pub no_test: bool,
+    /// Test the model given with -m and save nothing, so the default model stays as it is.
+    #[arg(long)]
+    pub check_only: bool,
 }
 
 /// Options for running a task.
@@ -196,7 +199,7 @@ pub struct RunArgs {
     /// Run every action without asking.
     #[arg(short, long)]
     pub yolo: bool,
-    /// confirm, yolo or human.
+    /// confirm, yolo, human, or refuse (refuse every command without asking; needs no terminal).
     #[arg(long)]
     pub mode: Option<String>,
     /// Stop once the run has cost this many dollars. 0 means no limit.
@@ -445,7 +448,7 @@ pub enum SessionAction {
         /// A name from [models] or provider/model.
         name: String,
     },
-    /// Switch the session's mode: confirm, yolo or human.
+    /// Switch the session's mode: confirm, yolo, human or refuse.
     Mode {
         mode: String,
     },
@@ -516,6 +519,9 @@ pub struct SessionsArgs {
 #[derive(Debug, Clone, Args, Default)]
 pub struct PromptArgs {
     pub task_words: Vec<String>,
+    /// The task, as one argument, as `umbra -t` takes it.
+    #[arg(short, long)]
+    pub task: Option<String>,
     #[command(flatten)]
     pub common: CommonArgs,
     /// Start MCP servers so their tools appear in the prompt.

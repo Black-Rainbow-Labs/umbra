@@ -19,7 +19,7 @@ limits work unchanged.
 
 model = "anthropic/claude-haiku-5-5"   # provider/model, or a name from [models.<name>]
 models = ["local/qwen"]                # more models the pickers offer; or write [models.<name>] tables, shown below
-mode = "confirm"                       # confirm, yolo or human
+mode = "confirm"                       # confirm, yolo, human or refuse
 action_format = "tools"                # tools or text
 finish = "reply"                       # reply (a reply with no command ends the turn) or submit
 step_limit = 0                         # model calls; 0 means no limit
@@ -155,7 +155,7 @@ detect_paths = true                    # attach image files named in a task or a
 |---|---|---|
 | `model` | none | `provider/model`. Also `-m` or the `UMBRA_MODEL` environment variable. A bare `claude-...` name means the `anthropic` provider. |
 | `models` | [] | Either a list of `provider/model` strings, or one `[models.<name>]` table for each named model with `provider`, `model` and an optional `label`. The `/model` picker in the fullscreen view and an editor's model picker over ACP offer these, after `model`. `-m`, `UMBRA_MODEL` and `model` accept a name from a `[models.<name>]` table. See [editors and ACP](acp.md). |
-| `mode` | `confirm` | `confirm` asks before each command, `yolo` never asks, `human` lets you type the commands. |
+| `mode` | `confirm` | `confirm` asks before each command, `yolo` never asks, `human` lets you type the commands, `refuse` refuses every command without asking. It also sets the mode of every editor session that does not pass `--mode`. |
 | `action_format` | `tools` | `tools` uses native tool calls; `text` asks for one fenced block per reply. |
 | `finish` | `reply` | How a turn ends. `reply`: a reply with no command ends the turn and your next message continues the conversation, as in Claude Code; the model is given your words as they are and decides from them how much work to do. `submit`: mini-swe-agent's behavior, where the task is framed as an issue, every reply must run a command, and the run ends when a command prints `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`. A mini-swe-agent YAML config sets `submit`. `--finish` sets it for a run. |
 | `step_limit` | 0 | Stop after this many model calls. |
