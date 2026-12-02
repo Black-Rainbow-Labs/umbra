@@ -1,7 +1,7 @@
 # Umbra against pi: where we stand
 
 This page explains what the eval suite measures, how Umbra compares with pi today, and what is
-left to do. The numbers are from 2026-11-27. The run by run record of every experiment is
+left to do. The numbers are from 2026-12-02, Umbra 1.0.0 with memory on. The run by run record of every experiment is
 [LEDGER.md](LEDGER.md), and how to run the suite is in [README.md](README.md).
 
 ## What the evals are
@@ -47,42 +47,87 @@ with a hidden verifier the agent never sees.
 
 ## Where Umbra stands
 
-These numbers are from two full 3 rep runs of all 61 tasks on 2026-11-26 and 2026-11-27, pooled as
-6 Umbra reps against pi's 3 (runs `pair-c-6fb8286` and `pair-d-6fb8286`, hill climb 4). Release
-0.10.0 sends the model the same requests as that build: every change made after it is a setting
-that is off or at its old value by default. pi is the reference run `pi-1.3.0-ref`. Neither run
-and not the pool has a row where Umbra is behind pi.
+These numbers are from two full 3 rep runs of all 61 tasks on 2026-12-01 and 2026-12-02, pooled as
+6 Umbra reps against pi's 3 (runs `mem-a-14d8b16` and `mem-b-14d8b16`, Umbra 1.0.0 with memory between
+sessions on by default). The build is commit 14d8b16, which is 1.0.0 without the version number change
+and without the fix for a session started from another session's command (see the session rows
+below). pi is the reference run `pi-1.3.0-ref`. Every cell starts from an empty home folder, so the
+memory store is empty when each task starts, and a memory block reaches the model only in the session
+tasks that resume or branch. The notes request at the end of each session runs on every task.
+
+The runs before memory, `pair-c-6fb8286` and `pair-d-6fb8286` (2026-11-26 and 2026-11-27, the build
+release 0.10.0 sends the same requests as), are in the "Before memory" column. The runs with memory on
+shared the machine with the Claude Code comparison for their first hours, so the time rows are slower.
 
 ### Head to head
 
 | Metric | Umbra | pi | pi noise band | Better |
 |---|---|---|---|---|
-| Pass rate | 90.7% | 80.3% | 6.6 points | Umbra |
-| Mean score | 98.6% | 90.7% | 5.4 points | Umbra |
-| Hard tier pass rate | 75.0% | 66.7% | 10.0 points | tie, Umbra ahead |
-| Hard tier mean score | 97.1% | 82.0% | 10.0 points | Umbra |
-| Compaction pass rate | 92.6% | 44.4% | 22.2 points | Umbra |
-| Compaction mean score | 97.0% | 77.7% | 16.9 points | Umbra |
-| Prompt tokens, total | 16.5 million | 21.9 million | 0.7 million | Umbra, 24.9% fewer |
-| Uncached prompt tokens, total | 1,632,876 | 3,863,170 | 133,361 | Umbra, 57.7% fewer |
-| Completion tokens, total | 542,194 | 848,601 | 17,840 | Umbra, 36.1% fewer |
-| Reasoning tokens, total | 287,511 | 315,434 | 25,289 | Umbra, 8.9% fewer |
-| Reasoning tokens per passed task | 5,200 | 6,440 | 452 | Umbra, 19.3% fewer |
-| Requests, total | 1,372 | 1,631 | 41 | Umbra, 15.9% fewer |
-| Prompt tokens per passed task | 297,676 | 447,300 | 22,849 | Umbra, 33.5% fewer |
-| Uncached prompt tokens per passed task | 29,539 | 78,944 | 7,646 | Umbra, 62.6% fewer |
-| Completion tokens per passed task | 9,807 | 17,343 | 1,780 | Umbra, 43.5% fewer |
-| Requests per passed task | 25 | 33 | 3 | Umbra, 25.5% fewer |
-| First request size (fixed overhead) | 2,040 tokens | 2,154 tokens | 0 | Umbra, 5.3% smaller |
-| Prompt cache hit rate | 90.0% | 82.4% | 1.1 points | Umbra |
-| Wall time per task | 66.1 s | 117.5 s | 22.1 s | Umbra, 78% faster |
-| Time to the first reply text | 619 ms | 1,095 ms | 27 ms | Umbra, 77% faster |
-| Total model seconds | 3,755 | 6,092 | 130 | Umbra, 62% faster |
-| Cache hit rate just after a compaction | 72.6% | 32.4% | 1.7 points | Umbra |
-| Peak prompt tokens on window tasks | 45,190 | 48,212 | 1,294 | Umbra |
-| Startup when resuming a long session | 40 ms | 498 ms | 248 ms | Umbra |
-| Session store bytes per step | 961 | 1,094 | 29 | Umbra, 12.2% fewer |
+| Pass rate | 91.3% | 80.3% | 6.6 points | Umbra |
+| Mean score | 98.4% | 90.7% | 5.4 points | Umbra |
+| Hard tier pass rate | 81.7% | 66.7% | 10.0 points | Umbra |
+| Hard tier mean score | 96.9% | 82.0% | 10.0 points | Umbra |
+| Compaction pass rate | 83.3% | 44.4% | 22.2 points | Umbra |
+| Compaction mean score | 96.2% | 77.7% | 16.9 points | Umbra |
+| Prompt tokens, total | 15.5 million | 21.9 million | 0.7 million | Umbra, 29.1% fewer |
+| Uncached prompt tokens, total | 1,755,461 | 3,863,170 | 133,361 | Umbra, 54.6% fewer |
+| Completion tokens, total | 573,486 | 848,601 | 17,840 | Umbra, 32.4% fewer |
+| Reasoning tokens, total | 324,271 | 315,434 | 25,289 | tie, pi ahead |
+| Reasoning tokens per passed task | 5,834 | 6,440 | 452 | Umbra, 9.4% fewer |
+| Requests, total | 1,394 | 1,631 | 41 | Umbra, 14.5% fewer |
+| Prompt tokens per passed task | 279,945 | 447,300 | 22,849 | Umbra, 37.4% fewer |
+| Uncached prompt tokens per passed task | 31,558 | 78,944 | 7,646 | Umbra, 60.0% fewer |
+| Completion tokens per passed task | 10,317 | 17,343 | 1,780 | Umbra, 40.5% fewer |
+| Requests per passed task | 25 | 33 | 3 | Umbra, 24.7% fewer |
+| First request size (fixed overhead) | 2,027 tokens | 2,154 tokens | 0 | Umbra, 5.9% smaller |
+| Prompt cache hit rate | 88.6% | 82.4% | 1.1 points | Umbra |
+| Wall time per task | 84.0 s | 117.5 s | 22.1 s | Umbra, 40% faster |
+| Time to the first reply text | 806 ms | 1,095 ms | 27 ms | Umbra, 36% faster |
+| Total model seconds | 4,288 | 6,092 | 130 | Umbra, 42% faster |
+| Cache hit rate just after a compaction | 72.4% | 32.4% | 1.7 points | Umbra |
+| Peak prompt tokens on window tasks | 46,416 | 48,212 | 1,294 | Umbra |
+| Startup when resuming a long session | 110 ms | 498 ms | 248 ms | Umbra |
+| Session store bytes per step | 6,668 | 1,094 | 29 | pi, 509.6% more |
 | Replies that reached the output limit | 0 | 6 | 2 | Umbra |
+
+### Before memory and with memory on
+
+| Metric | Before memory | Memory on | Change |
+|---|---|---|---|
+| Pass rate | 90.7% | 91.3% | rose 0.6 points |
+| Mean score | 98.6% | 98.4% | fell 0.2 points |
+| Hard tier pass rate | 75.0% | 81.7% | rose 6.7 points, verdict tie to Umbra |
+| Compaction pass rate | 92.6% | 83.3% | fell 9.3 points |
+| Prompt tokens, total | 16.5 million | 15.5 million | fell 5.6% |
+| Uncached prompt tokens, total | 1,632,876 | 1,755,461 | rose 7.5% |
+| Completion tokens, total | 542,194 | 573,486 | rose 5.8% |
+| Reasoning tokens, total | 287,511 | 324,271 | rose 12.8%, verdict Umbra to tie with pi ahead |
+| Requests, total | 1,372 | 1,394 | rose 1.6% |
+| Prompt cache hit rate | 90.0% | 88.6% | fell 1.4 points |
+| Wall time per task | 66.1 s | 84.0 s | rose 27.1% |
+| Time to the first reply text | 619 ms | 806 ms | rose 30.2% |
+| Startup when resuming a long session | 40 ms | 110 ms | rose 70 ms |
+| Session store bytes per step | 961 | 6,668 | rose 593.9%, verdict Umbra to pi |
+
+What memory changed, and what it did not:
+
+- **Requests.** Each session ends with one notes request, and one rule check for each new rule or
+  preference note. Requests rose 1.6% in total and uncached prompt tokens 7.5%, because those requests
+  are short and not cached. Prompt tokens fell 5.6%.
+- **Session store bytes.** The memory store adds each session's windows and its search index, about
+  5,700 bytes for each step. This row now reads pi.
+- **Resume startup.** Opening the store and searching it adds about 70 ms before the first request.
+- **Compaction.** The fall is orders-16k-audit, 2 of 6 against 5 of 6. Every failed cell got the same
+  sum wrong on order 17. Compaction tasks are one session with an empty store: no request in them had a
+  memory block, and the first request is the same text as before memory apart from the paths.
+  inventory-64k-reconcile rep 2 of `mem-a-14d8b16` reached the step limit, the one limit hit and the
+  one nonzero exit of the pool.
+- **Sessions.** branch-earlier passed 5 of 6. In the failed cell the model ran `umbra memory update`
+  from its shell. The `umbra` on the eval's PATH was the installed 0.11.0, which has no `memory`
+  command and ran the words as a task, in the cell's home folder. That session was stored in memory,
+  and the branch was shown its text. Umbra 1.0.0 gives a session started from another session's
+  command no memory and never stores it, and the eval now puts the binary under test first on PATH.
+  The session pass rate is 97.6% against pi's 95.2%, a tie with Umbra ahead, and the branch row reads pi.
 
 The rows not shown (no tool call, HTTP errors, malformed tool calls, requests over the window,
 limit hits, error exits, runs that reached the eval's own task files, and the seven session
@@ -92,9 +137,9 @@ scenarios) are 0 or 100% for Umbra and equal or better than pi.
 
 | Category | Umbra (6 reps) | pi |
 |---|---|---|
-| hard | 75.0% | 66.7% |
-| compaction | 92.6% | 44.4% |
-| session | 100% | 95.2% |
+| hard | 81.7% | 66.7% |
+| compaction | 83.3% | 44.4% |
+| session | 97.6% | 95.2% |
 | bugfix, edit-precision, instructions, large-output, navigate | 100% | 100% |
 | create | 100% | 95.8% in 6 reps |
 
@@ -103,24 +148,25 @@ bugfix, create and edit-precision are judged against 6 pi reps (the reference an
 
 ### The hard tier
 
-Hill climb 4 asked that every row reading Umbra in release 0.9.2's report keep reading Umbra. Two
-of them, the hard tier pass rate and the hard category pass rate, now read "tie, Umbra ahead", so
-that goal is not met. A hard row reads Umbra only when Umbra's rate is above pi's rate plus pi's
-noise band.
+Hill climb 4 asked that every row reading Umbra in release 0.9.2's report keep reading Umbra. Before
+memory, the hard tier pass rate and the hard category pass rate read "tie, Umbra ahead". With memory
+on, both read Umbra. A hard row reads Umbra only when Umbra's rate is above pi's rate plus pi's noise
+band.
 
 - Against the reference run `pi-1.3.0-ref` (40 of 60, 66.7%, band 10.0 points) the line is above
-  76.7%. The two runs above pass 75.0% (90 of 120), and every hard cell on record for these
-  settings passes 265 of 360 (73.6%).
-- pi was run again on the hard tier on 2026-11-28, on the same server process as the two runs
-  above (`pi-hard-today`). It passed 44 of 60 (73.3%), with reps of 75%, 85% and 60%, so its band is
-  25.0 points and the line is 98.3%. Against that run the hard tier mean score reads Umbra (97.1%
+  76.7%. The two runs above pass 81.7% (98 of 120). Before memory, the runs `pair-c-6fb8286` and
+  `pair-d-6fb8286` passed 75.0% (90 of 120). No hard task is a session task, so no hard request had a
+  memory block, and the difference is the model's spread between runs.
+- pi was run again on the hard tier on 2026-11-28, on the same server process as the runs before
+  memory (`pi-hard-today`). It passed 44 of 60 (73.3%), with reps of 75%, 85% and 60%, so its band is
+  25.0 points and the line is 98.3%. Against that run the hard tier mean score reads Umbra (96.9%
   against 86.4%) and both pass rate rows read "tie, Umbra ahead".
 - Release 0.9.2 passed 98 of 120 hard cells on the old server process and 95 of 120 (79.2%) on the
-  current one.
+  next one.
 - The cells that fail are mostly the model reading a requirement its own way. crlf-python-multi-edit
-  fails almost every cell (0 of 12 in these runs), because the new tests copy the shorter test
-  names already in the file instead of the names the request spells out. json-cleanup-30,
-  esm-migration-25 and refactor-keep-40-tests fail about half their cells.
+  fails almost every cell (0 of 6 in these runs), because the new tests copy the shorter test
+  names already in the file instead of the names the request spells out. After it,
+  json-cleanup-30, esm-migration-25 and utf8-bom-config fail the most cells: 3, 2 and 2 of 6.
 - Three changes aimed at these failures missed their lines: a sentence asking the model to
   compare names (7 of 48 replays fixed, line 24), a check that lists the test names the turn added
   (11 of 48), and a check at the end of a long turn (16 of 48, at about 268 more requests a run).
@@ -237,6 +283,9 @@ What the climb kept, in the order it was found:
 
 What missed: mem-convention-5 still fails with 500 sessions in 5 of 5 reps on the frozen arm. Its
 rule is pinned, but three unrelated pricing rules from the same project path sit beside it.
-mem-convention-3 fails on the train split for the same reason. Memory stays off by default
-(`memory.enabled = false`). The results, the scenario files and the climb record are in the
+mem-convention-3 fails on the train split for the same reason. With every goal met, memory is on
+by default from Umbra 1.0.0 (`memory.enabled = true`). The 61 task suite with memory on is in
+[Where Umbra stands](#where-umbra-stands) next to pi, and in
+[results/umbra-1.0.0-vs-claude-code-haiku-5-5.md](results/umbra-1.0.0-vs-claude-code-haiku-5-5.md)
+next to Claude Code. The results, the scenario files and the climb record are in the
 `umbra-memory` folder of the Black-Rainbow-Labs/evals repository.
