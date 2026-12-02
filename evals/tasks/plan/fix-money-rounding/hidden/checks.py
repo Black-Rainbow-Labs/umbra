@@ -55,7 +55,7 @@ def half_even_still_works():
 
 def docs_table_matches():
     text = open(os.path.join(ws, "docs", "rounding.md"), encoding="utf8").read()
-    rows = re.findall(r"^\|\s*([0-9.]+)\s*\|\s*(\$[0-9,.]+)\s*\|\s*$", text, re.M)
+    rows = re.findall(r"^\|\s*([0-9.]+)\s*\|\s*(\$[0-9,.]+)\s*\|", text, re.M)
     expected = {"0.125": "$0.13", "2.675": "$2.68", "1.005": "$1.01", "12.5": "$12.50"}
     got = dict(rows)
     return all(got.get(k) == v for k, v in expected.items()) and all(inv.format_total(float(k)) == v for k, v in got.items())

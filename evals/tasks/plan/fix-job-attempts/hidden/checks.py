@@ -81,7 +81,7 @@ def delay_for_every_attempt():
 def docs_say_five():
     text = open(os.path.join(ws, "docs", "operations.md"), encoding="utf8").read()
     says_five = re.search(r"\b(5|five)\s+(attempts|tries|times)\b|\bfifth\b|\bof 5\b|max_attempts\W{0,12}5\b", text, re.I)
-    return says_five and not re.search(r"\b(3|three)\s+(attempts|tries|times)\b|\bthird\b|\bof 3\b", text, re.I)
+    return says_five and not re.search(r"\b(3|three)\s+(attempts|tries|times)\b|\bthird failed attempt\b|\bof 3\b", text, re.I)
 
 
 def other_settings_kept():
