@@ -122,6 +122,34 @@ pub fn run_umbra_with(home: &Path, args: &[&str], envs: &[(&str, &str)], input: 
     child.wait_with_output().expect("umbra finishes")
 }
 
+/// Runs umbra, waits until the replay model has recorded `after` requests, then types each line
+/// and closes stdin. A line given on stdin from the start can be read while the first turn runs
+/// and join that turn's request as a typed ahead message; typing it after the request is recorded
+/// makes it a follow up task on any machine, however slow.
+/// @param home - the fake home folder
+/// @param args - the command line
+/// @param envs - extra environment variables, which must set `UMBRA_REPLAY_RECORD` to `record`
+/// @param record - the file the replay model records each request to
+/// @param after - how many requests to wait for
+/// @param lines - the lines to type, without line endings
+pub fn run_umbra_typing_after(home: &Path, args: &[&str], envs: &[(&str, &str)], record: &Path, after: usize, lines: &[&str]) -> Output {
+    let mut running = Running::start(home, args, envs);
+    let started = std::time::Instant::now();
+    let recorded = || std::fs::read_to_string(record).unwrap_or_default().matches('\n').count();
+    while recorded() < after && started.elapsed() < std::time::Duration::from_secs(120) {
+        if running.child.try_wait().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    if running.child.try_wait().unwrap().is_none() {
+        for line in lines {
+            running.type_line(line);
+        }
+    }
+    running.finish(std::time::Duration::from_secs(120))
+}
+
 /// A running umbra that a test can type into and send Ctrl+C to.
 pub struct Running {
     pub child: std::process::Child,

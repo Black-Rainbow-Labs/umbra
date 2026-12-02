@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{read_trajectory, recorded_requests, replay_model, run_umbra_with, slash, text, write_png, Scratch};
+use common::{read_trajectory, recorded_requests, replay_model, run_umbra_typing_after, run_umbra_with, slash, text, write_png, Scratch};
 use serde_json::{json, Value};
 
 /// A reply that submits at once.
@@ -19,6 +19,27 @@ fn submit() -> Value {
 /// @param input - what to type on stdin
 /// @param envs - extra environment variables
 fn run(scratch: &Scratch, replies: Value, args: &[&str], input: &str, envs: &[(&str, &str)]) -> (std::process::Output, Vec<Value>, Value) {
+    run_with(scratch, replies, args, envs, |all, environment, _| run_umbra_with(&scratch.path("home"), all, environment, input))
+}
+
+/// Runs umbra in a terminal and types a follow up task once the first request is recorded, so the
+/// follow up is its own turn on any machine.
+/// @param scratch - the test folder
+/// @param replies - the replay model's replies
+/// @param args - the arguments after the common ones, ending with the task
+/// @param follow_up - the follow up task
+fn run_follow_up(scratch: &Scratch, replies: Value, args: &[&str], follow_up: &str) -> (std::process::Output, Vec<Value>, Value) {
+    run_with(scratch, replies, args, &[("UMBRA_FORCE_INTERACTIVE", "1")], |all, environment, record| run_umbra_typing_after(&scratch.path("home"), all, environment, record, 1, &[follow_up]))
+}
+
+/// Builds the command line and environment of one run, runs it with `launch`, and returns the
+/// output, the recorded requests and the trajectory.
+/// @param scratch - the test folder
+/// @param replies - the replay model's replies
+/// @param args - the arguments after the common ones, ending with the task
+/// @param envs - extra environment variables
+/// @param launch - runs umbra with the arguments, the environment and the record file
+fn run_with(scratch: &Scratch, replies: Value, args: &[&str], envs: &[(&str, &str)], launch: impl FnOnce(&[&str], &[(&str, &str)], &std::path::Path) -> std::process::Output) -> (std::process::Output, Vec<Value>, Value) {
     let model = replay_model(scratch, "script.json", &replies);
     let (traj, record, work) = (scratch.path("run.traj.json"), scratch.path("record.jsonl"), scratch.path("work"));
     std::fs::create_dir_all(&work).unwrap();
@@ -29,7 +50,7 @@ fn run(scratch: &Scratch, replies: Value, args: &[&str], input: &str, envs: &[(&
     let record_text = slash(&record);
     let mut environment = vec![("UMBRA_REPLAY_RECORD", record_text.as_str())];
     environment.extend(envs);
-    let output = run_umbra_with(&scratch.path("home"), &all, &environment, input);
+    let output = launch(&all, &environment, &record);
     let trajectory = if traj.exists() { read_trajectory(&traj) } else { Value::Null };
     (output, recorded_requests(&record), trajectory)
 }
@@ -120,8 +141,7 @@ fn images_work_in_text_mode() {
 fn an_image_in_a_follow_up_task_is_attached_to_it() {
     let s = Scratch::new("image-follow-up");
     write_png(&s, "work/later.png", 12, 12);
-    let args = ["first task"];
-    let (output, requests, _) = run(&s, json!([submit(), submit()]), &args, "now look at later.png\n\n", &[("UMBRA_FORCE_INTERACTIVE", "1")]);
+    let (output, requests, _) = run_follow_up(&s, json!([submit(), submit()]), &["first task"], "now look at later.png");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let messages = requests[1]["messages"].as_array().unwrap();
     let follow_up = messages.last().unwrap();

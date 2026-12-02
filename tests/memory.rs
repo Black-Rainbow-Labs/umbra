@@ -7,7 +7,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{recorded_requests, replay_model, run_umbra_with, slash, text, Scratch};
+use common::{recorded_requests, replay_model, run_umbra_typing_after, run_umbra_with, slash, text, Scratch};
 use serde_json::{json, Value};
 
 /// The memory settings the tests use: on, keywords only, a threshold low enough for keyword
@@ -56,6 +56,29 @@ impl Setup {
     /// @param input - what to type on stdin
     /// @param envs - extra environment variables
     fn session_with(&self, name: &str, cwd: &PathBuf, replies: Value, args: &[&str], input: &str, envs: &[(&str, &str)]) -> (std::process::Output, Vec<Value>) {
+        self.run_session(name, cwd, replies, args, envs, |all, env, _| run_umbra_with(&self.scratch.path("home"), all, env, input))
+    }
+
+    /// Runs one session that types a follow up task once the first request is recorded, so the
+    /// follow up is its own turn on any machine.
+    /// @param name - a name for the script and record files
+    /// @param cwd - the working folder
+    /// @param replies - the scripted replies
+    /// @param args - more arguments, then the task
+    /// @param follow_up - the follow up task
+    fn session_with_follow_up(&self, name: &str, cwd: &PathBuf, replies: Value, args: &[&str], follow_up: &str) -> (std::process::Output, Vec<Value>) {
+        self.run_session(name, cwd, replies, args, &[("UMBRA_FORCE_INTERACTIVE", "1")], |all, env, record| run_umbra_typing_after(&self.scratch.path("home"), all, env, record, 1, &[follow_up]))
+    }
+
+    /// Builds the command line and environment of one session, runs it with `launch`, and returns
+    /// the process output and the recorded requests.
+    /// @param name - a name for the script and record files
+    /// @param cwd - the working folder
+    /// @param replies - the scripted replies
+    /// @param args - more arguments, then the task
+    /// @param envs - extra environment variables
+    /// @param launch - runs umbra with the arguments, the environment and the record file
+    fn run_session(&self, name: &str, cwd: &PathBuf, replies: Value, args: &[&str], envs: &[(&str, &str)], launch: impl FnOnce(&[&str], &[(&str, &str)], &std::path::Path) -> std::process::Output) -> (std::process::Output, Vec<Value>) {
         let model = replay_model(&self.scratch, &format!("{name}.json"), &replies);
         let record = self.scratch.path(&format!("{name}.record.jsonl"));
         let cwd = slash(cwd);
@@ -64,7 +87,7 @@ impl Setup {
         let record_text = slash(&record);
         let mut env = vec![("UMBRA_MEMORY", "1"), ("UMBRA_REPLAY_RECORD", record_text.as_str())];
         env.extend_from_slice(envs);
-        let output = run_umbra_with(&self.scratch.path("home"), &all, &env, input);
+        let output = launch(&all, &env, &record);
         (output, recorded_requests(&record))
     }
 
@@ -113,7 +136,7 @@ fn a_second_session_gets_a_window_of_the_first_in_its_first_message_and_the_same
 fn a_later_user_message_gets_its_own_block_and_earlier_messages_stay_byte_identical() {
     let setup = Setup::new("memory-later-message", MEMORY_ON);
     setup.session("one", &setup.work, json!(["Noted."]), &["The deploy code for this project is LIS-7Q. Just acknowledge."]);
-    let (output, requests) = setup.session_with("two", &setup.work, json!(["Hello.", "LIS-7Q"]), &["Say hello."], "What is the deploy code?\n", &[("UMBRA_FORCE_INTERACTIVE", "1")]);
+    let (output, requests) = setup.session_with_follow_up("two", &setup.work, json!(["Hello.", "LIS-7Q"]), &["Say hello."], "What is the deploy code?");
     assert!(requests.len() >= 2, "{}", text(&output));
     let before = requests[0]["messages"].as_array().unwrap();
     let after = requests[1]["messages"].as_array().unwrap();
