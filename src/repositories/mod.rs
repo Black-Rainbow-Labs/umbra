@@ -2,6 +2,7 @@
 
 pub mod command_repository;
 pub mod config_repository;
+pub mod hook_repository;
 pub mod instruction_repository;
 pub mod journal_codec;
 pub mod journal_repository;

@@ -78,3 +78,172 @@ fn a_session_with_no_hooks_sends_the_same_requests_as_before_hooks() {
         assert_eq!(sent, before, "request {index} differs from the build before hooks");
     }
 }
+
+/// The hook program the tests run: it appends its input, with the variables Umbra set, to the log
+/// file named by its first argument, then acts as its second argument says.
+const HOOK_PROGRAM: &str = r#"
+import { appendFileSync, readFileSync } from "node:fs";
+const [log, act, extra] = process.argv.slice(2);
+const input = JSON.parse(readFileSync(0, "utf8"));
+const env = { event: process.env.UMBRA_HOOK_EVENT, changed: process.env.UMBRA_CHANGED_FILES ?? null, project: process.env.UMBRA_PROJECT_DIR };
+appendFileSync(log, JSON.stringify({ input, env }) + "\n");
+if (act === "deny") console.log(JSON.stringify({ decision: "deny", reason: extra }));
+if (act === "feedback") console.log(JSON.stringify({ context: extra }));
+if (act === "context") console.log(extra);
+if (act === "exit2") { process.stderr.write(extra); process.exit(2); }
+if (act === "counted") { process.stderr.write(`${extra} ${input.blocks_so_far}`); process.exit(2); }
+"#;
+
+/// A test session with hooks: a scratch folder with a work folder, a fake home and the hook
+/// program.
+struct HookSession {
+    scratch: Scratch,
+    work: std::path::PathBuf,
+    home: std::path::PathBuf,
+    log: std::path::PathBuf,
+    program: String,
+}
+
+impl HookSession {
+    /// Makes the folders and writes the hook program.
+    /// @param name - the scratch folder name
+    fn new(name: &str) -> Self {
+        let scratch = Scratch::new(name);
+        let work = scratch.path("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let home = scratch.path("home");
+        let program = slash(&scratch.write("hook.mjs", HOOK_PROGRAM));
+        let log = scratch.path("hook-log.jsonl");
+        HookSession { scratch, work, home, log, program }
+    }
+
+    /// One `[[hooks.<event>]]` table that runs the hook program.
+    /// @param event - the event key
+    /// @param matcher - extra TOML lines such as `tool = "bash"`
+    /// @param act - what the program does
+    /// @param extra - the program's third argument
+    fn hook(&self, event: &str, matcher: &str, act: &str, extra: &str) -> String {
+        format!("[[hooks.{event}]]\nname = \"{event} {act}\"\n{matcher}\nrun = [\"node\", \"{}\", \"{}\", \"{act}\", \"{extra}\"]\n", self.program, slash(&self.log))
+    }
+
+    /// Runs Umbra on the replies with the given config in the person's config file, and returns
+    /// the process output and the requests the model was sent.
+    /// @param config - the text of `~/.umbra/config.toml`
+    /// @param replies - the scripted replies
+    /// @param flags - more command line flags
+    fn run(&self, config: &str, replies: Value, flags: &[&str]) -> (std::process::Output, Vec<Value>) {
+        if !config.is_empty() {
+            self.scratch.write("home/.umbra/config.toml", config);
+        }
+        let model = script(&self.scratch, replies);
+        let record = self.scratch.path("requests.jsonl");
+        let work = slash(&self.work);
+        let mut args = vec!["-m", model.as_str(), "-y", "--no-mcp", "--no-skills", "--no-instructions", "--cwd", work.as_str()];
+        args.extend(flags);
+        args.push("change a.txt");
+        let output = run_umbra_with(&self.home, &args, &[("UMBRA_REPLAY_RECORD", &slash(&record))], "");
+        (output, recorded_requests(&record))
+    }
+
+    /// Every input the hook program received, in order.
+    fn inputs(&self) -> Vec<Value> {
+        std::fs::read_to_string(&self.log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    }
+}
+
+/// The text of every message of a request, joined.
+/// @param request - one recorded request
+fn request_text(request: &Value) -> String {
+    request.to_string()
+}
+
+#[test]
+fn hooks_that_match_nothing_leave_the_requests_unchanged() {
+    let session = HookSession::new("hooks-nomatch");
+    let config = session.hook("pre_tool_use", "tool = \"mcp__nothing__here\"", "deny", "no") + &session.hook("post_tool_use", "paths = [\"*.rs\"]", "feedback", "never");
+    let expected = recorded_session("hooks-nomatch-base", "");
+    let with_hooks = recorded_session("hooks-nomatch-run", &config);
+    assert_eq!(with_hooks, expected);
+    assert!(session.inputs().is_empty(), "a hook that matches nothing ran");
+}
+
+#[test]
+fn a_pre_tool_use_deny_stops_only_the_matching_call_and_tells_the_model_why() {
+    let session = HookSession::new("hooks-deny");
+    let config = session.hook("pre_tool_use", "tool = \"bash\"\ncommand = \"echo one\"", "deny", "writing a.txt with echo is not allowed");
+    let (output, requests) = session.run(&config, request_test_replies(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(!session.work.join("a.txt").exists(), "the denied command ran");
+    let second = request_text(&requests[1]);
+    assert!(second.contains("denied it") && second.contains("writing a.txt with echo is not allowed"), "{second}");
+    let inputs = session.inputs();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0]["input"]["hook_event_name"], "PreToolUse");
+    assert_eq!(inputs[0]["input"]["tool_name"], "bash");
+    assert_eq!(inputs[0]["input"]["tool_input"]["command"], "echo one > a.txt && cat a.txt");
+}
+
+#[test]
+fn post_tool_use_feedback_is_added_after_the_tool_result() {
+    let session = HookSession::new("hooks-post");
+    let config = session.hook("post_tool_use", "tool = \"edit\"\npaths = [\"*.txt\"]", "feedback", "lint found nothing");
+    let (output, requests) = session.run(&config, request_test_replies(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let third = request_text(&requests[2]);
+    assert!(third.contains("lint found nothing"), "{third}");
+    assert!(!request_text(&requests[1]).contains("lint found nothing"), "feedback was added to the bash result");
+    let inputs = session.inputs();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0]["input"]["tool_name"], "edit");
+    assert_eq!(inputs[0]["env"]["changed"], "a.txt");
+}
+
+#[test]
+fn a_stop_hook_that_repeats_itself_holds_the_turn_open_once() {
+    let session = HookSession::new("hooks-stop-same");
+    let config = session.hook("stop", "", "exit2", "tests fail");
+    let replies = json!(["Done.", "Done again.", "Third reply."]);
+    let (output, requests) = session.run(&config, replies, &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(requests.len(), 2, "the same feedback twice with no tool call between must end the turn");
+    assert!(request_text(&requests[1]).contains("tests fail"));
+}
+
+#[test]
+fn stop_hooks_hold_a_turn_open_at_most_max_stop_blocks_times() {
+    let session = HookSession::new("hooks-stop-cap");
+    let config = format!("[hooks]\nmax_stop_blocks = 2\n\n{}", session.hook("stop", "", "counted", "block"));
+    let replies = json!(["One.", "Two.", "Three.", "Four."]);
+    let (output, requests) = session.run(&config, replies, &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(requests.len(), 3, "two blocks, then the turn ends");
+    assert_eq!(session.inputs().len(), 3);
+    assert!(text(&output).contains("max_stop_blocks"), "{}", text(&output));
+}
+
+#[test]
+fn project_hooks_do_not_run_without_approval_when_nobody_can_be_asked() {
+    let session = HookSession::new("hooks-trust");
+    std::fs::create_dir_all(session.work.join(".git")).unwrap();
+    let project = session.hook("session_start", "", "context", "project context");
+    session.scratch.write("work/.umbra/config.toml", &project);
+    let (output, requests) = session.run("", json!(["Nothing to do."]), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(session.inputs().is_empty(), "an unapproved project hook ran");
+    assert!(text(&output).contains("umbra hooks trust"), "{}", text(&output));
+    assert!(!request_text(&requests[0]).contains("project context"));
+    let (output, requests) = session.run("", json!(["Nothing to do."]), &["--trust-project-hooks"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(session.inputs().len(), 1);
+    assert!(request_text(requests.last().unwrap()).contains("project context"));
+}
+
+#[test]
+fn no_hooks_turns_every_hook_off() {
+    let session = HookSession::new("hooks-off");
+    let config = session.hook("pre_tool_use", "tool = \"bash\"", "deny", "no");
+    let (output, _) = session.run(&config, request_test_replies(), &["--no-hooks"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(session.inputs().is_empty());
+    assert!(session.work.join("a.txt").exists());
+}

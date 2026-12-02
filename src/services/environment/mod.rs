@@ -52,6 +52,12 @@ pub trait Environment {
     fn is_local(&self) -> bool {
         false
     }
+
+    /// Adds variables to the environment of every later command, as a `session_start` hook asks.
+    /// @param vars - the variables
+    fn add_env(&mut self, vars: &std::collections::BTreeMap<String, String>) {
+        let _ = vars;
+    }
 }
 
 /// Builds the environment named by `config.kind`.

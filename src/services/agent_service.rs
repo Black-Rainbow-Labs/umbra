@@ -53,6 +53,10 @@ use crate::utils::interrupt;
 use crate::utils::paths::absolute_path;
 use crate::utils::status_bar::{short_tokens, Phase, StatusInfo};
 use crate::ui::live::{self, UiRequest};
+use super::hooks::HookRunner;
+
+#[path = "agent_hooks.rs"]
+mod agent_hooks;
 
 /// How a run ended.
 #[derive(Debug, Clone)]
@@ -128,6 +132,8 @@ pub struct AgentParts {
     pub session: SessionInfo,
     /// What the front end is told as the run goes. The terminal passes `NoEvents`.
     pub events: Box<dyn AgentEvents>,
+    /// The session's hooks. Empty when none are configured or trusted.
+    pub hooks: HookRunner,
 }
 
 /// How one turn ended: the exit status and the final output.
@@ -199,6 +205,14 @@ pub struct Agent {
     after_check: AfterCheck,
     /// Memory between sessions, when `[memory] enabled` is on and the store opened.
     memory: Option<MemorySession>,
+    /// Hook records waiting for the message they belong to.
+    pending_hook_records: Vec<Value>,
+    /// Hook context waiting for the next user message, from `session_start` on a resumed session.
+    pending_hook_context: Option<String>,
+    /// Set when a `user_prompt_submit` hook refused the line that started this turn.
+    prompt_refused: Option<String>,
+    /// What the hooks decided for the actions of the current reply.
+    reply_hooks: Option<agent_hooks::ReplyHooks>,
 }
 
 /// What the agent tracks for compaction.
@@ -247,7 +261,7 @@ impl Agent {
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, pending_hook_records: Vec::new(), pending_hook_context: None, prompt_refused: None, reply_hooks: None };
         agent.rebuild_tools();
         agent
     }
@@ -530,6 +544,7 @@ impl Agent {
             work_clock::stop();
             self.after_turn(&end);
             self.show_turn_end(&end);
+            self.turn_end_hooks();
             if is_success(&end.status) && self.follow_up() {
                 continue;
             }
@@ -594,9 +609,13 @@ impl Agent {
     pub fn open_new_typed(&mut self, task: &str, typed: &str, images: Vec<ImageData>) -> Result<()> {
         let (system, instance) = self.render_prompts(task)?;
         self.messages = vec![Message::system(system)];
+        let started = self.session_start_hooks("new");
+        let Some(context) = self.hooked_prompt(typed, started) else { return Ok(()) };
         let block = self.memory_block(typed);
-        self.push_user_with_block(Message::user(instance).with_images(images).with_extra(json!({ "user_text": typed })), block);
+        let message = self.with_hook_context(Message::user(instance).with_images(images).with_extra(json!({ "user_text": typed })), context);
+        self.push_user_with_block(message, block);
         self.finish_check.start_turn(task);
+        self.parts.hooks.start_turn();
         if self.parts.session.title.is_empty() {
             self.parts.session.title = initial_title(typed);
         }
@@ -622,6 +641,7 @@ impl Agent {
         self.compaction.records = session.compactions;
         self.baseline = (self.stats.api_calls, self.stats.instance_cost);
         self.restore_loaded_tools();
+        self.pending_hook_context = self.session_start_hooks("resume");
     }
 
     /// Gives the model its next task, the way a follow up task is given. An exit marker left by
@@ -643,9 +663,13 @@ impl Agent {
         if self.parts.session.title.is_empty() && !typed.trim().is_empty() {
             self.parts.session.title = initial_title(typed);
         }
+        let started = self.pending_hook_context.take();
+        let Some(context) = self.hooked_prompt(typed, started) else { return };
         let block = self.memory_block(typed);
-        self.push_user_with_block(new_task_message(task, typed, self.parts.config.finish).with_images(images), block);
+        let message = self.with_hook_context(new_task_message(task, typed, self.parts.config.finish).with_images(images), context);
+        self.push_user_with_block(message, block);
         self.finish_check.start_turn(task);
+        self.parts.hooks.start_turn();
         self.changed_in_turn = false;
         self.after_check = AfterCheck::None;
     }
@@ -701,6 +725,8 @@ impl Agent {
             }
         }
         self.close_memory();
+        let reason = end_reason(&self.exit.0);
+        self.session_end_hooks(reason);
         work_clock::stop();
         super::control_service::close();
         self.parts.environment.close();
@@ -859,6 +885,12 @@ impl Agent {
         if self.quit_requested {
             return Ok(Step::Exit("UserQuit".into(), String::new()));
         }
+        if let Some(reason) = self.prompt_refused.take() {
+            return Ok(Step::Exit("HookBlocked".into(), reason));
+        }
+        if let Some(reason) = self.hook_end_request() {
+            return Ok(Step::Exit("HookEnded".into(), reason));
+        }
         if self.parts.interaction.mode == Mode::Human {
             return self.human_step();
         }
@@ -883,7 +915,7 @@ impl Agent {
         if response.finish_reason == "length" && self.parts.provider.reply_limited() {
             return Ok(self.resend_after_cut(&response));
         }
-        let actions = match self.parse_actions(&response) {
+        let mut actions = match self.parse_actions(&response) {
             Ok(Parsed::Actions(actions)) => actions,
             Ok(Parsed::Reply) => return Ok(self.reply_ends_turn(&response)),
             Err(error) => return self.format_error(&response, &error),
@@ -893,9 +925,15 @@ impl Agent {
         show_assistant(self.stats.api_calls, self.stats.instance_cost, &response.content, &actions);
         self.parts.events.reply(&response.content, &actions);
         self.show_status(running_phase(&actions));
-        let decision = match self.parts.events.confirm(&actions) {
-            Some(decision) => decision,
-            None => self.parts.interaction.confirm(&actions),
+        let decision = match self.hooks_before_tools(&mut actions) {
+            Some((reply, decisions)) => {
+                self.reply_hooks = Some(reply);
+                self.confirm_with_hooks(&actions, &decisions)
+            }
+            None => match self.parts.events.confirm(&actions) {
+                Some(decision) => decision,
+                None => self.parts.interaction.confirm(&actions),
+            },
         };
         match decision {
             Decision::Run => {
@@ -938,8 +976,13 @@ impl Agent {
                 }
             };
             show_queued_message(&line);
+            let Some(context) = self.hooked_prompt(&line, None) else {
+                self.prompt_refused = None;
+                continue;
+            };
             let images = self.typed_images(&line);
-            self.messages.push(queued_message(&text).with_images(images));
+            let message = self.with_hook_context(queued_message(&text).with_images(images), context);
+            self.messages.push(message);
         }
     }
 
@@ -1154,6 +1197,9 @@ impl Agent {
     /// worth one prompt cache miss.
     /// @param reason - why the compaction runs
     fn compact_by_masking(&mut self, reason: CompactionReason) {
+        if self.pre_compact_hooks(trigger_word(reason)).is_err() {
+            return;
+        }
         let window = self.context_window();
         let budget = budget_for(&self.parts.config.compaction, window);
         let before = self.request_estimate();
@@ -1168,6 +1214,7 @@ impl Agent {
         self.compaction.stuck_warned = false;
         self.compaction.records.push(mask_record(reason, self.stats.api_calls, (before, after, window), indexes));
         self.stats.compactions += 1;
+        self.post_compact_hooks(trigger_word(reason));
         self.show_status(Phase::Compacting);
     }
 
@@ -1176,6 +1223,15 @@ impl Agent {
     /// @param reason - why the compaction runs
     /// @param focus - what the person asked the summary to focus on, or empty
     fn compact_by_summary(&mut self, reason: CompactionReason, focus: &str) -> bool {
+        let added = match self.pre_compact_hooks(trigger_word(reason)) {
+            Ok(added) => added,
+            Err(why) => {
+                self.notice(Tone::Info, "compaction", &why);
+                return false;
+            }
+        };
+        let joined = if added.is_empty() { focus.to_string() } else if focus.is_empty() { added } else { format!("{focus}\n{added}") };
+        let focus = joined.as_str();
         self.index_before_compaction();
         let window = self.context_window();
         let keep_recent = budget_for(&self.parts.config.compaction, window).keep_recent;
@@ -1205,6 +1261,7 @@ impl Agent {
         self.compaction.stuck_warned = false;
         self.compaction.records.push(summary_record(reason, self.stats.api_calls, (before, after, window), &outcome));
         self.stats.compactions += 1;
+        self.post_compact_hooks(trigger_word(reason));
         self.show_status(Phase::Compacting);
         true
     }
@@ -1307,6 +1364,9 @@ impl Agent {
             self.after_check = after_check_mode(&self.parts.config.requirement_check, &self.parts.config.requirement_check_thinking);
             return Step::Continue;
         }
+        if self.stop_hooks_hold_turn(&response.content) {
+            return Step::Continue;
+        }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
     }
 
@@ -1362,14 +1422,28 @@ impl Agent {
     fn execute_actions(&mut self, actions: &[Action]) -> Result<Step> {
         let mut outputs = Vec::new();
         let mut submitted = None;
+        let mut reply = self.reply_hooks.take().unwrap_or_default();
+        let hooked = !self.parts.hooks.is_empty();
         for (index, action) in actions.iter().enumerate() {
             self.parts.events.action_started(index, action);
+            if let Some(denied) = reply.denied.get_mut(index).and_then(Option::take) {
+                show_observation(&denied);
+                self.parts.events.action_finished(index, action, &denied);
+                outputs.push(denied);
+                continue;
+            }
             let is_bash = matches!(action, Action::Bash { .. });
             let changes_files = is_bash || matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool));
             if changes_files {
                 self.finish_check.before_command(&self.parts.cwd);
             }
-            let observation = self.execute(action);
+            let mut observation = self.execute(action);
+            if hooked {
+                self.hooks_after_tool(index, action, &mut observation, &mut reply);
+                if is_bash {
+                    self.check_hook_config_changes();
+                }
+            }
             if is_bash {
                 submitted = submission_from(&observation);
             }
@@ -1386,6 +1460,9 @@ impl Agent {
             }
         }
         let interrupted = submitted.is_none() && interrupt::take();
+        if hooked {
+            self.reply_hooks = Some(reply);
+        }
         self.push_observations(actions, &outputs, interrupted.then_some(NOT_RUN_INTERRUPTED))?;
         if interrupted {
             return self.interrupted();
@@ -1418,6 +1495,7 @@ impl Agent {
                 observation
             }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
+            Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) && self.edit_writes_hook_config(arguments) => Observation::failed("", "This file defines hooks for the running session, and the edit tool does not change it. A person can change it outside the session."),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
             Action::Mcp { server, tool, arguments, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => self.run_memory_tool(tool, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
@@ -1487,6 +1565,7 @@ impl Agent {
             let mut observation = match outputs.get(index) {
                 Some(observation) if self.parts.config.output_spill => spill_long_output(observation.clone(), &outputs_dir(&self.parts.trajectory_path), self.messages.len() as u32),
                 Some(observation) => observation.clone(),
+                None if self.reply_hooks.as_ref().is_some_and(|r| r.denied.get(index).is_some_and(Option::is_some)) => self.reply_hooks.as_mut().and_then(|r| r.denied[index].take()).unwrap_or_default(),
                 None => {
                     let reason = reason.unwrap_or("action was not executed");
                     self.parts.events.action_not_run(index, action, reason);
@@ -1496,6 +1575,11 @@ impl Agent {
             note_unseen_text(&mut observation, &self.messages);
             let content = render_observation(&self.templates.observation, &vars, &observation)?;
             let content = if self.parts.config.compact_empty_result { compact_empty(content) } else { content };
+            let hook_texts = self.reply_hooks.as_ref().and_then(|r| r.texts.get(index).cloned()).unwrap_or_default();
+            let content = match self.hook_text_for(&hook_texts) {
+                Some(text) => format!("{content}\n\n{text}"),
+                None => content,
+            };
             let content = if actions.len() == 1 && repeat_notice_due(&self.messages, action, &observation, self.parts.config.repeat_notice_after) { format!("{content}
 {REPEAT_NOTICE}") } else { content };
             let message = match action.tool_call_id() {
@@ -1515,6 +1599,9 @@ impl Agent {
             if !observation.changed.is_empty() {
                 extra["changed"] = json!(observation.changed);
             }
+            if self.reply_hooks.is_some() {
+                self.hook_extra(&mut extra, index, action, &observation);
+            }
             if !observation.changed.is_empty() || (is_edit_action(action) && observation.returncode == 0) {
                 self.changed_in_turn = true;
             }
@@ -1527,6 +1614,7 @@ impl Agent {
             self.finish_check.note_test_names(&observation.added_test_names);
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
+        self.reply_hooks = None;
         Ok(())
     }
 
@@ -1875,6 +1963,27 @@ fn running_phase(actions: &[Action]) -> Phase {
     let name: String = name.chars().take(32).collect();
     let more = if actions.len() > 1 { format!(" +{}", actions.len() - 1) } else { String::new() };
     Phase::Running(format!("{name}{more}"))
+}
+
+/// The `trigger` a compaction hook gets.
+/// @param reason - why the compaction runs
+fn trigger_word(reason: CompactionReason) -> &'static str {
+    match reason {
+        CompactionReason::Manual => "manual",
+        CompactionReason::Overflow => "overflow",
+        CompactionReason::Threshold => "auto",
+    }
+}
+
+/// The `reason` a `session_end` hook gets for how the run ended.
+/// @param status - the run's exit status
+fn end_reason(status: &str) -> &'static str {
+    match status {
+        "Interrupted" | "UserQuit" => "interrupt",
+        "LimitsExceeded" | "TimeExceeded" => "limit",
+        "ModelError" | "RepeatedFormatError" => "error",
+        _ => "exit",
+    }
 }
 
 /// Seconds since the Unix epoch, as a float.

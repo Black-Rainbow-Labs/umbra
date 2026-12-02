@@ -309,6 +309,12 @@ pub struct CommonArgs {
     /// cline, agents, vscode, claude_desktop, umbra. Repeatable or comma separated.
     #[arg(long, value_delimiter = ',')]
     pub no_source: Vec<String>,
+    /// Run no hooks in this run.
+    #[arg(long)]
+    pub no_hooks: bool,
+    /// Run the project's hooks in this run without asking and without recording approval.
+    #[arg(long)]
+    pub trust_project_hooks: bool,
 }
 
 /// Options for the listing subcommands.

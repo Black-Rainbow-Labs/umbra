@@ -13,6 +13,7 @@ pub mod control_service;
 pub mod edit_tool_service;
 pub mod environment;
 pub mod finish_check_service;
+pub mod hooks;
 pub mod image_service;
 pub mod inspect_service;
 pub mod interaction_service;

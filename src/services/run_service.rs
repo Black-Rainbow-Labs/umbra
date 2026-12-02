@@ -38,6 +38,9 @@ use crate::utils::screen;
 use crate::utils::status_bar::Phase;
 use crate::utils::interrupt;
 use crate::utils::paths::{absolute_path, project_root, umbra_home};
+use super::hooks::setup::session_hooks;
+use super::hooks::trust::TrustMode;
+use super::hooks::HookSession;
 
 /// Loads the config and applies the options every subcommand shares.
 /// @param common - the shared options
@@ -85,6 +88,9 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
     }
     config.skills.enabled &= !common.no_skills;
     config.instructions.enabled &= !common.no_instructions;
+    config.hooks.enabled &= !common.no_hooks;
+    config.hooks.trust_this_run = common.trust_project_hooks;
+    config.hooks.extra_files = common.config.clone();
     disable_sources(config, &common.no_source)
 }
 
@@ -295,6 +301,8 @@ pub fn restart_args(args: &RunArgs, session: Option<&str>) -> Vec<String> {
     flag(args.common.text, "--text");
     flag(args.common.no_mcp, "--no-mcp");
     flag(args.common.no_memory, "--no-memory");
+    flag(args.common.no_hooks, "--no-hooks");
+    flag(args.common.trust_project_hooks, "--trust-project-hooks");
     flag(args.common.no_skills, "--no-skills");
     flag(args.common.no_instructions, "--no-instructions");
     let mut pair = |name: &str, value: Option<String>| if let Some(value) = value { argv.extend([name.to_string(), value]) };
@@ -720,7 +728,11 @@ pub fn build_agent(mut config: UmbraConfig, cwd: &Path, context: &RunContext, in
     vars["unattended"] = json!(interaction.unattended);
     vars["provider_kind"] = provider.describe()["provider"].clone();
     let config_record = json!({ "agent": { "mode": config.mode, "action_format": config.action_format, "step_limit": config.step_limit, "cost_limit": config.cost_limit, "compaction": config.compaction }, "model": provider.describe(), "environment": environment.describe(), "mcp_servers": mcp.connected(), "skills": context.skills.len(), "instruction_files": context.instructions.iter().map(|i| i.path.display().to_string()).collect::<Vec<_>>() });
-    Ok(Agent::new(AgentParts { config, provider, environment, mcp, interaction, context: context.clone(), vars, trajectory_path: run.trajectory_path, config_record, cwd: cwd.to_path_buf(), session: run.session, events: run.events }))
+    let run_mode = if !interaction.interactive && !interaction.unattended { "acp" } else if interaction.interactive { "terminal" } else { "print" };
+    let trust = if config.hooks.trust_this_run { TrustMode::TrustThisRun } else if at_terminal { TrustMode::Ask } else { TrustMode::Skip };
+    let hook_session = HookSession { session_id: run.session.id.clone(), project_dir: project_root(cwd), transcript_path: run.trajectory_path.clone(), run_mode: run_mode.into() };
+    let hooks = session_hooks(&config, cwd, hook_session, trust);
+    Ok(Agent::new(AgentParts { config, provider, environment, mcp, interaction, context: context.clone(), vars, trajectory_path: run.trajectory_path, config_record, cwd: cwd.to_path_buf(), session: run.session, events: run.events, hooks }))
 }
 
 /// The MCP servers for an agent: the ones already started, or new ones. A run with no terminal

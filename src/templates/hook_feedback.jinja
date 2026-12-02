@@ -1,0 +1,6 @@
+{%- for item in items %}
+{% if not loop.first %}
+{% endif -%}
+[The hook "{{ item.name }}" ran after this call{% if item.exit_code is not none %} and exited with code {{ item.exit_code }}{% endif %}. Its output:]
+{{ item.text }}
+{%- endfor %}

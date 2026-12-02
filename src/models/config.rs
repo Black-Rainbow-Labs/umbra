@@ -167,6 +167,8 @@ pub struct UmbraConfig {
     pub images: ImagesConfig,
     /// Memory between sessions, on unless `[memory] enabled = false`.
     pub memory: crate::models::memory::MemoryConfig,
+    /// The settings under `[hooks]`. The hook lists are read by `load_hooks`.
+    pub hooks: crate::models::hook::HooksConfig,
 }
 
 /// Resolves `requirement_check = "auto"` for a provider kind: `off` for Claude models through the
@@ -258,6 +260,7 @@ impl Default for UmbraConfig {
             compaction: CompactionConfig::default(),
             images: ImagesConfig::default(),
             memory: crate::models::memory::MemoryConfig::default(),
+            hooks: crate::models::hook::HooksConfig::default(),
         }
     }
 }
