@@ -239,10 +239,13 @@ fn wrong_type(key: &str, expected: &str) -> String {
     format!("the answer's `{key}` should be {expected}; it was ignored")
 }
 
-/// The first line of a text that is not blank.
+/// The line of stderr that best says what went wrong: the first line that names an error, such
+/// as Node's `Error: ENOENT ...` after its stack position, or else the first line that is not blank.
 /// @param text - the text
 fn first_line(text: &str) -> Option<String> {
-    text.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| line.chars().take(200).collect())
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let named = lines.iter().find(|line| line.contains("Error") || line.contains("error:") || line.starts_with("Traceback"));
+    named.or(lines.first()).map(|line| line.chars().take(200).collect())
 }
 
 #[cfg(test)]

@@ -247,3 +247,16 @@ fn no_hooks_turns_every_hook_off() {
     assert!(session.inputs().is_empty());
     assert!(session.work.join("a.txt").exists());
 }
+
+#[test]
+fn a_post_tool_use_hook_that_rewrites_the_file_is_reported_to_the_model() {
+    let session = HookSession::new("hooks-formatter");
+    let formatter = slash(&session.scratch.write("fmt.mjs", "import { readFileSync, writeFileSync } from 'node:fs';\nconst input = JSON.parse(readFileSync(0, 'utf8'));\nconst file = process.env.UMBRA_PROJECT_DIR + '/' + input.tool_input.path;\nwriteFileSync(file, readFileSync(file, 'utf8').toUpperCase());\n"));
+    let config = format!("[[hooks.post_tool_use]]\nname = \"formatter\"\ntool = \"edit\"\nrun = [\"node\", \"{formatter}\"]\n");
+    std::fs::create_dir_all(session.work.join(".git")).unwrap();
+    let (output, requests) = session.run(&config, request_test_replies(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(std::fs::read_to_string(session.work.join("a.txt")).unwrap().trim(), "TWO", "{}", text(&output));
+    let third = request_text(&requests[2]);
+    assert!(third.contains("After this call a hook changed a.txt"), "{third}");
+}

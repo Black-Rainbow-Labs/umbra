@@ -158,13 +158,18 @@ impl Agent {
         }
         let subject = MatchSubject { tool: Some(&tool), command: command.as_deref(), paths: &paths };
         let response = json!({ "output": observation.output, "returncode": observation.returncode, "duration_ms": observation.duration_ms, "changed_files": paths, "timed_out": observation.exception_info.contains("timed out") });
+        let before = file_stamps(&self.parts.cwd, &paths);
         let outcome = self.parts.hooks.post_tool_use(&subject, &action_input(action), action.tool_call_id().unwrap_or(""), response);
         if let Some(output) = outcome.updated_output {
             observation.output = output;
         }
         grow_to(reply, index + 1);
         reply.texts[index].extend(outcome.texts);
-        reply.records[index].extend(self.take_hook_records());
+        let records = self.take_hook_records();
+        if let Some(note) = rewritten_note(&self.parts.cwd, &before, &records) {
+            reply.texts[index].push(note);
+        }
+        reply.records[index].extend(records);
         self.show_hook_notices();
     }
 
@@ -431,6 +436,30 @@ impl Agent {
             self.parts.events.notice("hooks", &notice);
         }
     }
+}
+
+/// The size and modified time of each file, to see later whether a hook rewrote it.
+/// @param cwd - the folder relative paths start from
+/// @param paths - the files
+fn file_stamps(cwd: &std::path::Path, paths: &[String]) -> Vec<(String, Option<(u64, std::time::SystemTime)>)> {
+    paths.iter().map(|p| (p.clone(), std::fs::metadata(cwd.join(p)).ok().and_then(|m| Some((m.len(), m.modified().ok()?))))).collect()
+}
+
+/// The note for the model when `post_tool_use` hooks changed a file the call had just written,
+/// as a formatter does, so its next edit starts from the current content. None when no hook ran
+/// or no file changed.
+/// @param cwd - the folder relative paths start from
+/// @param before - the files' stamps before the hooks ran
+/// @param records - the hook runs, whose first hook names the note
+fn rewritten_note(cwd: &std::path::Path, before: &[(String, Option<(u64, std::time::SystemTime)>)], records: &[Value]) -> Option<HookText> {
+    let name = records.iter().find(|r| r["decision"] != "background").and_then(|r| r["hook"].as_str())?;
+    let paths: Vec<String> = before.iter().map(|(p, _)| p.clone()).collect();
+    let changed: Vec<String> = file_stamps(cwd, &paths).into_iter().zip(before).filter(|((_, now), (_, was))| now != was).map(|((p, _), _)| p).collect();
+    if changed.is_empty() {
+        return None;
+    }
+    let text = format!("After this call a hook changed {}. The file now differs from what the call wrote; read it again before editing it.", changed.join(", "));
+    Some(HookText { name: name.to_string(), exit_code: None, text })
 }
 
 /// Grows the per action lists of a reply's hook state to `len`.
