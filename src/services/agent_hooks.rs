@@ -216,7 +216,7 @@ impl Agent {
     /// The files this turn changed: edit paths and the changed files lists of commands since the
     /// last user message.
     fn turn_changed_files(&self) -> Vec<String> {
-        let start = self.messages.iter().rposition(|m| m.role == crate::models::message::Role::User && m.extra.get("interrupt_type").is_none() && m.extra.get("raw_output").is_none()).unwrap_or(0);
+        let start = self.messages.iter().rposition(|m| m.extra.get("user_text").is_some()).unwrap_or(0);
         let mut files: Vec<String> = Vec::new();
         for message in &self.messages[start..] {
             let listed: Vec<String> = message.extra["changed"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();

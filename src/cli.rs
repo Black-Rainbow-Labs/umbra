@@ -53,6 +53,52 @@ pub enum Command {
     Setup(SetupArgs),
     /// Inspect and manage memory between sessions: notes, search, forget, export, stats.
     Memory(MemoryArgs),
+    /// List the hooks for this folder, run them on a sample input, approve the project's hooks,
+    /// or print a session's hook runs.
+    Hooks(HooksArgs),
+}
+
+/// Options for `umbra hooks`.
+#[derive(Debug, Clone, Args)]
+pub struct HooksArgs {
+    #[command(subcommand)]
+    pub action: HooksAction,
+    /// The working folder, which decides the project. Defaults to the current folder.
+    #[arg(long, global = true)]
+    pub cwd: Option<PathBuf>,
+    /// More config files. Repeatable.
+    #[arg(short, long = "config", global = true)]
+    pub config: Vec<PathBuf>,
+}
+
+/// The `umbra hooks` subcommands.
+#[derive(Debug, Clone, Subcommand)]
+pub enum HooksAction {
+    /// Every hook Umbra would load for this folder: event, name, matcher, command, file, and
+    /// whether it is trusted.
+    List,
+    /// Build a sample input for an event, run the hooks that match it, and print what each hook
+    /// received and answered and what Umbra would do. Needs no model.
+    Test {
+        /// The event, such as pre_tool_use or stop.
+        event: String,
+        /// The tool name for a tool event, such as bash or edit.
+        #[arg(long)]
+        tool: Option<String>,
+        /// The bash command for a tool event.
+        #[arg(long)]
+        command: Option<String>,
+        /// A file the event concerns. Repeatable.
+        #[arg(long)]
+        path: Vec<String>,
+    },
+    /// Show the project's hooks and record approval, so they run in later sessions.
+    Trust,
+    /// Print the hook runs of a session: the newest one, or the one named.
+    Log {
+        /// The session id.
+        session: Option<String>,
+    },
 }
 
 /// Options for `umbra memory`.

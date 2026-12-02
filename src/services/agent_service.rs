@@ -853,6 +853,10 @@ impl Agent {
             },
             BuiltinCommand::Model(Some(name)) => self.switch_model(&name),
             BuiltinCommand::Help => self.notice(Tone::Info, "help", &super::command_service::help_text()),
+            BuiltinCommand::Hooks => {
+                let text = self.parts.hooks.summary();
+                self.notice(Tone::Info, "hooks", &text);
+            }
             BuiltinCommand::Update => {
                 self.update_after_turn = true;
                 self.notice(Tone::Info, "update", "Umbra updates and restarts when this turn ends");
@@ -1925,6 +1929,7 @@ fn command_name(command: &BuiltinCommand) -> &'static str {
         BuiltinCommand::Config => "/config",
         BuiltinCommand::Model(_) => "/model",
         BuiltinCommand::Mcp => "/mcp",
+        BuiltinCommand::Hooks => "/hooks",
         BuiltinCommand::Mode(_) => "/mode",
         BuiltinCommand::Clear => "/clear",
         BuiltinCommand::Compact(_) => "/compact",

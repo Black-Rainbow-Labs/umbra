@@ -3,6 +3,7 @@
 //! event, records every run, and returns what Umbra should do. A session with no hooks has an
 //! empty runner and every call returns at once without starting a process.
 
+pub mod cli_service;
 pub mod events;
 pub mod matcher;
 pub mod persistent;
@@ -69,6 +70,8 @@ pub struct HookRunner {
     /// Each hook's last feedback in this turn.
     last_feedback: BTreeMap<String, String>,
     stop: events::StopState,
+    /// How many hook runs this session made, and how many failed.
+    counts: (u32, u32),
     /// Each file that defines hooks, with its content when the session started.
     sources: Vec<(PathBuf, Option<Vec<u8>>)>,
 }
@@ -84,7 +87,7 @@ impl HookRunner {
     /// @param session - what every input carries
     /// @param launch - the folder, environment and shell hooks run with
     fn with_parts(config: HooksConfig, session: HookSession, launch: Launch) -> Self {
-        HookRunner { hooks: Vec::new(), config, session, launch, persistent: BTreeMap::new(), state: Default::default(), records: Vec::new(), notices: Vec::new(), end_request: None, spills: 0, last_feedback: BTreeMap::new(), stop: Default::default(), sources: Vec::new() }
+        HookRunner { hooks: Vec::new(), config, session, launch, persistent: BTreeMap::new(), state: Default::default(), records: Vec::new(), notices: Vec::new(), end_request: None, spills: 0, last_feedback: BTreeMap::new(), stop: Default::default(), counts: (0, 0), sources: Vec::new() }
     }
 
     /// Builds the runner for a session: compiles every hook's matchers and checks that each
@@ -131,6 +134,18 @@ impl HookRunner {
     /// @param text - the line
     pub fn add_notice(&mut self, text: String) {
         self.notices.push(text);
+    }
+
+    /// The text `/hooks` shows: each hook with its matcher and command, and the runs and failures
+    /// of this session.
+    pub fn summary(&self) -> String {
+        if self.hooks.is_empty() {
+            return "This session has no hooks.".into();
+        }
+        let lines: Vec<String> = self.hooks.iter().map(|h| format!("{} \"{}\"{}: {}", h.spec.event.key(), h.spec.name, trust::matcher_text(&h.spec), trust::run_text(&h.spec.run))).collect();
+        format!("{}
+{} hook runs in this session, {} failed.", lines.join("
+"), self.counts.0, self.counts.1)
     }
 
     /// True when the session has no hooks.
@@ -348,6 +363,8 @@ impl HookRunner {
         self.notice_answer(event, &name, &answer);
         let record = HookRunRecord { event: event.key().into(), hook: name.clone(), source: spec.source.display().to_string(), duration_ms: at.elapsed().as_millis() as u64, exit_code: raw.exit_code, decision: decision_word(&answer), warnings: answer.warnings.clone(), error: answer.error.clone(), stdout: clip(&raw.stdout), stderr: clip(&raw.stderr), at: crate::services::agent_service::now_seconds() };
         self.records.push(record);
+        self.counts.0 += 1;
+        self.counts.1 += u32::from(answer.error.is_some());
         if answer.end_session {
             self.end_request = Some(answer.reason.clone().unwrap_or_else(|| format!("the hook \"{name}\" ended the session")));
         }

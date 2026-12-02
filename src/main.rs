@@ -55,6 +55,7 @@ fn run_main() {
         Some(Command::Acp(args)) => acp::serve(&args),
         Some(Command::Setup(args)) => setup_service::run_setup(&args),
         Some(Command::Memory(args)) => services::memory::cli_service::memory_command(&args),
+        Some(Command::Hooks(args)) => services::hooks::cli_service::hooks_command(&args),
     };
     match result {
         Ok(code) => std::process::exit(code),
