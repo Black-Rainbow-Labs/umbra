@@ -7,7 +7,8 @@ import { readJson } from "../utils/files.mjs";
 import { basePhases, planArmPhases } from "../services/planArm.mjs";
 
 export const EVALS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const TASKS_DIR = path.join(EVALS_DIR, "tasks");
+// EVAL_TASKS_DIR points the runner at another tasks folder, for a task being rewritten while a run uses this one.
+export const TASKS_DIR = process.env.EVAL_TASKS_DIR ? path.resolve(process.env.EVAL_TASKS_DIR) : path.join(EVALS_DIR, "tasks");
 const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory", "plan"];
 // Categories a default run leaves out and a run with --category runs: the plan tier (task-3158)
 // is measured on its own, so the 61 task suite stays the same 61 tasks.
