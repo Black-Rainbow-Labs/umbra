@@ -128,6 +128,11 @@ What memory changed, and what it did not:
   and the branch was shown its text. Umbra 1.0.0 gives a session started from another session's
   command no memory and never stores it, and the eval now puts the binary under test first on PATH.
   The session pass rate is 97.6% against pi's 95.2%, a tie with Umbra ahead, and the branch row reads pi.
+- **The fixed build.** Commit a552270 (the fix above, which is in 1.0.0) ran branch-earlier,
+  json-cleanup-30, cut-resume, fork-branch and long-resume, 3 reps each, on the same model on
+  2026-12-02 (run `fix-check-local`): 14 of 15 cells passed. branch-earlier passed 3 of 3, every
+  session task still received memory blocks, and json-cleanup-30 passed 2 of 3. The numbers in the
+  tables above are from 14d8b16 and keep its failed branch-earlier cell.
 
 The rows not shown (no tool call, HTTP errors, malformed tool calls, requests over the window,
 limit hits, error exits, runs that reached the eval's own task files, and the seven session
