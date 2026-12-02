@@ -27,8 +27,16 @@ pwsh packaging/release.ps1 -WhatIf         # say what would happen
 pwsh packaging/release.ps1 -AfterTag       # the tag is pushed already: wait for its release and carry on
 ```
 
-When the release workflow fails, fix the cause on `main`, build the existing tag again with
-`gh workflow run release.yml --ref main -f tag=v<version>`, and run `release.ps1 -AfterTag`.
+Every job of the release workflow checks out the tag's own commit, so a fix on `main` is in a
+build only when the tag points at it. When the release workflow fails:
+
+| The failure | What to do |
+|---|---|
+| Outside the tagged code: a runner that was never assigned, the network, or `release.yml` itself | Fix the workflow on `main` if it needs it, run `gh workflow run release.yml --ref main -f tag=v<version>`, then `release.ps1 -AfterTag` |
+| In the tagged code, and the tag has no published release | Fix it on `main` with `Cargo.toml` still at the same version, move the tag with `git tag -f v<version> <commit>` and `git push --force origin v<version>`, wait until `gh run list --workflow release.yml --branch v<version>` lists the new run, then run `release.ps1 -AfterTag` |
+| The tag has a published release | Never move it. Fix the cause on `main` and release a patch version |
+
+Another clone that already has the old tag needs `git fetch origin --tags --force`.
 
 [packaging/release.ps1](../packaging/release.ps1) raises the version in `Cargo.toml` and
 `Cargo.lock`, commits, tags and pushes, waits for the release, then:
