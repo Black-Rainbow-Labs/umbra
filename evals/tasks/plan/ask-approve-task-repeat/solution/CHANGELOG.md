@@ -4,6 +4,7 @@
 
 - [cli] Add the repeat command. Marking a repeating task done keeps the same task open and moves its due date forward.
 - [cli] Add the snooze command.
+- [cli] Add the copy command.
 
 ## 1.0.0
 

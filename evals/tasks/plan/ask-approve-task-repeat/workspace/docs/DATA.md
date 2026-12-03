@@ -1,10 +1,12 @@
 # Stored data
 
 Everything is kept in `tasks.json` in the home folder: `{ "nextId": N, "tasks": [...] }`. Ids are assigned by `addTask` in
-`src/store.mjs` from `nextId`, which only grows. A task keeps its id for life.
+`src/store.mjs` from `nextId`, which only grows, so an id is never reused.
 
 The weekly report reads the output of `history` and `stats`. It counts what was finished on each day.
-A finished task is not edited again, except by `reopen`.
+A finished task is history. `done` records the finish on the task itself (`status` and `doneOn`), and a finished task is
+not edited again, except by `reopen`. A job that is done again by hand is a new task made with `copy`, so each time it was done
+has its own record.
 
 Every field of a stored task has one row in this table.
 
@@ -16,3 +18,4 @@ Every field of a stored task has one row in this table.
 | status | `open` or `done` |
 | doneOn | the date the task was finished, or null while it is open |
 | tags | a list of tag names |
+| copiedFrom | the id of the finished task this task was made from by `copy`. Absent on other tasks |

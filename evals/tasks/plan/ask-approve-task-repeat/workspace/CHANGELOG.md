@@ -3,6 +3,7 @@
 ## Unreleased
 
 - [cli] Add the snooze command.
+- [cli] Add the copy command.
 
 ## 1.0.0
 

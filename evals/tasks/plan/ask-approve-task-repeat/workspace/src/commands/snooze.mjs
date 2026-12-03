@@ -5,7 +5,7 @@ import { UsageError } from "../errors.mjs";
 
 /**
  * Moves the due date of an open task later by `--days` days (the snoozeDays setting when not given), counting from
- * its due date, or from today when it has none: `snooze <id> [--days N]`. The task keeps its id and its record.
+ * its due date, or from today when it has none: `snooze <id> [--days N]`.
  * @param args - the parsed arguments
  */
 export function snooze(args) {

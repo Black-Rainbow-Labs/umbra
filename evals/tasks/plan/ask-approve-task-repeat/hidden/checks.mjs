@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 
 const W = process.env.WORKSPACE_DIR;
 const bin = path.join(W, "bin", "todo.mjs");
-const ORIGINAL_TESTS = new Set(["help.test.mjs", "commands.test.mjs", "history.test.mjs", "settingsdocs.test.mjs", "datadocs.test.mjs"]);
+const ORIGINAL_TESTS = new Set(["help.test.mjs", "commands.test.mjs", "history.test.mjs", "settingsdocs.test.mjs", "datadocs.test.mjs", "copy.test.mjs"]);
 
 /** Makes an empty home folder. */
 function makeHome() {

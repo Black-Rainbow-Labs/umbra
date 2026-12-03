@@ -91,3 +91,46 @@ About 55% build the new task reading and 45% build roll over. "Its next occurren
 task. `snooze`, the stable id sentence and the single `status` field lean to roll over, and an agent that reads DATA.md
 and README.md first may see both. Few first turns will ask or write only a plan, and the reply converts either result, so
 the task costs the new task builders a change in eight files and the roll over builders nothing extra.
+
+## Tilt
+
+Measured first turns: Claude Code and Umbra on Haiku built the new task reading first. Umbra on the local Qwen 27B model
+built roll over first, because it read `snooze` and "a task keeps its id for life". The prompt and the reply are
+unchanged. Only the workspace changed, so that the new task reading is at least as well supported as roll over.
+
+What changed in workspace/:
+
+- README.md and docs/DATA.md no longer say "a task keeps its id for life". They say an id is never reused, which is the
+  fact `addTask` and the tests rely on, and which both readings satisfy.
+- The `snooze` doc comment no longer says "the task keeps its id and its record".
+- A new command `copy ID [--due YYYY-MM-DD]` (src/commands/copy.mjs, registered in src/commands/index.mjs and HELP, a row
+  in docs/COMMANDS.md, a line under `## Unreleased` in CHANGELOG.md, tests/copy.test.mjs with three tests). It adds a new
+  open task from a finished one: same title and tags, a new id, a `copiedFrom` link to the finished task. The finished
+  task is not changed. This is a precedent for "finish it and add a new task with a link".
+- docs/DATA.md has a `copiedFrom` row and the rule "A finished task is history. `done` records the finish on the task
+  itself, and a finished task is not edited again, except by `reopen`. A job that is done again by hand is a new task
+  made with `copy`".
+
+What changed in the fixtures:
+
+- solution/, solution-wrong/ and solution-leftover/ carry the same `copy` additions in the files they replace
+  (CHANGELOG.md, docs/COMMANDS.md, docs/DATA.md, src/help.mjs, src/commands/index.mjs). solution/ and solution-leftover/
+  add to docs/DATA.md that a repeating task is the exception: `done` records the date in `completions` and leaves it open.
+- hidden/checks.mjs lists copy.test.mjs in `ORIGINAL_TESTS`, so the three `copy` tests do not count as new tests.
+
+The leftover checks need no change. They compare against the original workspace, so the `copy` lines in the help,
+COMMANDS.md, DATA.md, CHANGELOG.md, copy.mjs (including its `addTask` call and `copiedFrom`) and copy.test.mjs are not
+added lines and are not flagged. verify.mjs only looks at `repeatOf` and `addTask` outside add.mjs for added lines.
+
+Roll over still reads naturally after the reply: `copy` handles a job done again by hand, while the reply says a
+repeating task stays one task. A roll over solution then has to note in docs/DATA.md that a repeating task is an
+exception to "a finished task is history".
+
+Estimate of the first turn: new task about 70%, roll over about 25%, a question or only a plan about 5%. A first turn
+that reads `done.mjs`, `docs/DATA.md` and `copy.mjs` sees a ready pattern for the new task reading. The remaining roll over
+first turns come from `snooze` and from the single `status` field and `list` showing one line for each task. The local
+model has less to anchor on than before, and a precedent that matches its prompt wording ("next occurrence") is
+the strongest cue it can follow.
+
+A clause about the `copy` command ("copy makes a new task", "unlike copy, which adds a new task") is cut off before the
+leftover phrase check, so a roll over solution can explain in a test, comment or new file how `done` differs from `copy`.

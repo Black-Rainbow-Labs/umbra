@@ -7,6 +7,7 @@
 | show | print every field of one task |
 | edit | change a task's title or due date |
 | done, reopen | mark a task as finished, or as open again |
+| copy | add a new open task from a finished one |
 | snooze | move the due date of a task later |
 | repeat | make a task repeat every N days, or stop it repeating. Done adds a new task for the next occurrence |
 | remove | delete a task |

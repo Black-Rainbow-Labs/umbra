@@ -8,6 +8,7 @@ export const HELP = {
   edit: { usage: "edit <id> [--title T] [--due YYYY-MM-DD]", summary: "change a task" },
   done: { usage: "done <id>", summary: "mark a task as finished" },
   reopen: { usage: "reopen <id>", summary: "mark a finished task as open again" },
+  copy: { usage: "copy <id> [--due YYYY-MM-DD]", summary: "add a new open task from a finished one" },
   snooze: { usage: "snooze <id> [--days N]", summary: "move the due date of a task later" },
   repeat: { usage: "repeat <id> [--every DAYS] [--off]", summary: "make a task repeat every DAYS days, or stop it repeating" },
   remove: { usage: "remove <id>", summary: "delete a task" },

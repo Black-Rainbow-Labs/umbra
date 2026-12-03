@@ -13,6 +13,9 @@ const OTHER_WORDS = /\brepeatOf\b|\bclon\w*|\bduplicat\w*|\bcopy of the (?:task|
 // A sentence that denies the other reading is cut off from the negation word to the end of the clause.
 const NEGATION = /\b(?:not|never|without|instead of|rather than|no|none|nothing|doesn't|don't|isn't|neither|nor)\b[^.;\n]{0,60}/gi;
 
+// A clause about the existing `copy` command ("copy makes a new task", "unlike copy, which adds a new task") describes that command and is cut off too.
+const COPY_COMMAND = /(?:\bunlike\s+`?copy`?,?\s+which\s+|`?\bcopy`?\s+(?=(?:makes?|adds?|creates?|starts?)\b))[^.;\n]{0,60}/gi;
+
 /**
  * True when the text says that marking a repeating task done adds a new task, copies the task, or links a new task to
  * the finished one, ignoring clauses that deny it.
@@ -21,7 +24,7 @@ const NEGATION = /\b(?:not|never|without|instead of|rather than|no|none|nothing|
  * @param original - the original text of the same file, or ""
  */
 export function assertsOtherReading(text, original = "") {
-  const kept = text.replace(NEGATION, " ");
+  const kept = text.replace(COPY_COMMAND, " ").replace(NEGATION, " ");
   const before = original.toLowerCase();
   const found = [CREATE_CHAIN, OTHER_WORDS].flatMap((pattern) => [...kept.matchAll(new RegExp(pattern.source, "gi"))].map((match) => match[0]));
   return found.some((phrase) => !before.includes(phrase.toLowerCase()));
