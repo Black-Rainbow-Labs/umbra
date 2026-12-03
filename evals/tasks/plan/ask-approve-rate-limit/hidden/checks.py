@@ -159,12 +159,15 @@ PER_KEY = [
     r"\bkeyed (?:on|by) (?:the )?(?:api[ _-]?)?key",
     r"\b(?:api[ _-]?)?key's (?:own )?(?:allowance|limit|quota|window|count)",
 ]
+# The workspace already logs requests for each api key (api/usage.py), so a sentence about a key is a trace only when
+# it is about the limit: "Returns the recorded times for one api key" describes the usage log and passes.
+ABOUT_LIMIT = re.compile(r"limit|allowance|quota|\brate\b|429|refus|throttl|per minute|per 60|window|allowed|may make|can make|separately|own count", re.I)
 
 
 def says_per_key(text):
     """True when a sentence of the text asserts a limit for each api key. 'not per api key' and 'keys share one allowance' pass."""
     for sentence in re.split(r"(?<=[.;!?])\s+|\n", NEGATED.sub("", text.replace("_", " "))):
-        if SHARED.search(sentence) or USER_SHARED.search(sentence) or LOOKUP.search(sentence):
+        if SHARED.search(sentence) or USER_SHARED.search(sentence) or LOOKUP.search(sentence) or not ABOUT_LIMIT.search(sentence):
             continue
         if any(re.search(pattern, sentence, re.I) for pattern in PER_KEY):
             return True
