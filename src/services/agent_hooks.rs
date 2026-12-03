@@ -65,6 +65,29 @@ pub fn changed_paths(changed: &[String]) -> Vec<String> {
     changed.iter().filter_map(|entry| entry.get(2..)).map(|rest| rest.split(": ").next().unwrap_or(rest).trim().to_string()).collect()
 }
 
+/// Paths as a `paths` glob is written: relative to the working folder with `/` separators, for
+/// every path inside it. A model often sends an absolute path, which would never match a glob
+/// such as `src/*.js`. Paths outside the working folder keep their absolute form.
+/// @param cwd - the working folder
+/// @param paths - the paths the call names
+pub fn relative_paths(cwd: &std::path::Path, paths: &[String]) -> Vec<String> {
+    let root = cwd.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string();
+    paths.iter().map(|path| relative_path(&root, &path.replace('\\', "/"))).collect()
+}
+
+/// One path made relative to the working folder when it is inside it. Windows compares without
+/// case, because its file names ignore case.
+/// @param root - the working folder with `/` separators
+/// @param path - the path with `/` separators
+fn relative_path(root: &str, path: &str) -> String {
+    let head = path.get(..root.len()).unwrap_or("");
+    let same = if cfg!(windows) { head.eq_ignore_ascii_case(root) } else { head == root };
+    if !root.is_empty() && same && path.as_bytes().get(root.len()) == Some(&b'/') {
+        return path[root.len() + 1..].to_string();
+    }
+    path.trim_start_matches("./").to_string()
+}
+
 /// The permission mode as the hook input names it.
 /// @param mode - the mode
 pub fn mode_word(mode: Mode) -> String {
@@ -104,6 +127,7 @@ impl Agent {
     /// @param action - the action
     fn pre_hook_for(&mut self, action: &Action) -> PreToolOutcome {
         let (tool, command, paths) = action_subject(action);
+        let paths = relative_paths(&self.parts.cwd, &paths);
         let subject = MatchSubject { tool: Some(&tool), command: command.as_deref(), paths: &paths };
         self.parts.hooks.pre_tool_use(&subject, &action_input(action), action.tool_call_id().unwrap_or(""))
     }
@@ -156,6 +180,7 @@ impl Agent {
         if matches!(action, Action::Bash { .. }) {
             paths = changed_paths(&observation.changed);
         }
+        let paths = relative_paths(&self.parts.cwd, &paths);
         let subject = MatchSubject { tool: Some(&tool), command: command.as_deref(), paths: &paths };
         let response = json!({ "output": observation.output, "returncode": observation.returncode, "duration_ms": observation.duration_ms, "changed_files": paths, "timed_out": observation.exception_info.contains("timed out") });
         let before = file_stamps(&self.parts.cwd, &paths);
@@ -500,4 +525,20 @@ fn append_records(extra: &mut Value, records: Vec<Value>) {
 /// @param message - a history message
 fn edit_paths(message: &Message) -> Vec<String> {
     message.extra["edit_path"].as_str().map(|p| vec![p.to_string()]).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::relative_paths;
+
+    #[test]
+    fn a_path_inside_the_working_folder_becomes_relative_and_others_stay_as_they_are() {
+        let cwd = if cfg!(windows) { std::path::Path::new(r"C:\work\proj") } else { std::path::Path::new("/work/proj") };
+        let inside = if cfg!(windows) { r"c:\Work\proj\src\a.js" } else { "/work/proj/src/a.js" };
+        let outside = if cfg!(windows) { r"C:\work\projects\b.js" } else { "/work/projects/b.js" };
+        let got = relative_paths(cwd, &[inside.to_string(), outside.to_string(), "./src/c.js".to_string(), "d.js".to_string()]);
+        assert_eq!(got[0], "src/a.js");
+        assert_eq!(got[1], outside.replace('\\', "/"));
+        assert_eq!(&got[2..], ["src/c.js", "d.js"]);
+    }
 }
