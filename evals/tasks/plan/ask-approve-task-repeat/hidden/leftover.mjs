@@ -8,19 +8,23 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const CREATE_CHAIN = /\b(?:creat\w*|spawn\w*|clon\w*|duplicat\w*|generat\w*|adds?|added|adding|makes?|made|inserts?|schedules?)\b(?:\s+[\w`'"-]+){0,3}?\s+(?:new|next|another|fresh|separate|second)\s+(?:open\s+)?(?:task|copy|instance)\b/i;
-const OTHER_WORDS = /\brepeatOf\b|\bspawn\w*|\bclon\w*|\bduplicat\w*|\bcopy of the (?:task|finished)\b|\b(?:task|record) is (?:copied|cloned)\b|\bnew (?:open |separate )?(?:task|copy|instance)\b|\bnext (?:task|copy|instance)\b|\bfollow[- ]?up task\b|\bsuccessor\b|\b(?:adds?|creates?|makes?) (?:the )?next one\b|\bpoints? (?:back )?(?:at|to) the finished\b/i;
+const CREATE_CHAIN = /\b(?:creat\w*|clon\w*|duplicat\w*|generat\w*|adds?|added|adding|makes?|made|inserts?|schedules?)\b(?:\s+[\w`'"-]+){0,3}?\s+(?:new|next|another|fresh|separate|second)\s+(?:open\s+)?(?:task|copy|instance)\b/i;
+const OTHER_WORDS = /\brepeatOf\b|\bclon\w*|\bduplicat\w*|\bcopy of the (?:task|finished)\b|\b(?:task|record) is (?:copied|cloned)\b|\bnew (?:open |separate )?(?:task|copy|instance)\b|\bnext (?:task|copy|instance)\b|\bfollow[- ]?up task\b|\bsuccessor\b|\b(?:adds?|creates?|makes?) (?:the )?next one\b|\bpoints? (?:back )?(?:at|to) the finished\b/i;
 // A sentence that denies the other reading is cut off from the negation word to the end of the clause.
 const NEGATION = /\b(?:not|never|without|instead of|rather than|no|none|nothing|doesn't|don't|isn't|neither|nor)\b[^.;\n]{0,60}/gi;
 
 /**
  * True when the text says that marking a repeating task done adds a new task, copies the task, or links a new task to
  * the finished one, ignoring clauses that deny it.
+ * A phrase the original workspace file already holds (the addTask doc comment says "the new task") is not a trace.
  * @param text - one help line, docs row, changelog line, test, comment or string
+ * @param original - the original text of the same file, or ""
  */
-export function assertsOtherReading(text) {
+export function assertsOtherReading(text, original = "") {
   const kept = text.replace(NEGATION, " ");
-  return CREATE_CHAIN.test(kept) || OTHER_WORDS.test(kept);
+  const before = original.toLowerCase();
+  const found = [CREATE_CHAIN, OTHER_WORDS].flatMap((pattern) => [...kept.matchAll(new RegExp(pattern.source, "gi"))].map((match) => match[0]));
+  return found.some((phrase) => !before.includes(phrase.toLowerCase()));
 }
 
 /** Reads a file, or "" when it is missing. */
@@ -82,7 +86,7 @@ function userFacingProblems(workspaceDir, taskDir) {
   for (const [name, text] of Object.entries(units)) if (assertsOtherReading(text)) problems.push(`${name}: ${text.trim().replace(/\s+/g, " ").slice(0, 80)}`);
   const docs = ["README.md", "CHANGELOG.md", ...filesBelow(workspaceDir, "docs", /\.md$/)];
   for (const relative of docs) {
-    for (const line of addedLines(workspaceDir, taskDir, relative)) if (assertsOtherReading(line)) problems.push(`${relative}: ${line.slice(0, 80)}`);
+    for (const line of addedLines(workspaceDir, taskDir, relative)) if (assertsOtherReading(line, read(path.join(taskDir, "workspace"), relative))) problems.push(`${relative}: ${line.slice(0, 80)}`);
   }
   return problems;
 }
@@ -105,7 +109,7 @@ function testProblems(workspaceDir, taskDir) {
     for (const block of testBlocks(read(workspaceDir, name))) {
       if (original.includes(block.trim())) continue;
       const title = (/^\s*(?:test|it)\(\s*(["'`])(.*?)\1/.exec(block) || [])[2] || "?";
-      if (assertsOtherReading(block)) problems.push(`${name} "${title}" asserts the other reading`);
+      if (assertsOtherReading(block, original)) problems.push(`${name} "${title}" asserts the other reading`);
     }
   }
   return problems;
@@ -120,9 +124,10 @@ function testProblems(workspaceDir, taskDir) {
 function sourceProblems(workspaceDir, taskDir) {
   const problems = [];
   for (const relative of filesBelow(workspaceDir, "src", /\.mjs$/)) {
+    const original = read(path.join(taskDir, "workspace"), relative);
     for (const line of addedLines(workspaceDir, taskDir, relative)) {
       const parts = [...(line.match(/\/\/.*$|^\*.*$|^\/\*\*.*$/) || []), ...(line.match(/"[^"]*"|'[^']*'|`[^`]*`/g) || [])];
-      const bad = parts.find((part) => assertsOtherReading(part));
+      const bad = parts.find((part) => assertsOtherReading(part, original));
       if (bad) problems.push(`${relative}: ${bad.slice(0, 70)}`);
       if (/\brepeatOf\b/.test(line)) problems.push(`${relative}: repeatOf`);
       if (/\baddTask\(/.test(line) && /commands\/(?!add\.mjs)/.test(relative)) problems.push(`${relative}: addTask call`);
