@@ -1,0 +1,46 @@
+{
+  "id": "when_changed_unchanged",
+  "group": "stop",
+  "title": "a stop hook with when_changed does not run when the turn changed no file",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "stop",
+      "name": "h1",
+      "behavior": {
+        "decision": "block",
+        "reason": "STOP-SHOULD-NOT-RUN"
+      },
+      "when_changed": true
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "request_text",
+      "text": "STOP-SHOULD-NOT-RUN",
+      "present": false,
+      "where": "any_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

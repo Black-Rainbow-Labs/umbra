@@ -1,0 +1,53 @@
+{
+  "id": "space_in_path",
+  "group": "platform",
+  "title": "a project path with a space runs the hook in that folder",
+  "prompt": "Run the scripted task.",
+  "workspaceDirName": "my project",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "fields": {
+        "cwd": {
+          "regex": "my project"
+        }
+      }
+    },
+    {
+      "type": "file",
+      "path": "marker.txt"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

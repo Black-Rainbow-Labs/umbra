@@ -1,0 +1,64 @@
+{
+  "id": "formatter_reported",
+  "group": "changed_files",
+  "title": "a formatter hook that rewrites a file is reported to the model",
+  "prompt": "Run the scripted task.",
+  "files": {
+    "x.py": "x=0\n"
+  },
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "format_file": {
+          "path": "x.py",
+          "from": "x=1",
+          "to": "x = 1"
+        }
+      },
+      "matcher": {
+        "paths": [
+          "**/*.py"
+        ]
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "read",
+          "path": "x.py"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "edit",
+          "path": "x.py",
+          "old_text": "x=0",
+          "new_text": "x=1"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "x.py",
+      "equals": "x = 1\n"
+    },
+    {
+      "type": "reports_changed_file",
+      "file": "x.py"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

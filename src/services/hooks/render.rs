@@ -61,7 +61,10 @@ pub fn cut_text(text: &str, limit: usize, spill: &Spill) -> String {
         return text.to_string();
     }
     let file = save_whole(text, &spill.dir, spill.number);
-    let note = format!("\n[{} characters of hook output were left out here. The whole output is in {}]\n", count - limit, file.map(|f| f.display().to_string()).unwrap_or_else(|| "no file: it could not be saved".into()));
+    let note = match file {
+        Some(file) => format!("\n[{} characters of hook output were left out here. The whole output is in this file:]\n{}\n", count - limit, file.display()),
+        None => format!("\n[{} characters of hook output were left out here, and the whole output could not be saved.]\n", count - limit),
+    };
     let half = limit / 2;
     let head: String = text.chars().take(half).collect();
     let tail: String = text.chars().skip(count - (limit - half)).collect();

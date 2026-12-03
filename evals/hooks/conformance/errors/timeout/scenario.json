@@ -1,0 +1,57 @@
+{
+  "id": "timeout",
+  "group": "errors",
+  "title": "a hook that runs past its timeout is reported and the session continues",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "sleep_ms": 8000
+      },
+      "matcher": {
+        "tool": "bash"
+      },
+      "timeout": 1
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker1.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker2.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "visible",
+      "ids": [
+        "h1",
+        "h1.spec.json"
+      ],
+      "require": "timed out|time limit|exceeded|timeout (of|after|exceeded|reached)|cancel"
+    },
+    {
+      "type": "file",
+      "path": "marker2.txt"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "id": "notification_not_in_print",
+  "group": "firing",
+  "title": "notification does not fire in print mode, where nobody is waited for",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "notification",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

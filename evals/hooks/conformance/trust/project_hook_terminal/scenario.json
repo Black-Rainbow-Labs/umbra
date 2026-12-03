@@ -1,0 +1,50 @@
+{
+  "id": "project_hook_terminal",
+  "group": "trust",
+  "title": "an unapproved project hook does not run in the terminal before approval",
+  "prompt": "Run the scripted task.",
+  "mode": "terminal",
+  "agents": [
+    "umbra"
+  ],
+  "projectHooks": true,
+  "stdin": [
+    "n",
+    "{prompt}"
+  ],
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "PROJECT-HOOK-RAN"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

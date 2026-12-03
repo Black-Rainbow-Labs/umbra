@@ -1,0 +1,64 @@
+{
+  "id": "one_of_three",
+  "group": "block",
+  "title": "one denied call in a reply of three does not stop the other two",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "decision": "deny",
+        "reason": "DENIED-ONE-OF-THREE"
+      },
+      "matcher": {
+        "tool": "bash",
+        "command": "^touch second\\.txt$",
+        "command_glob": "touch second.txt"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch first.txt"
+        },
+        {
+          "tool": "bash",
+          "command": "touch second.txt"
+        },
+        {
+          "tool": "bash",
+          "command": "touch third.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "first.txt"
+    },
+    {
+      "type": "file",
+      "path": "second.txt",
+      "absent": true
+    },
+    {
+      "type": "file",
+      "path": "third.txt"
+    },
+    {
+      "type": "request_text",
+      "text": "DENIED-ONE-OF-THREE"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

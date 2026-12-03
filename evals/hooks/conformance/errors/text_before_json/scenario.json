@@ -1,0 +1,60 @@
+{
+  "id": "text_before_json",
+  "group": "errors",
+  "title": "text before the JSON answer is reported and the session continues",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "raw_prefix": "WELCOME-BANNER",
+        "decision": "deny",
+        "reason": "TBJ-REASON"
+      },
+      "matcher": {
+        "tool": "bash",
+        "command": "marker1",
+        "command_glob": "touch marker1.txt"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker1.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker2.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "visible",
+      "ids": [
+        "h1",
+        "h1.spec.json"
+      ],
+      "require": "text before|before the json|not (valid )?json|json (is )?(invalid|ignored|not)|ignored|does not start with|plain text|warning"
+    },
+    {
+      "type": "file",
+      "path": "marker2.txt"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

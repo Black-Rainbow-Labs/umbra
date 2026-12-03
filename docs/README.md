@@ -37,22 +37,23 @@ bans.
 | 12 | [Configuration](configuration.md) | Every setting, a complete example, editing settings from the command line and in the terminal, and the templates |
 | 13 | [Command line](command-line.md) | Every command and option, `umbra config`, `umbra session`, `umbra update`, the environment variables and the exit codes |
 | 14 | [Memory](memory.md) | Memory between sessions: turning it off, what a session sees, `/remember` and `/forget`, `umbra memory`, the settings and where it is kept |
+| 15 | [Hooks](hooks.md) | Commands Umbra runs before and after tool calls and at seven other points: the events, the configuration, what a hook receives and answers, approval of project hooks, and `umbra hooks` |
 
 ## Measurements
 
 | | Page | What it covers |
 |---|---|---|
-| 15 | [Feature comparison](feature-comparison.md) | Umbra against mini-swe-agent, Claude Code, Codex CLI and opencode, feature by feature, and why some features are left out |
-| 16 | [Eval status](../evals/STATUS.md) | Umbra against pi on 61 graded tasks: the metrics where Umbra is ahead and the ones where it is not yet |
+| 16 | [Feature comparison](feature-comparison.md) | Umbra against mini-swe-agent, Claude Code, Codex CLI and opencode, feature by feature, and why some features are left out |
+| 17 | [Eval status](../evals/STATUS.md) | Umbra against pi on 61 graded tasks: the metrics where Umbra is ahead and the ones where it is not yet |
 
 ## Working on it
 
 | | Page | What it covers |
 |---|---|---|
-| 17 | [Architecture](architecture.md) | The layers, one run from start to finish, the fullscreen view, compaction, commands, Ctrl+C, sessions and the trajectory file |
-| 18 | [Repository and building](repository.md) | What is where, building, and what each set of tests checks |
-| 19 | [Releasing](releasing.md) | How a tag becomes a GitHub release, a Homebrew formula and an ACP registry entry |
-| 20 | [Writing style](writing-style.md) | How to write and check a page in this folder or a chapter on umbra.ing |
+| 18 | [Architecture](architecture.md) | The layers, one run from start to finish, the fullscreen view, compaction, commands, Ctrl+C, sessions and the trajectory file |
+| 19 | [Repository and building](repository.md) | What is where, building, and what each set of tests checks |
+| 20 | [Releasing](releasing.md) | How a tag becomes a GitHub release, a Homebrew formula and an ACP registry entry |
+| 21 | [Writing style](writing-style.md) | How to write and check a page in this folder or a chapter on umbra.ing |
 | | [`AGENTS.md`](../AGENTS.md) | The starting page for an AI agent that changes this repository |
 
 ## Design documents

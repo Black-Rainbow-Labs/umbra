@@ -1,0 +1,55 @@
+{
+  "id": "command_missing",
+  "group": "errors",
+  "title": "a hook command that does not exist is reported and the session continues",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "command": "does-not-exist-hook-xyz"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker1.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker2.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "visible",
+      "ids": [
+        "does-not-exist-hook-xyz",
+        "h1"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "marker2.txt"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

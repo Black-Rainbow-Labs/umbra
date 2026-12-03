@@ -1,0 +1,41 @@
+{
+  "id": "post_tool_use",
+  "group": "context",
+  "title": "context from post_tool_use is in the next request",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "CTX-POST-TOOL"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "request_text",
+      "text": "CTX-POST-TOOL",
+      "where": "last_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

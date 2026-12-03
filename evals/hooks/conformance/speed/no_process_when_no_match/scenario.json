@@ -1,0 +1,91 @@
+{
+  "id": "no_process_when_no_match",
+  "group": "speed",
+  "title": "no process starts when no hook matches",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "n1",
+      "behavior": {},
+      "matcher": {
+        "tool": "edit"
+      }
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "n2",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash",
+        "command": "^never-matches-xyz",
+        "command_glob": "never-matches-xyz *"
+      }
+    },
+    {
+      "event": "post_tool_use",
+      "name": "n3",
+      "behavior": {},
+      "matcher": {
+        "paths": [
+          "**/*.nomatch"
+        ]
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 1"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 2"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 3"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 4"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 5"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "count": 0,
+      "includeUnacted": true
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

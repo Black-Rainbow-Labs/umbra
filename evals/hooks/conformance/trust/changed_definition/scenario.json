@@ -1,0 +1,68 @@
+{
+  "id": "changed_definition",
+  "group": "trust",
+  "title": "a changed project hook definition is unapproved again",
+  "prompt": "Run the scripted task.",
+  "projectHooks": true,
+  "phases": [
+    {
+      "approve": true
+    },
+    {
+      "hooks": [
+        {
+          "event": "pre_tool_use",
+          "name": "h1",
+          "behavior": {
+            "context": "PROJECT-HOOK-CHANGED"
+          },
+          "matcher": {
+            "tool": "bash"
+          }
+        }
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "PROJECT-HOOK-RAN"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran >> marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1,
+      "phase": 1
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0,
+      "phase": 2
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

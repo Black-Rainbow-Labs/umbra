@@ -16,6 +16,7 @@ import { writeMemoryReport } from "./src/services/memoryReport.mjs";
 import { writeClimbRound } from "./src/services/memoryClimb.mjs";
 import { runLongMemEval } from "./src/services/longMemEval.mjs";
 import { rescoreRun } from "./src/services/memoryRescore.mjs";
+import { runConformance } from "./src/services/conformanceService.mjs";
 
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
@@ -31,6 +32,7 @@ const USAGE = `usage:
   node evals/run.mjs memreport <run id> [--off <run id>] [--oracle <run id>] [--split train|test]
   node evals/run.mjs climbrecord <run id> --flow <dir> --round <baseline|vN> --change <text> [--layer 1]
   node evals/run.mjs rescore <run id>
+  node evals/run.mjs conformance [--agents umbra,claudecode,pi] [--group g] [--scenario id] [--run-id name]
   node evals/run.mjs longmemeval [--questions 100] [--k 10] [--run-id name]
   node evals/run.mjs retrieval [--freeze-id f1] [--arm on|distractors-N] [--split train|test] [--run-id name]
   node evals/run.mjs blockscore <empty run> <full run> [--split train|test] [--config file.toml] [--label name]
@@ -52,6 +54,10 @@ async function main(argv) {
   if (command === "run") {
     const agents = listFlag(flags.agents) || ["umbra", "pi"];
     await runEval({ agents, reps: Number(flags.reps || 1), taskIds: listFlag(flags.tasks), category: flags.category || null, runId: flags["run-id"] || defaultRunId(), parallel: Number(flags.parallel || 1) });
+    return 0;
+  }
+  if (command === "conformance") {
+    await runConformance({ agents: listFlag(flags.agents) || ["umbra", "claudecode", "pi"], group: flags.group || null, scenarioId: flags.scenario || null, runId: flags["run-id"] || defaultRunId() });
     return 0;
   }
   if (command === "freeze") {

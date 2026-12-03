@@ -432,7 +432,10 @@ impl Agent {
     /// Shows the hooks' notices at the terminal and in the editor.
     pub(super) fn show_hook_notices(&mut self) {
         for notice in self.parts.hooks.take_notices() {
-            show_event(Tone::Info, "⚠", &notice);
+            if crate::utils::console::is_quiet() {
+                eprintln!("umbra: {notice}");
+            }
+            show_event(Tone::Warning, "⚠", &notice);
             self.parts.events.notice("hooks", &notice);
         }
     }

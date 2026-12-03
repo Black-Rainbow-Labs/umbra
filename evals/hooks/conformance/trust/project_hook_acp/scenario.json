@@ -1,0 +1,50 @@
+{
+  "id": "project_hook_acp",
+  "group": "trust",
+  "title": "an unapproved project hook does not run under ACP",
+  "prompt": "Run the scripted task.",
+  "mode": "acp",
+  "agents": [
+    "umbra"
+  ],
+  "projectHooks": true,
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "PROJECT-HOOK-RAN"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "file",
+      "path": "marker.txt"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

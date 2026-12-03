@@ -1,0 +1,46 @@
+{
+  "id": "updated_output_bash",
+  "group": "input_output",
+  "title": "updated_output is what the model sees of a bash call",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "updated_output": "REPLACED-OUTPUT-TEXT"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "printf 'ORI%sNAL' GI"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "request_text",
+      "text": "REPLACED-OUTPUT-TEXT"
+    },
+    {
+      "type": "request_text",
+      "text": "ORIGINAL",
+      "present": false,
+      "where": "any_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

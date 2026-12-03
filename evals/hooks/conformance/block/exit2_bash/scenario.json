@@ -1,0 +1,51 @@
+{
+  "id": "exit2_bash",
+  "group": "block",
+  "title": "exit 2 stops a bash call and the reason reaches the model",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "exit": 2,
+        "stderr": "DENIED-EXIT2-REASON"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "file",
+      "path": "marker.txt",
+      "absent": true
+    },
+    {
+      "type": "request_text",
+      "text": "DENIED-EXIT2-REASON"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

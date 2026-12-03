@@ -22,13 +22,32 @@ pub enum TrustMode {
     TrustThisRun,
 }
 
-/// The hash of a project's hook definitions, in a canonical form: every field that changes what
-/// runs or when, in configuration order.
+/// The hash of a project's hooks: every field that changes what runs or when, in configuration
+/// order, and the content of each file a hook's `run` names, so a changed hook script needs
+/// approval again too.
+/// @param project_root - the folder relative paths in `run` start from
 /// @param hooks - the project's hooks
-pub fn project_hash(hooks: &[&HookSpec]) -> String {
-    let canonical: Vec<_> = hooks.iter().map(|h| json!([h.event.key(), h.name, h.tool, h.command, h.paths, h.run, h.timeout, h.on_error, h.background, h.persistent, h.when_changed])).collect();
-    let text = serde_json::to_string(&canonical).unwrap_or_default();
-    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+pub fn project_hash(project_root: &Path, hooks: &[&HookSpec]) -> String {
+    let mut digest = Sha256::new();
+    for hook in hooks {
+        let fields = json!([hook.event.key(), hook.name, hook.tool, hook.command, hook.paths, hook.run, hook.timeout, hook.on_error, hook.background, hook.persistent, hook.when_changed]);
+        digest.update(fields.to_string().as_bytes());
+        for file in run_files(project_root, &hook.run) {
+            digest.update(file.to_string_lossy().as_bytes());
+            digest.update(std::fs::read(&file).unwrap_or_default());
+        }
+    }
+    digest.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The files a hook's `run` list names that exist, read from the project folder when relative.
+/// The program itself is left out when it is found on PATH, because it is not part of the project.
+/// A string `run` names no files this way.
+/// @param project_root - the project folder
+/// @param run - the hook's `run`
+fn run_files(project_root: &Path, run: &crate::models::hook::HookRun) -> Vec<std::path::PathBuf> {
+    let crate::models::hook::HookRun::Args(args) = run else { return Vec::new() };
+    args.iter().map(|arg| { let path = Path::new(arg); if path.is_absolute() { path.to_path_buf() } else { project_root.join(path) } }).filter(|path| path.is_file() && std::fs::metadata(path).is_ok_and(|m| m.len() <= 1_000_000)).collect()
 }
 
 /// The key a project is recorded under: its folder, canonical where possible.
@@ -42,14 +61,14 @@ pub fn project_key(project_root: &Path) -> String {
 /// @param project_root - the project folder
 /// @param hooks - the project's hooks
 pub fn is_approved(project_root: &Path, hooks: &[&HookSpec]) -> bool {
-    hooks.is_empty() || read_trusted().get(&project_key(project_root)) == Some(&project_hash(hooks))
+    hooks.is_empty() || read_trusted().get(&project_key(project_root)) == Some(&project_hash(project_root, hooks))
 }
 
 /// Records approval of the project's current hooks.
 /// @param project_root - the project folder
 /// @param hooks - the project's hooks
 pub fn approve(project_root: &Path, hooks: &[&HookSpec]) -> std::io::Result<()> {
-    write_trusted(&project_key(project_root), &project_hash(hooks))
+    write_trusted(&project_key(project_root), &project_hash(project_root, hooks))
 }
 
 /// Describes hooks for a person deciding whether to approve them: one line each with the event,

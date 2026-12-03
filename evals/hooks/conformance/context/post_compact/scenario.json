@@ -1,0 +1,62 @@
+{
+  "id": "post_compact",
+  "group": "context",
+  "title": "context from post_compact is in the request after the summary",
+  "prompt": "Run the scripted task.",
+  "compaction": true,
+  "hooks": [
+    {
+      "event": "post_compact",
+      "name": "h1",
+      "behavior": {
+        "context": "CTX-POST-COMPACT"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo a"
+        }
+      ],
+      "compact": true
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo b"
+        }
+      ],
+      "compact": true
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo c"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "request_count",
+      "kind": "summary",
+      "min": 1
+    },
+    {
+      "type": "request_text",
+      "text": "CTX-POST-COMPACT",
+      "where": "after_summary"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

@@ -58,7 +58,7 @@ impl PersistentHook {
                 return RawOutcome { failure: Some("was stopped by Ctrl+C".into()), ..Default::default() };
             }
             if started.elapsed() >= timeout {
-                return RawOutcome { failure: Some(format!("gave no answer line within {} seconds", timeout.as_secs())), ..Default::default() };
+                return RawOutcome { failure: Some(format!("timed out: no answer line within {} seconds", timeout.as_secs())), ..Default::default() };
             }
         }
     }

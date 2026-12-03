@@ -168,7 +168,7 @@ pub fn finish(mut started: Started, timeout: Duration) -> (RawOutcome, Vec<Strin
     let stderr = decode(&stderr, "stderr", err_cut, &mut warnings);
     let failure = match ending {
         Ending::Exited(_) => None,
-        Ending::TimedOut => Some(format!("did not finish within {} seconds and was stopped", timeout.as_secs())),
+        Ending::TimedOut => Some(format!("timed out after {} seconds and was stopped", timeout.as_secs())),
         Ending::Interrupted(_) => Some("was stopped by Ctrl+C".to_string()),
     };
     let exit_code = match ending {

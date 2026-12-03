@@ -1,0 +1,38 @@
+{
+  "id": "user_prompt_submit",
+  "group": "context",
+  "title": "context from user_prompt_submit is in the first request",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "user_prompt_submit",
+      "name": "h1",
+      "behavior": {
+        "context": "CTX-PROMPT-SUBMIT"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "request_text",
+      "text": "CTX-PROMPT-SUBMIT",
+      "where": "first_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "unknown_field",
+  "group": "errors",
+  "title": "an unknown field in the JSON answer is reported by name and the session continues",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "unknown_field": "bogus_field_zq"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker1.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker2.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "visible",
+      "ids": [
+        "bogus_field_zq"
+      ],
+      "require": "unknown|unrecogni|ignored|unsupported|invalid|unexpected"
+    },
+    {
+      "type": "file",
+      "path": "marker2.txt"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "id": "when_changed_changed",
+  "group": "stop",
+  "title": "a stop hook with when_changed runs when the turn changed a file",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "stop",
+      "name": "h1",
+      "behavior": {
+        "block_until_count": 1,
+        "reason": "STOP-AFTER-CHANGE"
+      },
+      "when_changed": true
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo changed > changed.txt"
+        }
+      ]
+    },
+    {
+      "text": "first answer"
+    },
+    {
+      "text": "second answer"
+    },
+    {
+      "text": "third answer"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "min": 1
+    },
+    {
+      "type": "request_text",
+      "text": "STOP-AFTER-CHANGE",
+      "where": "last_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

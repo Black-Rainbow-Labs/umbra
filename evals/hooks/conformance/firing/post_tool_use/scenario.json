@@ -1,0 +1,63 @@
+{
+  "id": "post_tool_use",
+  "group": "firing",
+  "title": "post_tool_use fires once per tool call with the tool response",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo first"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo second"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 2
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "index": 0,
+      "fields": {
+        "hook_event_name": "PostToolUse",
+        "tool_name": {
+          "regex": "^bash$",
+          "flags": "i"
+        },
+        "tool_input.command": "echo first",
+        "tool_response": {
+          "exists": true
+        },
+        "tool_use_id|tool_call_id": {
+          "exists": true
+        }
+      }
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

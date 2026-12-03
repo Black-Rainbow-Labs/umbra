@@ -1,0 +1,44 @@
+{
+  "id": "block_continues",
+  "group": "stop",
+  "title": "a stop block continues the turn with the reason",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "stop",
+      "name": "h1",
+      "behavior": {
+        "block_until_count": 1,
+        "reason": "STOP-BLOCK-REASON"
+      }
+    }
+  ],
+  "script": [
+    {
+      "text": "first answer"
+    },
+    {
+      "text": "second answer"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 2
+    },
+    {
+      "type": "request_count",
+      "kind": "main",
+      "count": 2
+    },
+    {
+      "type": "request_text",
+      "text": "STOP-BLOCK-REASON",
+      "where": "last_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

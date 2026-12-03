@@ -1,0 +1,70 @@
+{
+  "id": "pre_compact",
+  "group": "firing",
+  "title": "pre_compact fires once before a compaction",
+  "prompt": "Run the scripted task.",
+  "compaction": true,
+  "hooks": [
+    {
+      "event": "pre_compact",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo a"
+        }
+      ],
+      "compact": true
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo b"
+        }
+      ],
+      "compact": true
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo c"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "request_count",
+      "kind": "summary",
+      "min": 1
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "fields": {
+        "hook_event_name": "PreCompact",
+        "trigger": {
+          "exists": true
+        }
+      }
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

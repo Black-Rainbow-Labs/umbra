@@ -1201,14 +1201,11 @@ impl Agent {
     /// worth one prompt cache miss.
     /// @param reason - why the compaction runs
     fn compact_by_masking(&mut self, reason: CompactionReason) {
-        if self.pre_compact_hooks(trigger_word(reason)).is_err() {
-            return;
-        }
         let window = self.context_window();
         let budget = budget_for(&self.parts.config.compaction, window);
         let before = self.request_estimate();
         let (indexes, _) = plan_mask(&self.messages, &budget, self.parts.config.compaction.mask_min_chars);
-        if indexes.is_empty() {
+        if indexes.is_empty() || self.pre_compact_hooks(trigger_word(reason)).is_err() {
             return;
         }
         apply_mask(&mut self.messages, &indexes);
@@ -1227,6 +1224,13 @@ impl Agent {
     /// @param reason - why the compaction runs
     /// @param focus - what the person asked the summary to focus on, or empty
     fn compact_by_summary(&mut self, reason: CompactionReason, focus: &str) -> bool {
+        let window = self.context_window();
+        let keep_recent = budget_for(&self.parts.config.compaction, window).keep_recent;
+        let before = self.request_estimate();
+        if find_cut(&self.messages, keep_recent).is_none() {
+            self.nothing_to_summarize(reason, before, window);
+            return false;
+        }
         let added = match self.pre_compact_hooks(trigger_word(reason)) {
             Ok(added) => added,
             Err(why) => {
@@ -1237,13 +1241,6 @@ impl Agent {
         let joined = if added.is_empty() { focus.to_string() } else if focus.is_empty() { added } else { format!("{focus}\n{added}") };
         let focus = joined.as_str();
         self.index_before_compaction();
-        let window = self.context_window();
-        let keep_recent = budget_for(&self.parts.config.compaction, window).keep_recent;
-        let before = self.request_estimate();
-        if find_cut(&self.messages, keep_recent).is_none() {
-            self.nothing_to_summarize(reason, before, window);
-            return false;
-        }
         self.show_status(Phase::Compacting);
         let vars = self.template_vars("");
         self.parts.provider.set_reply_kind(ReplyKind::Summary);

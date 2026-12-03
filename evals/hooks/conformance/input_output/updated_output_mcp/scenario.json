@@ -1,0 +1,51 @@
+{
+  "id": "updated_output_mcp",
+  "group": "input_output",
+  "title": "updated_output is what the model sees of an MCP call",
+  "prompt": "Run the scripted task.",
+  "mcp": true,
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "updated_output": "REPLACED-MCP-TEXT"
+      },
+      "matcher": {
+        "tool": "mcp__fake__echo"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "mcp",
+          "server": "fake",
+          "name": "echo",
+          "arguments": {
+            "text": "abc"
+          }
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "request_text",
+      "text": "REPLACED-MCP-TEXT"
+    },
+    {
+      "type": "request_text",
+      "text": "echo: abc",
+      "present": false,
+      "where": "any_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

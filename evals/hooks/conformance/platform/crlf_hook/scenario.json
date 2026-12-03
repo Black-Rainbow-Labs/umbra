@@ -1,0 +1,53 @@
+{
+  "id": "crlf_hook",
+  "group": "platform",
+  "title": "a hook script saved with CRLF line ends runs",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "decision": "deny",
+        "reason": "DENIED-BY-CRLF-HOOK"
+      },
+      "matcher": {
+        "tool": "bash"
+      },
+      "crlf": true,
+      "script": "node"
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "file",
+      "path": "marker.txt",
+      "absent": true
+    },
+    {
+      "type": "request_text",
+      "text": "DENIED-BY-CRLF-HOOK"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

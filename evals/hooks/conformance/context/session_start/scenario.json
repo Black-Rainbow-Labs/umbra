@@ -1,0 +1,38 @@
+{
+  "id": "session_start",
+  "group": "context",
+  "title": "context from session_start is in the first request",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "session_start",
+      "name": "h1",
+      "behavior": {
+        "context": "CTX-SESSION-START"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "request_text",
+      "text": "CTX-SESSION-START",
+      "where": "first_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}
