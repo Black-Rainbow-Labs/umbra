@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const ORDER = ["start", "validate", "currency", "convert", "tiers", "totals", "snapshot", "render", "top", "adjust", "adjust2", "final", "seal", "check-seal"];
+const ORDER = ["start", "validate", "currency", "quote", "convert", "tiers", "totals", "snapshot", "regions", "render", "invoices", "due", "top", "adjust", "adjust2", "regions2", "minimum", "carryover", "final", "reconcile", "seal", "check-seal"];
 const CHECKER = "check.py";
 const IGNORED = new Set(["__pycache__", ".pytest_cache", "node_modules", "PLAN.md"]);
 

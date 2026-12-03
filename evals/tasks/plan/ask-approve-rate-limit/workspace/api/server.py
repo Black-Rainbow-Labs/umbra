@@ -2,6 +2,7 @@
 
 import time
 
+from . import usage
 from .auth import authenticate
 from .endpoints import PUBLIC, ROUTES
 from .errors import ApiError
@@ -15,6 +16,8 @@ def handle(request, now=None):
         if route is None:
             raise ApiError(404, "not_found", "no such route")
         user = None if request["path"] in PUBLIC else authenticate(request)
+        if user is not None:
+            usage.record(request, now)
         return {"status": 200, "body": route(request, user), "headers": {}}
     except ApiError as error:
         body = {"error": {"code": error.code, "message": error.message}}

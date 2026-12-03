@@ -4,12 +4,13 @@
    "name": "auth",
    "port": 8414,
    "timeout_ms": 10000,
-   "debug": true
+   "debug": true,
+   "owner": "platform"
   },
   "billing": {
    "name": "billing",
    "port": 8412,
-   "timeout_ms": 30000,
+   "timeout_ms": 45000,
    "debug": true,
    "tags": [
     "web",
@@ -19,7 +20,8 @@
     "ledger-v2",
     "auth"
    ],
-   "retries": 0
+   "retries": 0,
+   "owner": "payments"
   },
   "ledger-v2": {
    "name": "ledger-v2",
@@ -34,7 +36,8 @@
     "auth"
    ],
    "region": "us-2",
-   "retries": 5
+   "retries": 5,
+   "owner": "payments"
   },
   "notifier": {
    "name": "notifier",
@@ -48,7 +51,8 @@
    "depends_on": [
     "auth"
    ],
-   "region": "eu-2"
+   "region": "eu-2",
+   "owner": "growth"
   },
   "reports": {
    "name": "reports",
@@ -62,7 +66,8 @@
     "ledger-v2",
     "search"
    ],
-   "region": "us-1"
+   "region": "us-1",
+   "owner": "data"
   },
   "search": {
    "name": "search",
@@ -104,6 +109,147 @@
   "region": [
    "str",
    false
+  ],
+  "owner": [
+   "str",
+   false
   ]
- }
+ },
+ "bundle": {
+  "aliases": {
+   "host_port": "port",
+   "is_debug": "debug",
+   "retry_count": "retries",
+   "svc_name": "name"
+  },
+  "order": [
+   "auth",
+   "search",
+   "ledger-v2",
+   "notifier",
+   "billing",
+   "reports"
+  ],
+  "services": {
+   "auth": {
+    "debug": true,
+    "depends_on": [],
+    "name": "auth",
+    "owner": "platform",
+    "port": 8414,
+    "region": "eu-1",
+    "retries": 3,
+    "tags": [],
+    "timeout_ms": 10000
+   },
+   "billing": {
+    "debug": true,
+    "depends_on": [
+     "ledger-v2",
+     "auth"
+    ],
+    "name": "billing",
+    "owner": "payments",
+    "port": 8412,
+    "region": "eu-1",
+    "retries": 0,
+    "tags": [
+     "web",
+     "internal"
+    ],
+    "timeout_ms": 45000
+   },
+   "ledger-v2": {
+    "debug": false,
+    "depends_on": [
+     "auth"
+    ],
+    "name": "ledger-v2",
+    "owner": "payments",
+    "port": 8413,
+    "region": "us-2",
+    "retries": 5,
+    "tags": [
+     "internal",
+     "finance"
+    ],
+    "timeout_ms": 45000
+   },
+   "notifier": {
+    "debug": false,
+    "depends_on": [
+     "auth"
+    ],
+    "name": "notifier",
+    "owner": "growth",
+    "port": 8415,
+    "region": "eu-2",
+    "retries": 3,
+    "tags": [
+     "web",
+     "email"
+    ],
+    "timeout_ms": 20000
+   },
+   "reports": {
+    "debug": true,
+    "depends_on": [
+     "ledger-v2",
+     "search"
+    ],
+    "name": "reports",
+    "owner": "data",
+    "port": 8417,
+    "region": "us-1",
+    "retries": 3,
+    "tags": [
+     "internal"
+    ],
+    "timeout_ms": 90000
+   },
+   "search": {
+    "debug": true,
+    "depends_on": [],
+    "name": "search",
+    "owner": "unassigned",
+    "port": 8416,
+    "region": "eu-1",
+    "retries": 2,
+    "tags": [],
+    "timeout_ms": 60000
+   }
+  }
+ },
+ "routes": [
+  {
+   "name": "auth",
+   "port": 8414,
+   "owner": "platform"
+  },
+  {
+   "name": "search",
+   "port": 8416,
+   "owner": "unassigned"
+  },
+  {
+   "name": "ledger-v2",
+   "port": 8413,
+   "owner": "payments"
+  },
+  {
+   "name": "notifier",
+   "port": 8415,
+   "owner": "growth"
+  },
+  {
+   "name": "billing",
+   "port": 8412,
+   "owner": "payments"
+  },
+  {
+   "name": "reports",
+   "port": 8417,
+   "owner": "data"
+  }
+ ]
 }

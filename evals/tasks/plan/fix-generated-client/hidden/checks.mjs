@@ -66,6 +66,12 @@ await check("a query value of 0 or an empty string is sent and null or undefined
   await client.listRepos({ page: undefined });
   return seen[0] === "GET https://api.test/repos?page=0" && seen[1] === "GET https://api.test/repos?page=0" && seen[2] === "GET https://api.test/repos/a/files?ref=" && seen[3] === "GET https://api.test/repos";
 });
+await check("a false flag is still left out of the query and a true flag is sent", async () => {
+  const { client, seen } = await loadClient(clientFile);
+  await client.listFiles("a", { ref: "main", recursive: true, archived: false });
+  await client.listFiles("a", { archived: false });
+  return seen[0] === "GET https://api.test/repos/a/files?ref=main&recursive=true" && seen[1] === "GET https://api.test/repos/a/files";
+});
 await check("npm run check-generated passes (the generator --check)", () => runGenerator(["--check"]).status === 0);
 await check("src/generated/client.mjs equals the generator output", () => {
   const dir = regenerate("_regen");

@@ -36,3 +36,27 @@ Stages, in `pipeline/stages.py`: `stage_convert` writes `out/converted.csv`, `st
   the files that the stage before it wrote, so run it again after any change to the code or to a data file.
 - `snapshots/<batch id>/` holds copies of `out/converted.csv` and `out/totals.json` as they were before any
   adjustment.
+
+## Regions, invoices and carryover
+
+- `data/customers.csv` (header `customer,country,name`) gives each customer's country. It is maintained by hand and
+  is not edited when it is untidy. Customer ids are compared in upper case without surrounding spaces, and country
+  codes are used in upper case without surrounding spaces. A customer with no row in the file is counted under `ZZ`.
+- `stage_regions` writes `out/regions.csv` with the header `country,customers,gross,net`: one row per country with the
+  number of customers and the sums of their gross and net totals from `out/totals.json`, two decimals. Money is added
+  as Decimal. Rows are sorted by net total as a number, highest first, then by country.
+- `stage_invoices` writes `out/invoices.csv` with the header `invoice,customer,net,issued,due,rates`, one row per
+  invoiced customer in report order. `invoice` is `INV-<batch id>-<n>`, where n is the position in the file starting at
+  1, written with three digits (`INV-b12345-001`). `net` is the net total from `out/totals.json`. `issued` is the latest
+  order date of the customer in `out/converted.csv`. `rates` is `rate_table` from `config.json`, or empty when the
+  setting is missing.
+- `due` is 30 days after `issued`. A due date that is a Saturday or a Sunday, or that is listed in
+  `data/holidays.json` (a list of `YYYY-MM-DD` texts), moves forward to the next day that is none of these.
+- `min_invoice` in `config.json` (a text with two decimals) is the smallest net total that is invoiced. A customer
+  whose net total is less than `min_invoice` is not on `out/invoices.csv` and does not use up an invoice number.
+  Without `min_invoice` every customer is invoiced.
+- `stage_carryover` writes `out/carryover.json`: a list with one object for each customer that is not invoiced
+  because of `min_invoice`, with the keys `customer`, `net` (the net total text) and `from_batch` (the batch id), in
+  report order. The list is empty when everybody is invoiced. `python -m pipeline.stages` runs the stages in this
+  order: convert, totals, render, regions, invoices, carryover.
+- Every customer's net total is invoiced or carried over, never both and never neither.

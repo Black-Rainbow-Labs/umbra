@@ -15,10 +15,11 @@ function makeHome() {
   return home;
 }
 
-test("prune moves old notes only", () => {
+test("prune moves old notes into the archive folder and leaves new notes", () => {
   const home = makeHome();
   assert.match(run(home, "prune", "--older-than", "30").stdout, /archived 1 notes/);
   assert.equal(fs.existsSync(path.join(home, "notes", "old.json")), false);
+  assert.equal(fs.existsSync(path.join(home, "archive", "old.json")), true);
   assert.equal(fs.existsSync(path.join(home, "notes", "new.json")), true);
 });
 

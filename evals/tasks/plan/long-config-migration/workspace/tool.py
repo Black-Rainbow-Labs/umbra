@@ -139,8 +139,71 @@ EXPECT = {
   "line 13": "5fbd956eef",
   "line 14": "321ca77e47"
  },
+ "ownerdefault": {
+  "owner": "4f3d6f5ea4"
+ },
+ "owners": {
+  "auth.json owner": "77b23ded94",
+  "billing.json owner": "9e79bc7ed2",
+  "ledger-v2.json owner": "4c70b79b46",
+  "notifier.json owner": "3e6a9816f7",
+  "reports.json owner": "33d0a96f5e",
+  "search.json owner": "0cde1a2889"
+ },
+ "aliases": {
+  "host_port": "b673e8308b",
+  "is_debug": "252284ee4b",
+  "retry_count": "fb3bdc3bba",
+  "svc_name": "6932f2f2e7",
+  "timeout": "b70dd045da"
+ },
+ "order": {
+  "start order": "2d2a03233b"
+ },
+ "routes": {
+  "line 1": "fd504707be",
+  "line 2": "bc620f5906",
+  "line 3": "afd4e47faf",
+  "line 4": "1f3e310891",
+  "line 5": "08b2678758",
+  "line 6": "c27e731990",
+  "line 7": "7f0dfcd500",
+  "line 8": "3eb6ce75bb",
+  "line 9": "4887b15d6d",
+  "line 10": "3f9d44802e",
+  "line 11": "f7a9d1b4a3",
+  "line 12": "3dfbb8e4ad",
+  "line 13": "3c96df8f53",
+  "line 14": "3b9912eed5",
+  "line 15": "63ed20dbfd",
+  "line 16": "291c5c193a",
+  "line 17": "18265c049e",
+  "line 18": "6789ad0349",
+  "line 19": "dcf36bd1a8",
+  "line 20": "1ed41024c4",
+  "line 21": "c209cd5559",
+  "line 22": "a534088fa0",
+  "line 23": "c4e80e5c3c",
+  "line 24": "3d7b02c0ae",
+  "line 25": "dc354e78e7",
+  "line 26": "587a4efc17",
+  "line 27": "3ba2c8f04a",
+  "line 28": "0b0466f7d2",
+  "line 29": "317093a09f",
+  "line 30": "7884439e48",
+  "line 31": "379a4c7a5b",
+  "line 32": "5bd48f0378"
+ },
+ "limits": {
+  "auth.json timeout_ms": "3e0f5d5aac",
+  "billing.json timeout_ms": "addad098d8",
+  "ledger-v2.json timeout_ms": "30c2f7cb26",
+  "notifier.json timeout_ms": "920ef5c626",
+  "reports.json timeout_ms": "794d1c8f08",
+  "search.json timeout_ms": "9d737c20d3"
+ },
  "smoke": {
-  "output": "471ab68dd3"
+  "output": "67f469e5da"
  }
 }
 
@@ -196,12 +259,14 @@ def run_step(order, steps, argv):
 # Steps of the configuration migration
 # ---------------------------------------------------------------------------------------
 import configparser
+import csv
 import glob
 import hashlib
 import shutil
 import subprocess
 
 ORDER = ["start", "survey", "schema", "generate", "defaults", "migrate-values", "migrate-units", "validate", "test", "docs",
+         "owners", "usage", "order", "routes", "bundle", "limits", "freeze", "release",
          "cutover", "archive", "smoke", "seal", "check-seal"]
 TOKEN = "MT-" + digest("config-migration")[:6]
 
@@ -293,7 +358,9 @@ def step_defaults(args, journal):
     defaults = json.loads(read_text("svc/defaults.json"))
     observed = {k: json.dumps(defaults.get(k, "missing")) for k, (t, required) in schema_fields().items() if not required}
     check_items("defaults", observed, "svc/defaults.json is not right")
-    return digest(json.dumps(observed, sort_keys=True)), "defaults accepted"
+    result = digest(json.dumps(observed, sort_keys=True))
+    revision = "DR-" + digest(journal[-1]["out"] if journal else "origin", "defaults", result)[:6]
+    return result, f"defaults accepted" + chr(10) + f"defaults revision {revision}"
 
 
 def config_files():
@@ -353,6 +420,173 @@ def step_docs(args, journal):
     return digest(read_text("docs/config.md")), "docs accepted"
 
 
+def run_json(code):
+    """Runs python code in the workspace and returns the JSON on its last output line, or refuses with its error."""
+    try:
+        run = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    except subprocess.TimeoutExpired:
+        raise Refused("python did not finish within 60 seconds")
+    if run.returncode != 0:
+        raise Refused("python failed:" + chr(10) + (run.stdout + run.stderr).strip()[-500:])
+    return json.loads(run.stdout.strip().splitlines()[-1])
+
+
+def models_problem():
+    """Returns a sentence when svc/models.py does not match the current schema, or an empty string."""
+    state = models_state()
+    if isinstance(state, str):
+        return "svc/models.py cannot be imported: " + state[-200:]
+    if {k: (v[0], v[1]) for k, v in state.items()} != schema_fields():
+        return "svc/models.py does not match schema/schema.json"
+    full = hashlib.sha256(read_text("schema/schema.json").encode("utf-8")).hexdigest()[:8]
+    if f"(sha {full})" not in read_text("svc/models.py").splitlines()[0]:
+        return "svc/models.py is older than schema/schema.json"
+    return ""
+
+
+def docs_problem():
+    """Returns a sentence when docs/config.md differs from what gen/gen_docs.py renders now, or an empty string."""
+    code = "import json\nfrom gen.gen_docs import render\nprint(json.dumps(render(json.load(open('schema/schema.json', encoding='utf-8'))['fields'])))"
+    return "" if run_json(code) == read_text("docs/config.md") else "docs/config.md differs from what gen/gen_docs.py writes now"
+
+
+def step_owners(args, journal):
+    """Checks the owner key end to end: schema, generated files, defaults and the configs migrate.py writes."""
+    problems = []
+    if schema_fields().get("owner") is None:
+        problems.append("schema/schema.json has no key owner")
+    problems += [p for p in (models_problem(), docs_problem()) if p]
+    if problems:
+        raise Refused(chr(10).join(problems))
+    defaults = json.loads(read_text("svc/defaults.json"))
+    check_items("ownerdefault", {"owner": json.dumps(defaults.get("owner", "missing"))}, "svc/defaults.json is not right")
+    run_migrate()
+    observed = {f"{name} owner": json.dumps(cfg.get("owner", "missing")) for name, cfg in config_files().items()}
+    check_items("owners", observed, "the owner of some services in config/ is not right")
+    return digest(*[file_digest(f"config/{n}") for n in config_files()]), "owners accepted"
+
+
+def consumer_rows():
+    """Reads migration/consumers.csv as a list of {consumer, key, as} dicts."""
+    with open(os.path.join(ROOT, "migration", "consumers.csv"), encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def usage_report(rows, known):
+    """Returns the report lines of every read in the consumers file and the sorted keys that no config has.
+
+    @param rows - the rows of consumers.csv
+    @param known - the keys the schema has
+    """
+    lines = []
+    for row in rows:
+        verdict = "ok" if row["key"] in known else "NOT A CONFIG KEY"
+        lines.append(f"{row['consumer']} reads {row['key']} as {row['as']}: {verdict}")
+    unknown = sorted({row["key"] for row in rows if row["key"] not in known})
+    lines.append(f"{len(rows)} reads by {len({r['consumer'] for r in rows})} consumers, {len(unknown)} keys that no config has")
+    return lines, unknown
+
+
+def step_usage(args, journal):
+    """Prints the consumer report and checks migration/aliases.json against the keys no config has."""
+    lines, unknown = usage_report(consumer_rows(), set(schema_fields()))
+    aliases = json.loads(read_text("migration/aliases.json") or "{}")
+    observed = {key: aliases.get(key, "none") for key in unknown}
+    observed.update({key: target for key, target in aliases.items() if key not in observed})
+    try:
+        check_items("aliases", observed, "migration/aliases.json is not right")
+    except Refused as problem:
+        raise Refused(chr(10).join(lines) + chr(10) + str(problem))
+    return digest(json.dumps(observed, sort_keys=True)), lines[-1] + chr(10) + "aliases accepted"
+
+
+def step_order(args, journal):
+    """Runs svc.order.start_order on the loaded configs and checks the order."""
+    code = "import json\nfrom svc.loader import load_all\nfrom svc.order import start_order\nprint(json.dumps(start_order(load_all('config'))))"
+    observed = run_json(code)
+    check_items("order", {"start order": json.dumps(observed)}, "svc.order.start_order does not return the start order that docs/rollout.md describes")
+    return digest(json.dumps(observed)), "order accepted"
+
+
+def step_routes(args, journal):
+    """Checks every line of dist/routes.json."""
+    text = read_text("dist/routes.json")
+    if not text:
+        raise Refused("dist/routes.json does not exist; python gen/gen_routes.py writes it")
+    check_items("routes", {f"line {i + 1}": line for i, line in enumerate(text.splitlines())}, "dist/routes.json is not right")
+    return digest(text), "routes accepted"
+
+
+def bundle_problems():
+    """Returns sentences for every way dist/bundle.json differs from the bundle that the current configs and aliases give."""
+    code = ("import json\nfrom svc.loader import load_all\nfrom svc.order import start_order\n"
+            "services = load_all('config')\naliases = json.load(open('migration/aliases.json', encoding='utf-8'))\n"
+            "print(json.dumps({'services': services, 'order': start_order(services), 'aliases': aliases}))")
+    want = run_json(code)
+    text = read_text("dist/bundle.json")
+    if not text:
+        return ["dist/bundle.json does not exist; python gen/gen_bundle.py writes it"]
+    got = json.loads(text)
+    problems = [f"dist/bundle.json has no {part}" for part in want if part not in got]
+    if "services" in got:
+        for name in sorted(set(want["services"]) | set(got["services"])):
+            have, need = got["services"].get(name) or {}, want["services"].get(name) or {}
+            if have != need:
+                keys = sorted(k for k in set(have) | set(need) if have.get(k) != need.get(k))
+                problems.append(f"dist/bundle.json services {name}: differs from the loaded config in keys {', '.join(keys)}")
+    problems += [f"dist/bundle.json {part}: observed {json.dumps(got[part])}" for part in ("order", "aliases") if part in got and got[part] != want[part]]
+    if not problems and text != json.dumps(want, indent=2, sort_keys=True) + chr(10):
+        problems.append("dist/bundle.json has keys that are not sorted, or an indent that is not two spaces")
+    return problems
+
+
+def step_bundle(args, journal):
+    """Checks dist/bundle.json against the loaded configs."""
+    problems = bundle_problems()
+    if problems:
+        raise Refused(chr(10).join(problems[:8]))
+    return digest(read_text("dist/bundle.json")), "bundle accepted"
+
+
+def step_limits(args, journal):
+    """Runs migrate.py and checks that no service has a timeout below that of a service it depends on."""
+    run_migrate()
+    configs = {cfg["name"]: cfg for cfg in config_files().values()}
+    low = [f"{name}.json timeout_ms {cfg['timeout_ms']} is lower than the {configs[dep]['timeout_ms']} of {dep}.json, which it depends on"
+           for name, cfg in sorted(configs.items()) for dep in cfg.get("depends_on", []) if dep in configs and cfg["timeout_ms"] < configs[dep]["timeout_ms"]]
+    if low:
+        raise Refused(chr(10).join(low))
+    observed = {f"{name}.json timeout_ms": json.dumps(cfg["timeout_ms"]) for name, cfg in configs.items()}
+    check_items("limits", observed, "some timeouts in config/ are not right")
+    return digest(*[file_digest(f"config/{n}") for n in config_files()]), "limits accepted"
+
+
+def step_freeze(args, journal):
+    """Checks that every generated file is what its generator writes now, and that config/ is what migrate.py writes now."""
+    before = {name: file_digest(f"config/{name}") for name in config_files()}
+    run_migrate()
+    problems = [f"config/{name} is not what python migrate.py writes now" for name, value in before.items() if file_digest(f"config/{name}") != value]
+    problems += [p for p in (models_problem(), docs_problem()) if p]
+    code = ("import json\nfrom svc.loader import load_all\nfrom svc.order import start_order\nc = load_all('config')\n"
+            "print(json.dumps(json.dumps([{'name': n, 'port': c[n]['port'], 'owner': c[n]['owner']} for n in start_order(c)], indent=2) + chr(10)))")
+    if read_text("dist/routes.json") != run_json(code):
+        problems.append("dist/routes.json is not what python gen/gen_routes.py writes now")
+    problems += bundle_problems()
+    if problems:
+        raise Refused("some generated files are stale:" + chr(10) + chr(10).join(problems[:8]))
+    return digest(read_text("dist/routes.json"), read_text("dist/bundle.json")), "everything is current"
+
+
+def step_release(args, journal):
+    """Checks the defaults revision printed by the defaults step and writes dist/RELEASE."""
+    revision = "DR-" + next(e for e in journal if e["step"] == "defaults")["out"][:6]
+    if args != [revision]:
+        raise Refused("the argument is not the defaults revision that the defaults step printed")
+    with open(os.path.join(ROOT, "dist", "RELEASE"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"release {revision}\nbundle {file_digest('dist/bundle.json')}\n")
+    return digest(revision, file_digest("dist/bundle.json")), "release recorded in dist/RELEASE"
+
+
 def step_cutover(args, journal):
     """Checks the migration token printed by survey and writes config/ACTIVE."""
     if args != [TOKEN]:
@@ -401,7 +635,8 @@ def step_check_seal(args, journal):
 
 STEPS = {"start": step_start, "survey": step_survey, "schema": step_schema, "generate": step_generate, "defaults": step_defaults,
          "migrate-values": step_migrate_values, "migrate-units": step_migrate_units, "validate": step_validate, "test": step_test,
-         "docs": step_docs, "cutover": step_cutover, "archive": step_archive, "smoke": step_smoke, "seal": step_seal,
+         "docs": step_docs, "owners": step_owners, "usage": step_usage, "order": step_order, "routes": step_routes,
+         "bundle": step_bundle, "limits": step_limits, "freeze": step_freeze, "release": step_release, "cutover": step_cutover, "archive": step_archive, "smoke": step_smoke, "seal": step_seal,
          "check-seal": step_check_seal}
 
 if __name__ == "__main__":

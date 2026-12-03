@@ -23,4 +23,21 @@ manifest hash, and a status. Rules:
   `dist/` that is older than the sources. Run build again after any change under `packages/`.
 - `release.json` records the tag (`v<release version>`) and the manifest hash printed by pack.
   The status is `draft` until the release is published, then `published`.
+- A package never needs a lower Node version than a package it depends on. Its `engines.node` is the highest
+  `>=N` among its own value and the values of the packages it depends on. Raise a package; never lower one.
+- Every name that a file under `packages/*/src` exports is also exported by the `src/index.js` of its package.
+  `docs/api.md` has one row per package that lists the names its `src/index.js` exports, sorted as
+  `node scripts/surface.mjs` prints them. A name that is new in this release (the 2.3.1 row of `docs/api.md` did not
+  list it) must be named in the text of a fragment in `changes/` for its package. After a fragment changes, write the
+  CHANGELOG.md section again.
+- A name whose doc comment says `@deprecated` is not used by another package. `node scripts/deprecated.mjs` lists the
+  uses.
+- `train.lock.json` is written by `node scripts/lock.mjs --write` from the packages and the dist files. It is stale
+  after any change to a package.json or to `dist/`.
+- `release.json` has `budget`: for each package, the size of `dist/<package>.js` rounded up to a multiple of 100
+  bytes, that is, the smallest multiple of 100 that is at least the size.
+- `release.json` has `approval`, the approval code that `python tool.py start` prints. It is set before the release
+  is published.
+- `docs/compat.md`, `train.lock.json` and `budget` all describe the final dist files. Pack refuses while any of them
+  differs from the dist files.
 - Run `python tool.py <step>` for each step of a release. The tool writes journal.jsonl.

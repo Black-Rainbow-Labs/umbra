@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { notePath } from "../store.mjs";
+import { notePath, refreshIndex } from "../store.mjs";
 import { UsageError } from "../errors.mjs";
 
 /**
@@ -12,5 +12,6 @@ export function unpin(args) {
   const note = JSON.parse(fs.readFileSync(notePath(args.options, id), "utf8"));
   note.pinned = false;
   fs.writeFileSync(notePath(args.options, id), JSON.stringify(note, null, 2) + "\n");
+  refreshIndex(args.options);
   console.log("unpinned 1 notes");
 }

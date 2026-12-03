@@ -2,11 +2,10 @@
 
 import math
 
-from . import config
+from . import config, store
 from .errors import ApiError
 
 WINDOW = 60
-_seen = {}
 
 
 def check_and_record(caller, now):
@@ -14,10 +13,11 @@ def check_and_record(caller, now):
 
     A refused request is not recorded, so it does not extend the block.
     """
+    seen = store.STATE.setdefault("ratelimit", {})
     limit = int(config.get("API_RATE_LIMIT"))
-    recent = [t for t in _seen.get(caller, []) if now - t < WINDOW]
+    recent = [t for t in seen.get(caller, []) if now - t < WINDOW]
     if len(recent) >= limit:
         wait = math.ceil(recent[0] + WINDOW - now)
         raise ApiError(429, "rate_limited", f"too many requests, retry in {wait} seconds", {"Retry-After": str(wait)})
     recent.append(now)
-    _seen[caller] = recent
+    seen[caller] = recent

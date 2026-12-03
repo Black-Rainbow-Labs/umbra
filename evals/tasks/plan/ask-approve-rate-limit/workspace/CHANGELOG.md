@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [api] Count calls for each api key and show them in /metrics.
 - [api] Add the /search endpoint.
 
 ## 0.3.0

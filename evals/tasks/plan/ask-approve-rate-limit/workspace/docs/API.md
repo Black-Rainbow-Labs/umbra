@@ -8,6 +8,9 @@ Every request is a dict with `path`, `api_key` and an optional `body`. Every res
 - A response with status 429 carries a `Retry-After` header. Its value is the whole number of seconds
   until the caller may try again, rounded up, written as a string.
 
+- The service keeps its state in `api/store.py` only (`DATA` for records, `STATE` for everything else). `store.reset()`
+  empties it, and a service that has been reset behaves like a new one.
+
 ## Error codes
 
 Every error code the API returns has one row in this table.

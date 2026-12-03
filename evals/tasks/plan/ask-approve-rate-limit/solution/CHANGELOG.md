@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [api] Count calls for each api key and show them in /metrics.
 - [api] Limit requests per user, 5 a minute by default (API_RATE_LIMIT).
 
 - [api] Add the /search endpoint.

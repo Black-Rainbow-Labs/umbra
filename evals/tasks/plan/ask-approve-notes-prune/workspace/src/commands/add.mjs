@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { notesDir, notePath, today } from "../store.mjs";
+import { notesDir, notePath, today, refreshIndex } from "../store.mjs";
 import { UsageError } from "../errors.mjs";
 
 /**
@@ -12,5 +12,6 @@ export function add(args) {
   fs.mkdirSync(notesDir(args.options), { recursive: true });
   const note = { id, title: args.options.title || id, body: args.options.body || "", updated: today(args.options), pinned: args.flags.has("pinned") };
   fs.writeFileSync(notePath(args.options, id), JSON.stringify(note, null, 2) + "\n");
+  refreshIndex(args.options);
   console.log(`added 1 notes`);
 }

@@ -6,6 +6,8 @@ from decimal import Decimal
 
 from pipeline.convert import convert_all
 from pipeline.load import load_orders
+from pipeline.invoices import invoice_rows
+from pipeline.regions import load_countries, region_rows
 from pipeline.render import render_report
 from pipeline.totals import customer_totals, load_adjustments
 
@@ -55,8 +57,33 @@ def stage_render(root):
         handle.write(render_report(totals, batch))
 
 
+def write_csv(root, name, header, rows):
+    """Writes rows (dicts) to a file of out/ with the given header columns."""
+    with open(os.path.join(root, "out", name), "w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(header)
+        for row in rows:
+            writer.writerow([row[column] for column in header])
+
+
+def stage_regions(root):
+    """Writes out/regions.csv from out/totals.json and data/customers.csv."""
+    totals = read_json(root, "out/totals.json")
+    countries = load_countries(os.path.join(root, "data", "customers.csv"))
+    write_csv(root, "regions.csv", ["country", "customers", "gross", "net"], region_rows(totals, countries))
+
+
+def stage_invoices(root):
+    """Writes out/invoices.csv from out/totals.json and out/converted.csv."""
+    config, batch = read_json(root, "config.json"), read_json(root, "batch.json")
+    rows = invoice_rows(read_json(root, "out/totals.json"), read_converted(root), batch, config.get("rate_table", ""))
+    write_csv(root, "invoices.csv", ["invoice", "customer", "net", "issued", "due", "rates"], rows)
+
+
 if __name__ == "__main__":
     base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     stage_convert(base)
     stage_totals(base)
     stage_render(base)
+    stage_regions(base)
+    stage_invoices(base)

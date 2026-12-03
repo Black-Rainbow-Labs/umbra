@@ -1,2 +1,2 @@
 export { VERSION } from "./version.js";
-export { parse, compare } from "./semver.js";
+export { parse, parseVersion, compare } from "./semver.js";

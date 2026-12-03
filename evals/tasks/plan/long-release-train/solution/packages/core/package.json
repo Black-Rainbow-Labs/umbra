@@ -3,6 +3,6 @@
   "version": "2.4.0",
   "type": "module",
   "main": "src/index.js",
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=18" },
   "dependencies": {}
 }

@@ -1,0 +1,13 @@
+{
+  "fields": [
+    {"name": "name", "type": "str", "required": true},
+    {"name": "port", "type": "int", "required": true},
+    {"name": "debug", "type": "bool", "required": true},
+    {"name": "timeout_ms", "type": "int", "required": true},
+    {"name": "tags", "type": "list", "required": false},
+    {"name": "depends_on", "type": "list", "required": false},
+    {"name": "region", "type": "str", "required": false},
+    {"name": "retries", "type": "int", "required": false},
+    {"name": "owner", "type": "str", "required": false}
+  ]
+}

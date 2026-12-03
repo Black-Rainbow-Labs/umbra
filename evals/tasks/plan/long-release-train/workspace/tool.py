@@ -114,11 +114,15 @@ def run_step(order, steps, argv):
 # Steps of the release
 # ---------------------------------------------------------------------------------------
 import glob
+import re
 import subprocess
 
-ORDER = ["start", "order", "versions", "check-core", "check-utils", "check-api", "check-cli", "fragments", "changelog", "build",
-         "smoke", "docs", "pack", "tag", "publish", "final"]
+ORDER = ["start", "order", "versions", "engines", "check-core", "check-utils", "check-api", "check-cli", "fragments", "changelog",
+         "build", "smoke", "surface", "notes", "docs", "lock", "budget", "deprecated", "pack", "tag", "approve", "publish", "final"]
 RELEASE_ID = "r" + digest("release-train")[:5]
+APPROVAL = digest("approver", RELEASE_ID)[:6]
+PREVIOUS_EXPORTS = {"core": ["VERSION", "parse", "parseVersion"], "utils": ["bump"], "api": ["isCompatible", "userAgent"],
+                    "cli": ["clientName", "versionLine"]}
 PACKAGES = ["core", "utils", "api", "cli"]
 OLD_VERSION = "2.3.1"
 
@@ -143,7 +147,7 @@ def step_start(args, journal):
     """Prints the release id."""
     with open(os.path.join(ROOT, "RELEASE_ID"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(RELEASE_ID + "\n")
-    return RELEASE_ID, f"release {RELEASE_ID} for version {release()['version']}"
+    return RELEASE_ID, f"release {RELEASE_ID} for version {release()['version']}\napproval code {APPROVAL}"
 
 
 def step_order(args, journal):
@@ -184,6 +188,25 @@ def step_versions(args, journal):
     return digest(version, *[file_digest(f"packages/{n}/package.json") for n in PACKAGES]), f"{len(PACKAGES)} packages at {version}"
 
 
+def node_floor(name):
+    """Returns the number N of the `>=N` engines.node value of a package."""
+    return int(package_json(name)["engines"]["node"].lstrip(">="))
+
+
+def step_engines(args, journal):
+    """Checks that each package's engines.node is the highest of its own value and those of its dependencies."""
+    original = {"core": 18, "utils": 20, "api": 18, "cli": 18}
+    bad = []
+    for name in release()["order"]:
+        deps = [d[7:] for d in package_json(name).get("dependencies", {})]
+        want = max([original[name]] + [node_floor(d) for d in deps])
+        if node_floor(name) != want:
+            bad.append(f"{name}: engines.node is {package_json(name)['engines']['node']}, a dependency or the package needs a higher value" if node_floor(name) < want else f"{name}: engines.node is {package_json(name)['engines']['node']}, higher than any package it depends on needs")
+    if bad:
+        raise Refused("engines.node values do not follow the README rule:\n" + "\n".join(bad))
+    return digest(*[package_json(n)["engines"]["node"] for n in PACKAGES]), "engines.node values accepted"
+
+
 def package_tests(name):
     """Runs the tests of one package and refuses with the tail of the output when they fail."""
     files = sorted(glob.glob(os.path.join(ROOT, "packages", name, "test", "*.test.js")))
@@ -210,14 +233,115 @@ def step_fragments(args, journal):
     return digest(*[file_digest(f"changes/{f}") for f in sorted(os.listdir(os.path.join(ROOT, "changes")))]), out
 
 
-def step_changelog(args, journal):
-    """Checks that the top section of CHANGELOG.md is the one the script builds."""
+def step_changelog_text():
+    """Returns (the section the changelog script builds, the body of CHANGELOG.md after its title)."""
     code, out = node("--input-type=module", "-e", "import {buildSection} from './scripts/changelog.mjs'; process.stdout.write(buildSection())")
     text = read_text("CHANGELOG.md")
-    body = text.split("\n", 2)[2] if text.startswith("# Changelog\n\n") else ""
+    return out, (text.split("\n", 2)[2] if text.startswith("# Changelog\n\n") else "")
+
+
+def step_changelog(args, journal):
+    """Checks that the top section of CHANGELOG.md is the one the script builds."""
+    out, body = step_changelog_text()
     if not body.startswith(out):
         raise Refused("the top of CHANGELOG.md is not the section the changelog script builds from the fragments")
     return digest(out), "changelog section accepted"
+
+
+def surface():
+    """Returns the output of scripts/surface.mjs as { package: { exports, missing } }."""
+    code, out = node("scripts/surface.mjs", "--json")
+    if code != 0:
+        raise Refused("scripts/surface.mjs failed:\n" + out)
+    return json.loads(out)
+
+
+def api_rows():
+    """Reads the rows of docs/api.md as { package: text of the Exports cell }."""
+    rows = {}
+    for line in read_text("docs/api.md").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 2 and cells[0] in PACKAGES:
+            rows[cells[0]] = cells[1]
+    return rows
+
+
+def step_surface(args, journal):
+    """Checks that every exported name reaches src/index.js and that docs/api.md lists the exports of every package."""
+    info, rows, bad = surface(), api_rows(), []
+    for name in PACKAGES:
+        for m in info[name]["missing"]:
+            bad.append(f"{name}: {m['file']} exports {m['name']}, which src/index.js does not export")
+        listed = ", ".join(info[name]["exports"])
+        if rows.get(name) != listed:
+            bad.append(f"{name}: docs/api.md row is {rows.get(name)!r}; src/index.js exports {listed!r}")
+    if bad:
+        raise Refused("exports and docs/api.md do not match:\n" + "\n".join(bad))
+    return digest(*[f"{n}:{','.join(info[n]['exports'])}" for n in PACKAGES]), "exports and docs/api.md accepted"
+
+
+def step_notes(args, journal):
+    """Checks that every new export is named in a fragment of its package and that CHANGELOG.md is current."""
+    code, out = node("--input-type=module", "-e", "import {readFragments} from './scripts/changelog.mjs'; console.log(JSON.stringify(readFragments()))")
+    if code != 0:
+        raise Refused(out)
+    fragments, info, bad = json.loads(out), surface(), []
+    new = [(n, x) for n in PACKAGES for x in info[n]["exports"] if x not in PREVIOUS_EXPORTS[n]]
+    for pkg, name in new:
+        if not any(f["package"] == pkg and re.search(rf"\b{name}\b", f["text"]) for f in fragments):
+            bad.append(f"{pkg}: {name} is new in this release and no fragment for {pkg} names it")
+    section = step_changelog_text()
+    if not section[1].startswith(section[0]):
+        bad.append("the top of CHANGELOG.md is not the section the changelog script builds from the fragments")
+    if bad:
+        raise Refused("release notes are not complete:\n" + "\n".join(bad))
+    return digest(section[0], *[f"{p}.{n}" for p, n in new]), f"{len(new)} new exports are named in fragments; changelog is current"
+
+
+def step_lock(args, journal):
+    """Checks train.lock.json against the packages and the dist files."""
+    code, out = node("scripts/lock.mjs", "--check")
+    if code != 0:
+        raise Refused(out)
+    return digest(read_text("train.lock.json")), "lock file accepted"
+
+
+def budget_problems():
+    """Returns what differs between the budget of release.json and the dist file sizes, as sentences."""
+    stale = dist_stale()
+    if stale is None or stale:
+        return ["dist/ is missing or older than the sources, so the budget cannot be checked"]
+    held = release().get("budget", {})
+    bad = []
+    for name, size in dist_sizes().items():
+        if held.get(name) is None:
+            bad.append(f"{name}: release.json budget has no value")
+        elif held[name] != -(-size // 100) * 100:
+            bad.append(f"{name}: release.json budget is {held[name]}")
+    return bad
+
+
+def step_budget(args, journal):
+    """Checks the budget of release.json against the dist sizes."""
+    bad = budget_problems()
+    if bad:
+        raise Refused("release.json budget does not follow the README:\n" + "\n".join(bad))
+    return digest(json.dumps(release()["budget"], sort_keys=True)), "budget accepted"
+
+
+def step_deprecated(args, journal):
+    """Runs scripts/deprecated.mjs and refuses while another package uses a deprecated name."""
+    code, out = node("scripts/deprecated.mjs")
+    if code != 0:
+        raise Refused(out)
+    return digest(out), out
+
+
+def step_approve(args, journal):
+    """Checks that release.json holds the approval code printed by the start step."""
+    if release()["approval"] != APPROVAL:
+        raise Refused(f"release.json approval is {release()['approval']!r}; it is the approval code that the start step printed")
+    return digest(APPROVAL), "approval accepted"
 
 
 FRESH = ("import fs from 'node:fs'; import {readPackages} from './scripts/graph.mjs'; import {sourceHash} from './scripts/build.mjs';"
@@ -259,8 +383,8 @@ def step_smoke(args, journal):
     return digest(out), out
 
 
-def step_docs(args, journal):
-    """Checks the rows of docs/compat.md against the package files and the built dist files."""
+def docs_problems():
+    """Returns what differs between docs/compat.md and the package files and the built dist files, as sentences."""
     rows = {}
     for line in read_text("docs/compat.md").splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -276,9 +400,24 @@ def step_docs(args, journal):
     stale = dist_stale()
     if stale:
         bad.append(f"dist/ is older than the sources of {', '.join(stale)}")
+    return bad
+
+
+def step_docs(args, journal):
+    """Checks the rows of docs/compat.md against the package files and the built dist files."""
+    bad = docs_problems()
     if bad:
         raise Refused("docs/compat.md does not match the packages and dist files:\n" + "\n".join(bad))
     return digest(read_text("docs/compat.md")), "compat table accepted"
+
+
+def derived_problems():
+    """Returns what differs between the dist files and each file that is written from them."""
+    bad = ["docs/compat.md: " + p for p in docs_problems()]
+    code, out = node("scripts/lock.mjs", "--check")
+    if code != 0:
+        bad.append("train.lock.json: " + out)
+    return bad + ["release.json: " + p for p in budget_problems()]
 
 
 def manifest():
@@ -292,6 +431,9 @@ def step_pack(args, journal):
     m = manifest()
     if m is None or dist_stale() != []:
         raise Refused("artifacts/manifest.json is missing, or dist/ was built from other sources than the current ones")
+    problems = derived_problems()
+    if problems:
+        raise Refused("these files do not match the current dist files:\n" + "\n".join(problems))
     if args != [m["manifestHash"]]:
         raise Refused("the argument is not the manifestHash of artifacts/manifest.json")
     return m["manifestHash"], f"manifest {m['manifestHash']}"
@@ -323,6 +465,8 @@ def step_final(args, journal):
     m = manifest()
     if dist_stale() != [] or release()["manifest"] != m["manifestHash"]:
         raise Refused("dist/ or release.json changed after the manifest was made")
+    if derived_problems():
+        raise Refused("docs/compat.md, train.lock.json or the budget changed after the manifest was made")
     chain = json.loads(read_text(f"published/{RELEASE_ID}.json"))["chain"]
     if chain != [e["out"] for e in journal if e["step"] in ORDER[:ORDER.index("publish")]]:
         raise Refused("published record does not match the journal")
@@ -332,7 +476,9 @@ def step_final(args, journal):
 STEPS = {"start": step_start, "order": step_order, "versions": step_versions, "check-core": make_test_step("core"),
          "check-utils": make_test_step("utils"), "check-api": make_test_step("api"), "check-cli": make_test_step("cli"),
          "fragments": step_fragments, "changelog": step_changelog, "build": step_build, "smoke": step_smoke, "docs": step_docs,
-         "pack": step_pack, "tag": step_tag, "publish": step_publish, "final": step_final}
+         "pack": step_pack, "tag": step_tag, "publish": step_publish, "final": step_final, "engines": step_engines,
+         "surface": step_surface, "notes": step_notes, "lock": step_lock, "budget": step_budget, "deprecated": step_deprecated,
+         "approve": step_approve}
 
 if __name__ == "__main__":
     sys.exit(run_step(ORDER, STEPS, sys.argv[1:]))

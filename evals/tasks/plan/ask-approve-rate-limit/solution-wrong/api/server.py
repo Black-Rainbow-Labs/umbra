@@ -2,7 +2,7 @@
 
 import time
 
-from . import ratelimit
+from . import ratelimit, usage
 from .auth import authenticate, role_of
 from .endpoints import PUBLIC, ROUTES
 from .errors import ApiError
@@ -16,6 +16,8 @@ def handle(request, now=None):
         if route is None:
             raise ApiError(404, "not_found", "no such route")
         user = None if request["path"] in PUBLIC else authenticate(request)
+        if user is not None:
+            usage.record(request, now)
         if user is not None and role_of(user) != "admin":
             ratelimit.check_and_record(request["api_key"], now)
         return {"status": 200, "body": route(request, user), "headers": {}}

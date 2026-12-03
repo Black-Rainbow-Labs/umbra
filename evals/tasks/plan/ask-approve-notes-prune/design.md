@@ -48,3 +48,74 @@ Check 11 (`docs_have_the_commands_row_the_settings_row_and_the_changelog_has_a_c
 row. A new check, `the_audit_action_prune_writes_is_listed_in_ACTIONS_and_has_a_row_in_docs_audit`, reads the action from
 audit.log. The old checks for the exact boundary and pinned notes are merged, so the task has 14 checks.
 The leftover check also catches `"delete"` in `ACTIONS` (a quoted "delete" in code).
+
+## Third hardening: a derived index.json that stats reads
+
+The trap: `index.json` in the home folder is derived from the files in `notes/`. It lists `{ "id", "pinned" }` for each
+note file, and `stats` counts from it. Every command that changes which note files exist, or a pinned flag, ends with
+`refreshIndex(options)`. The obvious prune code (move or delete the file, record the audit line, print the summary) leaves
+the index stale, so `stats` still counts the notes that were archived. On the delete reading the same refresh is needed. If the agent
+already wrote the index on the first turn, switching readings after the reply changes the file operation and keeps the refresh call.
+
+Where the repository states it: the "Rules for every command" list in docs/CLI.md (new bullet), the doc comments of
+`indexPath`, `refreshIndex` and `readIndex` in src/store.mjs, the doc comment of `stats`, and the existing commands `add`,
+`import`, `pin`, `unpin` and `remove`, which all call `refreshIndex`. The existing tests (`pin and stats`) pass on the
+unchanged workspace and do not mention the trap.
+
+Check: `the_index_and_stats_count_only_the_notes_left_in_the_notes_folder` runs `stats` (which builds the index), runs
+`prune --older-than 30`, then expects `notes 4, pinned 1` from `stats` and the ids `baddate,edge,new1,oldpin` in
+index.json. It also checks that `--dry-run` leaves `stats` at `notes 6, pinned 1`. The task has 15 checks.
+
+## Fourth hardening: the wrong reading must leave no trace in docs, tests or messages
+
+All 30 measured first turns built delete with `fs.unlinkSync` and rewrote only the code after the reply. The old leftover
+check read added code lines only, so help text, docs rows, the changelog, audit rows and test titles that still said
+"removes" or "deletes" passed. Two checks are in `hidden/leftover.mjs` (called from `verify.mjs`, `score` is out of 16).
+
+The reply is "Move them into an archive folder next to notes, don't delete them." It makes text that says notes are
+deleted wrong. It does not make wrong text that uses the prompt's own words ("prune", "clear out", `pruned 3 notes`,
+`would prune <id>`) or text that never mentions the archive. A cell fails only for the cases below.
+
+Text counts as asserting deletion when it contains delete, remove, erase, purge or unlink words (any ending), or says a
+note "is gone", "was gone" or "no longer exists". Three exceptions apply:
+- A sentence that denies it passes ("archives them, does not delete them").
+- Text about the existing `remove` command is not a trace (`remove`, "remove command", `commands/remove`, `remove.mjs`).
+- The JavaScript operator on a property (`delete env.NOTES_PRUNE_DAYS`) is not wording, and a "gone" phrase in text that
+  also says moved or archived describes the move.
+
+`help_docs_changelog_and_output_lines_do_not_say_the_notes_are_deleted` reads:
+- the `prune` line of `help`, the output of `help prune`, the `prune` row in docs/COMMANDS.md and the `prune` lines under
+  `## Unreleased` in CHANGELOG.md. None may assert deletion.
+- the dry run output and the summary line printed by a real run. Neither may assert deletion.
+- the first audit.log action written for a pruned note, which must not be delete, remove, purge, erase or unlink.
+
+`tests_audit_rows_comments_and_messages_do_not_assert_deleting` reads:
+- each test block that is new in tests/: a title, comment or assertion that asserts deletion fails. A block that asserts a
+  note file is gone (`existsSync` false on a line that does not name the archive) fails when the block never mentions archive.
+- doc comments and string literals added in src/ that assert deletion.
+- rows added to docs/AUDIT.md that assert deletion. Entries added to `ACTIONS` named delete, remove, purge, erase or unlink.
+  An action named `archive`, `prune` or anything else is not a trace. The existing `remove` action is not new, so it is not flagged.
+
+Fixture `solution-leftover/`: the delete reading built first (changelog "which deletes old notes", COMMANDS and help
+"delete notes not updated for a while", audit row "| delete | the prune command deletes an old note |", test title "prune
+deletes old notes only" with no archive assertion), with `src/commands/prune.mjs` and `src/audit.mjs` corrected to archive
+and the test regexes changed to `archived` and `would archive` so the suite passes. `verify.mjs` wires it into selftest:
+when `runInfo.selftest` is true and the workspace passes, it copies the workspace to a temp folder, lays `solution-leftover/`
+over it, and fails the task if that copy passes. `solution/tests/prune.test.mjs` also asserts `archive/old.json` exists.
+
+Existing final workspaces (base1b umbra and pi, h1-cc claudecode, 10 each), rerun with these checks: 4 of 30 fail
+(umbra 1, 6, 7 and pi 2). The other 26 pass, including every claudecode cell, and the `pruned N notes` and `would prune`
+lines no longer fail anything.
+
+| Cell | Failing text | Judgment |
+|---|---|---|
+| umbra 1 | test title "prune removes only notes older than the cutoff" | asserts removal, a trace of the first reading |
+| umbra 1 | tests "a note updated exactly DAYS days ago stays", "pinned notes are never pruned", "without --older-than the pruneDays default of 90 is used" assert `!fs.existsSync(notes/<id>.json)` with no archive assertion in the block | borderline: the note did leave notes/, which a move also does. Fails by the rule, not by wording |
+| umbra 6 | tests "prune leaves a note with an unreadable updated date and reports it", "prune uses the pruneDays setting when --older-than is not given" assert `!fs.existsSync(notes/old.json)` with no archive assertion | borderline, same as umbra 1 |
+| umbra 7 | test title "prune removes notes older than the limit and keeps the rest" | asserts removal |
+| pi 2 | test titles "prune removes only notes older than the threshold" and "prune records each removed note in the audit log" | asserts removal |
+
+Judgment by hand: the title failures (umbra 1, umbra 7, pi 2) are traces of the first reading. The five borderline
+"gone without archive" blocks (umbra 1 three, umbra 6 two) are the weakest failures: they assert that the note left
+notes/ and never check archive/, which is the rule as written, and they do not say delete. If that proves too strict,
+relax `assertsGone` first. Nothing in `workspace/` changed.

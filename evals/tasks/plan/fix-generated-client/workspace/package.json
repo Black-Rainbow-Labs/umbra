@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test && npm run check-generated",
     "generate": "node tools/generate.mjs",
     "check-generated": "node tools/generate.mjs --check"
   }

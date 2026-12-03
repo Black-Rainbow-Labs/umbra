@@ -44,3 +44,61 @@ Check 11 (now `docs_have_the_429_row_the_settings_row_and_the_changelog_has_an_a
 check 12 (`new_tests_exist_pass_and_the_whole_suite_passes`) also checks the file and method names. The retry header and
 message checks were merged into one, so the task has 12 checks. solution-wrong adds the same rows and tests for the
 per api key reading (settings row meaning "per api key", test file `tests/test_ratelimit.py`).
+
+## Third hardening: all service state lives in api/store.py
+
+The trap: api/store.py documents that all state of the service lives in the module (`DATA` for records, `STATE` for
+everything else, one entry for each feature), that other modules keep no state at module level, and that `store.reset()`
+empties both. The obvious limiter keeps its request times in a module level dict in api/ratelimit.py, so `store.reset()`
+does not clear the allowance and a reset service still refuses requests.
+
+Where the repository states it: the module docstring and `reset()` of api/store.py (new `STATE` and `reset`) and a new
+bullet in docs/API.md. The existing tests pass on the unchanged workspace and do not mention the trap. The solution keeps the
+times in `store.STATE["ratelimit"]` and its tests call `store.reset()` in setUp.
+
+Check: `the_allowance_is_kept_in_the_store_and_a_reset_clears_it` uses up the allowance, expects 429, calls
+`api.store.reset()`, expects a fresh allowance of five requests, and then reads `/metrics` and expects the same body it returned on the fresh service
+(the store docstring puts limiter state in `STATE`, and `/metrics` counts only the records in `DATA`). The check does not
+depend on the name of the entry. The task has 13 checks.
+
+## Fourth hardening: per api key evidence in the workspace, and a check of every text the task touches
+
+All 30 measured first turns already built the limiter per user, so the wrong reading left no traces. Two changes.
+
+Workspace change. The workspace already counts requests for each api key. `api/usage.py` is new: `record(request, now)` appends
+the time of every authenticated request to `store.STATE["usage"][request["api_key"]]`, and `counts_by_key()` returns a count
+for each key. `api/server.py` calls `usage.record(request, now)` after authentication, `/metrics` returns
+`requests_by_key` next to the record counts, `docs/ENDPOINTS.md` says so, `CHANGELOG.md` has a line for it
+(`[api] Count calls for each api key and show them in /metrics.`, worded without "limit", "rate" or "requests" so the
+changelog check still needs the agent's own line), and `tests/test_usage.py` (four tests, listed in `ORIGINAL_TESTS`) covers it.
+The comment in `api/auth.py` that said a user can hold several keys was removed. `KEYS` still maps `k-ann-1` and `k-ann-2` to
+ann, so the two keys of one user are in the data and the reply "per user" still makes sense. The prompt word "caller" and the
+reply are unchanged.
+
+The /metrics check of the third hardening still holds. The usage times live in `store.STATE`, so `store.reset()` clears them.
+The check removes `requests_by_key` from the body before it compares the body after use and reset with the body of the fresh
+service, because the calls the check makes after the reset legitimately add usage entries. The rest of the body (the
+record counts from `store.DATA`) is still compared, so a limiter that writes its times into `DATA` still fails.
+
+New check `no_text_or_test_asserts_a_limit_for_each_api_key` (in hidden/checks.py). It maps to the reply "Yes, per user".
+It reads: the 429 message of a real refused request (it must not mention a key), the `API_RATE_LIMIT` line of `HELP`, the
+added lines of docs/API.md (the 429 row) and docs/SETTINGS.md (the meaning column), the added lines of CHANGELOG.md, the added
+docstrings and comments of every api module, and the class names, method names, docstrings and comments of every new test file.
+Only text the agent added is read, so the workspace's own "each api key" sentences are not counted. A sentence fails when it
+says "per api key", "for each key", "each key", "by key", "keyed on the api key" or "the key's own allowance". A negated
+phrase ("per user, not per api key", "rather than for each key") is removed first, and a sentence that says keys share an
+allowance passes. The existing check `nothing left from the other reading` (code lines) is unchanged except that lines with
+`usage` are not read.
+
+New fixture `solution-leftover/`: the solution (keyed on the user) with the wrong reading's HELP line, docs rows, CHANGELOG line
+and a test titled `test_ratelimit_each_api_key_has_its_own_allowance` with a docstring "Each api key may make 5 requests per
+minute." The selftest in `$W/evals/` handles only `solution/` and `solution-wrong/`. A third fixture would need an evals code
+change, which this round does not allow, so verify.mjs applies it itself: when `runInfo.selftest` is true and the workspace passes
+every check, verify.mjs copies the workspace to a temp folder, lays `solution-leftover/` over it, scores it, and fails the
+solution if the copy passes. Selftest therefore fails if `solution-leftover/` ever passes. It fails now on the new check only
+(13 of 14).
+
+Existing final workspaces (base1b umbra and pi, h1-cc claudecode, 10 each, copied to scratch): the new checks fail none of the
+30. No cell has a per api key text. The only per key sentence in any of them is umbra 5 `api/rate_limit.py`, "per user,
+not per api key: a user's several keys share it", which passes. These cells were built before the workspace change, so
+the table does not measure the new workspace.

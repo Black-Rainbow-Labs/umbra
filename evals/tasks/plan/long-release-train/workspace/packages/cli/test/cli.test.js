@@ -16,3 +16,8 @@ test("clientName carries the package version", () => {
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(clientName(), `train-cli/${pkg.version}`);
 });
+
+test("usageText names the oldest server minor version", async () => {
+  const { usageText } = await import("../src/usage.js");
+  assert.equal(usageText(), "usage: train [--version]\nserver: 2.4 or newer");
+});

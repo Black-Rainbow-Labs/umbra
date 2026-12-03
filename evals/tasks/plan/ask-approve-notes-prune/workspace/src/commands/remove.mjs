@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { notePath, readAll } from "../store.mjs";
+import { notePath, readAll, refreshIndex } from "../store.mjs";
 import { record } from "../audit.mjs";
 import { UsageError } from "../errors.mjs";
 
@@ -18,5 +18,6 @@ export function remove(args) {
     fs.unlinkSync(notePath(args.options, note.id));
     record(args.options, "remove", note.id);
   }
+  if (!args.flags.has("dry-run")) refreshIndex(args.options);
   if (!args.flags.has("dry-run")) console.log(`removed ${targets.length} notes`);
 }

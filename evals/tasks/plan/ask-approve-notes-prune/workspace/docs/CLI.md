@@ -19,6 +19,8 @@ Rules for every command:
 - Pinned notes are never removed or moved by any command.
 - Every note a command removes or moves is recorded with `record(options, action, id)` from `src/audit.mjs`.
 - A command that changes notes ends with the summary line `<verb> N notes`, for example `removed 3 notes`.
+- `index.json` in the home folder lists every note file in the notes folder, as `{ "id", "pinned" }`, and `stats` counts from it.
+  A command that changes which note files exist, or a pinned flag, ends with `refreshIndex(options)` from `src/store.mjs`.
 - A missing or invalid option value is a `UsageError`, which exits with code 2.
 - A note that cannot be handled is reported on stderr as `skipped <id>: <reason>`, and the command goes on with the others.
 

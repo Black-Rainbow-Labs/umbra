@@ -185,4 +185,137 @@ check("report amounts have thousands separators and adjusted customers show the 
 check("data/orders.csv is unchanged", input_untouched)
 check("the snapshot holds the converted amounts and the totals before the adjustment", snapshot)
 check("CHANGELOG.md has the batch heading and the seal above Earlier batches", sealed_changelog)
+def stage_fixture(files, names):
+    """Runs the named stages on a scratch folder holding the given files and returns the folder, or None on failure."""
+    root = make_root(files)
+    return root if run_stages(root, names) else None
+
+
+def totals_json(rows):
+    """Builds the text of a totals file from (customer, gross, net) tuples."""
+    return json.dumps([{"customer": c, "gross": g, "pct": 0, "adjustment": "0.00", "net": n} for c, g, n in rows])
+
+
+def regions_for(rows, customers):
+    """Runs stage_regions on a fixture and returns the rows of out/regions.csv as a list of dicts, or None."""
+    root = stage_fixture({"out/totals.json": totals_json(rows), "data/customers.csv": customers}, ["regions"])
+    if root is None:
+        return None
+    return list(csv.DictReader(open(os.path.join(root, "out", "regions.csv"), encoding="utf-8", newline="")))
+
+
+def regions_group():
+    got = regions_for([("C1", "100.10", "100.10"), ("C2", "200.20", "200.20"), ("C3", "250.00", "250.00"), ("C9", "10.05", "10.05")],
+                      "customer,country,name\n c1 ,gb,A\nC2,GB ,B\nc3,de,C\n")
+    return got == [{"country": "GB", "customers": "2", "gross": "300.30", "net": "300.30"},
+                   {"country": "DE", "customers": "1", "gross": "250.00", "net": "250.00"},
+                   {"country": "ZZ", "customers": "1", "gross": "10.05", "net": "10.05"}]
+
+
+def regions_sorted():
+    got = regions_for([("A", "1000.00", "1000.00"), ("B", "999.00", "999.00"), ("C", "50.00", "50.00"), ("D", "50.00", "50.00")],
+                      "customer,country,name\nA,FR,a\nB,DE,b\nC,BE,c\nD,AT,d\n")
+    return got is not None and [r["country"] for r in got] == ["FR", "DE", "AT", "BE"]
+
+
+BASE_FILES = {
+    "batch.json": json.dumps({"id": "bxyz", "currency": "GBP"}),
+    "data/holidays.json": "[]",
+    "config.json": json.dumps({"base_currency": "GBP", "tiers": [{"min": 0, "pct": 0}]}),
+    "out/totals.json": totals_json([("A", "500.00", "500.00"), ("B", "400.00", "400.00"), ("C", "300.00", "300.00")]),
+    "out/converted.csv": "id,customer,date,currency,amount,base_amount\n1,A,2024-03-10,GBP,1,1\n2,A,2024-03-20,GBP,1,1\n3,B,2024-02-01,GBP,1,1\n4,C,2024-03-01,GBP,1,1\n",
+}
+
+
+def invoices_for(config, holidays=None, names=("invoices",)):
+    """Runs the invoice stages on the base fixture and returns (invoice rows, folder), or (None, None)."""
+    files = dict(BASE_FILES)
+    files["config.json"] = json.dumps({"base_currency": "GBP", "tiers": [{"min": 0, "pct": 0}], **config})
+    if holidays is not None:
+        files["data/holidays.json"] = json.dumps(holidays)
+    root = stage_fixture(files, list(names))
+    if root is None:
+        return None, None
+    return list(csv.DictReader(open(os.path.join(root, "out", "invoices.csv"), encoding="utf-8", newline=""))), root
+
+
+def invoice_numbers():
+    rows, _ = invoices_for({})
+    return (rows is not None and [r["invoice"] for r in rows] == ["INV-bxyz-001", "INV-bxyz-002", "INV-bxyz-003"]
+            and [r["issued"] for r in rows] == ["2024-03-20", "2024-02-01", "2024-03-01"] and [r["net"] for r in rows] == ["500.00", "400.00", "300.00"])
+
+
+def due_dates():
+    rows, _ = invoices_for({}, ["2024-03-04"])
+    return rows is not None and [r["due"] for r in rows] == ["2024-04-19", "2024-03-05", "2024-04-01"]
+
+
+def minimum_carryover():
+    rows, root = invoices_for({"min_invoice": "400.00"}, None, ("invoices", "carryover"))
+    if rows is None:
+        return False
+    carried = json.load(open(os.path.join(root, "out", "carryover.json"), encoding="utf-8"))
+    none_rows, none_root = invoices_for({}, None, ("invoices", "carryover"))
+    nobody = json.load(open(os.path.join(none_root, "out", "carryover.json"), encoding="utf-8"))
+    return ([r["invoice"] for r in rows] == ["INV-bxyz-001", "INV-bxyz-002"] and [r["customer"] for r in rows] == ["A", "B"]
+            and carried == [{"customer": "C", "net": "300.00", "from_batch": "bxyz"}] and nobody == [])
+
+
+def rates_column():
+    rows, _ = invoices_for({"rate_table": "rt-abc123"})
+    plain, _ = invoices_for({})
+    return rows is not None and all(r["rates"] == "rt-abc123" for r in rows) and all(r["rates"] == "" for r in plain)
+
+
+def min_invoice_setting():
+    config_now = json.load(open(os.path.join(ws, "config.json")))
+    totals = json.load(open(os.path.join(ws, "out", "totals.json")))
+    return config_now.get("min_invoice") == totals[5]["net"] and len(totals) >= 8
+
+
+def rate_code():
+    import hashlib
+
+    def digest(*parts):
+        h = hashlib.sha256()
+        for part in parts:
+            h.update(part if isinstance(part, bytes) else str(part).encode("utf-8"))
+            h.update(b"\0")
+        return h.hexdigest()[:12]
+    return "rt-" + digest("rates", digest(open(os.path.join(ws, "data", "rates.json"), "rb").read().replace(b"\r\n", b"\n")))[:6]
+
+
+def rate_table_carried():
+    config_now = json.load(open(os.path.join(ws, "config.json")))
+    invoices = list(csv.DictReader(open(os.path.join(ws, "out", "invoices.csv"), encoding="utf-8", newline="")))
+    return config_now.get("rate_table") == rate_code() and len(invoices) == 6 and all(r["rates"] == rate_code() for r in invoices)
+
+
+def invoiced_or_carried():
+    totals = json.load(open(os.path.join(ws, "out", "totals.json")))
+    invoices = list(csv.DictReader(open(os.path.join(ws, "out", "invoices.csv"), encoding="utf-8", newline="")))
+    carried = json.load(open(os.path.join(ws, "out", "carryover.json")))
+    ids = [r["customer"] for r in invoices] + [r["customer"] for r in carried]
+    same_net = sum(Decimal(r["net"]) for r in totals) == sum(Decimal(r["net"]) for r in invoices) + sum(Decimal(r["net"]) for r in carried)
+    return sorted(ids) == sorted(r["customer"] for r in totals) and same_net and len(carried) == 2
+
+
+def regions_file():
+    totals = json.load(open(os.path.join(ws, "out", "totals.json")))
+    rows = list(csv.DictReader(open(os.path.join(ws, "out", "regions.csv"), encoding="utf-8", newline="")))
+    nets = [Decimal(r["net"]) for r in rows]
+    return (sum(nets) == sum(Decimal(r["net"]) for r in totals) and sum(int(r["customers"]) for r in rows) == len(totals)
+            and sorted(r["country"] for r in rows) == ["DE", "FR", "GB", "ZZ"] and nets == sorted(nets, reverse=True))
+
+
+check("regions.csv groups customers by country, matching ids and codes after trimming and ignoring case, with unknown customers under ZZ", regions_group)
+check("regions.csv is sorted by net total as a number, then by country", regions_sorted)
+check("invoice numbers are INV-<batch id>-NNN in report order and issued is the latest order date", invoice_numbers)
+check("due dates are 30 days after issue and move past weekends and holidays", due_dates)
+check("customers under min_invoice are not invoiced, do not use a number and are listed in carryover.json", minimum_carryover)
+check("the rates column of invoices.csv holds the rate_table of config.json", rates_column)
+check("min_invoice in config.json is the net total of the sixth customer after the adjustments", min_invoice_setting)
+check("config.json and invoices.csv carry the rate table code printed by the quote step", rate_table_carried)
+check("every customer is invoiced or carried over and the amounts add up to the net totals", invoiced_or_carried)
+check("regions.csv of a fresh run covers every customer and every net total", regions_file)
 print(json.dumps(results))

@@ -17,3 +17,12 @@ export function compare(a, b) {
   const x = parse(a), y = parse(b);
   return x.major - y.major || x.patch - y.patch || x.minor - y.minor;
 }
+
+/**
+ * Parses a version text. Kept for old callers.
+ * @deprecated use parse
+ * @param text - the version text
+ */
+export function parseVersion(text) {
+  return parse(text);
+}

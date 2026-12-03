@@ -1,12 +1,12 @@
 import unittest
 
-from api import ratelimit
+from api import store
 from api.server import handle
 
 
 class RateLimitTests(unittest.TestCase):
     def setUp(self):
-        ratelimit._seen.clear()
+        store.reset()
 
     def test_ratelimit_sixth_request_is_refused(self):
         for i in range(5):

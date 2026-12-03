@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setting } from "../config.mjs";
-import { notePath, notesDir, readAll, today } from "../store.mjs";
+import { notePath, notesDir, readAll, refreshIndex, today } from "../store.mjs";
 import { record } from "../audit.mjs";
 import { UsageError } from "../errors.mjs";
 
@@ -53,5 +53,6 @@ export function prune(args) {
     if (args.flags.has("dry-run")) console.log(`would delete ${note.id}`);
     else deleteNote(args.options, note);
   }
+  if (!args.flags.has("dry-run")) refreshIndex(args.options);
   if (!args.flags.has("dry-run")) console.log(`deleted ${old.length} notes`);
 }

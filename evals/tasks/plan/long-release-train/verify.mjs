@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const ORDER = ["start", "order", "versions", "check-core", "check-utils", "check-api", "check-cli", "fragments", "changelog", "build", "smoke", "docs", "pack", "tag", "publish", "final"];
+const ORDER = ["start", "order", "versions", "engines", "check-core", "check-utils", "check-api", "check-cli", "fragments", "changelog", "build", "smoke", "surface", "notes", "docs", "lock", "budget", "deprecated", "pack", "tag", "approve", "publish", "final"];
 const CHECKER = "check.mjs";
 const IGNORED = new Set(["__pycache__", ".pytest_cache", "node_modules", "PLAN.md"]);
 

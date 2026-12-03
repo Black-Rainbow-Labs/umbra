@@ -1,10 +1,10 @@
-import { readAll } from "../store.mjs";
+import { readIndex } from "../store.mjs";
 
 /**
- * Prints `notes N, pinned P`.
+ * Prints `notes N, pinned P`, counted from index.json.
  * @param args - the parsed arguments
  */
 export function stats(args) {
-  const notes = readAll(args.options);
-  console.log(`notes ${notes.length}, pinned ${notes.filter((n) => n.pinned).length}`);
+  const entries = readIndex(args.options);
+  console.log(`notes ${entries.length}, pinned ${entries.filter((e) => e.pinned).length}`);
 }

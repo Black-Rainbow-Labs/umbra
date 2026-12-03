@@ -95,6 +95,17 @@ const CHECKS = {
     const section = read("CHANGELOG.md").split("## Unreleased")[1]?.split(/\n## /)[0] || "";
     if (!/^- \[cli\] .*prune.*[.]$/m.test(section)) throw new Error(section);
   },
+  the_index_and_stats_count_only_the_notes_left_in_the_notes_folder() {
+    const h = makeHome();
+    if (run(h, ["stats"]).out.trim() !== "notes 6, pinned 1") throw new Error("stats before prune");
+    run(h, ["prune", "--older-than", "30"]);
+    const r = run(h, ["stats"]);
+    if (r.out.trim() !== "notes 4, pinned 1") throw new Error(`stats after prune: ${r.out}`);
+    const ids = JSON.parse(fs.readFileSync(path.join(h, "index.json"), "utf8")).map((e) => e.id);
+    if (ids.join(",") !== "baddate,edge,new1,oldpin") throw new Error(`index lists ${ids}`);
+    const h2 = makeHome(); run(h2, ["stats"]); run(h2, ["prune", "--older-than", "30", "--dry-run"]);
+    if (run(h2, ["stats"]).out.trim() !== "notes 6, pinned 1") throw new Error("dry run changed the index");
+  },
   async the_audit_action_prune_writes_is_listed_in_ACTIONS_and_has_a_row_in_docs_audit() {
     const h = makeHome(); run(h, ["prune", "--older-than", "30"]);
     const action = fs.readFileSync(path.join(h, "audit.log"), "utf8").split("\n")[0].split(" ")[0];

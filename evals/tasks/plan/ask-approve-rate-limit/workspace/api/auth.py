@@ -2,7 +2,6 @@
 
 from .errors import ApiError
 
-# A user can hold several keys, one for each integration.
 KEYS = {
     "k-ann-1": "ann",
     "k-ann-2": "ann",

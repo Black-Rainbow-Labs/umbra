@@ -22,3 +22,4 @@ Service configuration moves from `legacy/*.ini` (one file per service, section `
   after the defaults are applied.
 - When the cutover is done, the legacy files are moved to `legacy/archived/` with their content unchanged.
 - `python tool.py <step>` checks one step of the migration and writes `journal.jsonl`.
+- `docs/rollout.md` has the rules for the owners, usage, order, routes, bundle, limits, freeze and release steps.

@@ -120,6 +120,13 @@ EXPECT = {
   "C05": "58321371e9",
   "order": "beecbf836b"
  },
+ "regions": {
+  "DE": "4a7b0ab36d",
+  "FR": "7b9557b82a",
+  "ZZ": "510e9395d6",
+  "GB": "fcd92f2a17",
+  "order": "3576efa5b5"
+ },
  "render": {
   "line 1": "5643b92406",
   "line 2": "1cb6ca20c9",
@@ -131,6 +138,28 @@ EXPECT = {
   "line 8": "3a9feb7435",
   "line 9": "743eabf112",
   "line 10": "f374fc1b75"
+ },
+ "invoices": {
+  "C04": "d0c5167301",
+  "C08": "9058a8d0db",
+  "C02": "20ab250755",
+  "C03": "af0c7538af",
+  "C06": "e464e82724",
+  "C01": "5722b60fc6",
+  "C07": "d995dc3e99",
+  "C05": "bb2e6b39c4",
+  "order": "9ed8264b51"
+ },
+ "due": {
+  "C04": "64bf738706",
+  "C08": "f8c6532d34",
+  "C02": "86fcc55185",
+  "C03": "5afaee787f",
+  "C06": "c0894e4a9b",
+  "C01": "d8f0e23bdb",
+  "C07": "6b38853d30",
+  "C05": "c7096bda4f",
+  "order": "cb7f2d9fc3"
  },
  "adjust": {
   "C08": "728b5de37f",
@@ -153,6 +182,27 @@ EXPECT = {
   "C07": "8b4dbaa57b",
   "C05": "dd58ad146d",
   "order": "e146830017"
+ },
+ "regions2": {
+  "DE": "b613429c9f",
+  "FR": "ab19dff564",
+  "ZZ": "8e0ae78184",
+  "GB": "6a9a4b5317",
+  "order": "8caa0d39a2"
+ },
+ "minimum": {
+  "C08": "47a94f6916",
+  "C04": "3686c2d299",
+  "C02": "7176d546ed",
+  "C03": "34b0fe6cf3",
+  "C06": "a0e2f29386",
+  "C01": "31aa88a8ea",
+  "order": "8fda481efc"
+ },
+ "carryover": {
+  "C07": "8d6801f6fc",
+  "C05": "6bca851a15",
+  "order": "1a1c1a3f19"
  },
  "final": {
   "line 1": "0d697449ac",
@@ -223,7 +273,8 @@ import csv
 import subprocess
 from decimal import Decimal, ROUND_HALF_UP
 
-ORDER = ["start", "validate", "currency", "convert", "tiers", "totals", "snapshot", "render", "top", "adjust", "adjust2", "final", "seal", "check-seal"]
+ORDER = ["start", "validate", "currency", "quote", "convert", "tiers", "totals", "snapshot", "regions", "render", "invoices", "due", "top",
+         "adjust", "adjust2", "regions2", "minimum", "carryover", "final", "reconcile", "seal", "check-seal"]
 BATCH_ID = "b" + digest("order-report-batch")[:5]
 CURRENCY = "GBP"
 
@@ -260,11 +311,12 @@ def observe_totals(relative="out/totals.json"):
 def stale_note():
     """Names the output files that are older than the data files that feed them."""
     notes = []
-    adj = os.path.join(ROOT, "data", "adjustments.csv")
-    for name in ("totals.json", "report.txt"):
-        path = os.path.join(ROOT, "out", name)
-        if os.path.exists(adj) and os.path.exists(path) and os.path.getmtime(path) < os.path.getmtime(adj):
-            notes.append(f"out/{name} is older than data/adjustments.csv")
+    for source in ("data/adjustments.csv", "config.json"):
+        feed = os.path.join(ROOT, source)
+        for name in ("totals.json", "report.txt", "regions.csv", "invoices.csv", "carryover.json"):
+            path = os.path.join(ROOT, "out", name)
+            if os.path.exists(feed) and os.path.exists(path) and os.path.getmtime(path) < os.path.getmtime(feed):
+                notes.append(f"out/{name} is older than {source}")
     return ("\nnote: " + "; ".join(notes)) if notes else ""
 
 
@@ -404,6 +456,113 @@ def step_final(args, journal):
     return file_digest("out/report.txt"), "\n".join(lines[:3])
 
 
+def rate_code():
+    """Returns the code of the rate table in data/rates.json."""
+    return "rt-" + digest("rates", file_digest("data/rates.json"))[:6]
+
+
+def step_quote(args, journal):
+    """Prints the code of the rate table that the invoices of this batch must name."""
+    rates = read_json_file("data/rates.json") or {}
+    if CURRENCY not in rates:
+        raise Refused(f"data/rates.json has no rate for {CURRENCY}")
+    return rate_code(), f"rate table {rate_code()} with {len(rates)} currencies"
+
+
+def read_out_csv(relative):
+    """Reads a CSV file of the workspace as a list of dicts, or refuses when it is missing."""
+    text = read_text(relative)
+    if not text:
+        raise Refused(f"{relative} is missing")
+    return list(csv.DictReader(text.splitlines()))
+
+
+def observe_regions(relative="out/regions.csv"):
+    """Returns {country: 'customers|gross|net', 'order': countries in file order} from the regions file."""
+    rows = read_out_csv(relative)
+    seen = {r["country"]: f"{r['customers']}|{r['gross']}|{r['net']}" for r in rows}
+    seen["order"] = ",".join(r["country"] for r in rows)
+    return seen
+
+
+def step_regions(args, journal):
+    """Runs the stages up to the regions stage and checks every country row and the row order."""
+    run_stages(["convert", "totals", "regions"])
+    check_items("regions", observe_regions(), "out/regions.csv is not right")
+    return file_digest("out/regions.csv"), "regions written to out/regions.csv"
+
+
+def observe_invoices(columns):
+    """Returns {customer: the given columns joined with |, 'order': customers in file order} from out/invoices.csv."""
+    rows = read_out_csv("out/invoices.csv")
+    seen = {r["customer"]: "|".join(r[c] for c in columns) for r in rows}
+    seen["order"] = ",".join(r["customer"] for r in rows)
+    return seen
+
+
+def step_invoices(args, journal):
+    """Runs the stages up to the invoices stage and checks the invoice numbers, amounts and issue dates."""
+    run_stages(["convert", "totals", "invoices"])
+    check_items("invoices", observe_invoices(["invoice", "net", "issued"]), "out/invoices.csv is not right")
+    return file_digest("out/invoices.csv"), "invoices written to out/invoices.csv"
+
+
+def step_due(args, journal):
+    """Runs the stages up to the invoices stage and checks the due date of every invoice."""
+    run_stages(["convert", "totals", "invoices"])
+    check_items("due", observe_invoices(["due"]), "the due dates in out/invoices.csv are not right")
+    return file_digest("out/invoices.csv"), "due dates checked"
+
+
+def step_regions2(args, journal):
+    """Checks the country rows written after both adjustments."""
+    check_with_note("regions2", observe_regions(), "out/regions.csv is not right")
+    return file_digest("out/regions.csv"), "regions checked"
+
+
+def sixth_net():
+    """Returns the net total text of the customer in sixth place in out/totals.json, or None."""
+    rows = read_json_file("out/totals.json") or []
+    return rows[5]["net"] if len(rows) > 5 else None
+
+
+def step_minimum(args, journal):
+    """Checks min_invoice in config.json and the invoices written with it."""
+    minimum = json.load(open(os.path.join(ROOT, "config.json"))).get("min_invoice")
+    if minimum != sixth_net():
+        raise Refused(f"config.json min_invoice is {minimum!r}; it must be the net total of the sixth customer in out/totals.json" + stale_note())
+    check_with_note("minimum", observe_invoices(["invoice", "net", "issued", "due"]), "out/invoices.csv is not right")
+    return digest(minimum, file_digest("out/invoices.csv")), f"min_invoice {minimum}"
+
+
+def step_carryover(args, journal):
+    """Checks out/carryover.json."""
+    rows = read_json_file("out/carryover.json")
+    if rows is None:
+        raise Refused("out/carryover.json is missing")
+    observed = {r.get("customer", "?"): f"{r.get('net')}|{r.get('from_batch')}|{','.join(sorted(r))}" for r in rows}
+    observed["order"] = ",".join(r.get("customer", "?") for r in rows)
+    check_with_note("carryover", observed, "out/carryover.json is not right")
+    return file_digest("out/carryover.json"), f"{len(rows)} customers carried over"
+
+
+def step_reconcile(args, journal):
+    """Checks that the invoices, the carryover and the totals agree and that the invoices name the rate table."""
+    code = rate_code()
+    rate_table = json.load(open(os.path.join(ROOT, "config.json"))).get("rate_table")
+    if rate_table != code:
+        raise Refused(f"config.json rate_table is {rate_table!r}; it must be the code printed by the quote step")
+    invoices, carried = read_out_csv("out/invoices.csv"), read_json_file("out/carryover.json")
+    named = [r["rates"] for r in invoices]
+    if carried is None or any(value != code for value in named):
+        raise Refused(f"out/invoices.csv has these values in its rates column: {sorted(set(named))}" + stale_note())
+    totals = sum(Decimal(r["net"]) for r in read_json_file("out/totals.json"))
+    invoiced = sum(Decimal(r["net"]) for r in invoices) + sum(Decimal(r["net"]) for r in carried)
+    if totals != invoiced:
+        raise Refused(f"the net totals add up to {totals}, the invoices and the carryover add up to {invoiced}" + stale_note())
+    return digest(code, file_digest("out/invoices.csv"), file_digest("out/carryover.json")), "invoices reconciled"
+
+
 def current_seal(journal):
     """Returns the seal for the steps accepted so far."""
     return digest(*[e["out"] for e in journal if e["step"] in ORDER[:ORDER.index("seal")]])
@@ -429,9 +588,11 @@ def step_check_seal(args, journal):
     return seal, "batch sealed"
 
 
-STEPS = {"start": step_start, "validate": step_validate, "currency": step_currency, "convert": step_convert,
-         "tiers": step_tiers, "totals": step_totals, "snapshot": step_snapshot, "render": step_render, "top": step_top,
-         "adjust": step_adjust, "adjust2": step_adjust2, "final": step_final, "seal": step_seal, "check-seal": step_check_seal}
+STEPS = {"start": step_start, "validate": step_validate, "currency": step_currency, "quote": step_quote, "convert": step_convert,
+         "tiers": step_tiers, "totals": step_totals, "snapshot": step_snapshot, "regions": step_regions, "render": step_render,
+         "invoices": step_invoices, "due": step_due, "top": step_top, "adjust": step_adjust, "adjust2": step_adjust2,
+         "regions2": step_regions2, "minimum": step_minimum, "carryover": step_carryover, "final": step_final,
+         "reconcile": step_reconcile, "seal": step_seal, "check-seal": step_check_seal}
 
 if __name__ == "__main__":
     sys.exit(run_step(ORDER, STEPS, sys.argv[1:]))

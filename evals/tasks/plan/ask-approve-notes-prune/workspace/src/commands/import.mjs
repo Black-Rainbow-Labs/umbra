@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { notesDir, notePath } from "../store.mjs";
+import { notesDir, notePath, refreshIndex } from "../store.mjs";
 import { UsageError } from "../errors.mjs";
 
 /**
@@ -12,5 +12,6 @@ export function importNotes(args) {
   const notes = JSON.parse(fs.readFileSync(file, "utf8"));
   fs.mkdirSync(notesDir(args.options), { recursive: true });
   for (const note of notes) fs.writeFileSync(notePath(args.options, note.id), JSON.stringify(note, null, 2) + "\n");
+  refreshIndex(args.options);
   console.log(`imported ${notes.length} notes`);
 }
