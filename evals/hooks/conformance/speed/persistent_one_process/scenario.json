@@ -3,9 +3,6 @@
   "group": "speed",
   "title": "a persistent hook process starts once for 20 events",
   "prompt": "Run the scripted task.",
-  "unsupported": {
-    "claudecode": "Claude Code starts a new process for every hook event and has no persistent hook process"
-  },
   "hooks": [
     {
       "event": "pre_tool_use",

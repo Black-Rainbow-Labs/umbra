@@ -70,15 +70,17 @@ export function translateCall(agent, call, workspace) {
  * @param workspace - the absolute workspace folder
  * @param fullTokens - the prompt token count that makes the agent believe its context is full
  * @param compactLimit - how many of the marked replies report a full context for this agent
+ * @param compactSkip - how many marked replies come first and report a normal context, for an agent
+ * that would otherwise compact twice for one summary
  */
-export function translateScript(agent, script, workspace, fullTokens, compactLimit = 99) {
+export function translateScript(agent, script, workspace, fullTokens, compactLimit = 99, compactSkip = 0) {
   let compactSeen = 0;
   return script.map((reply) => {
     const out = {};
     if (reply.text !== undefined) out.text = reply.text;
     if (reply.repeat) out.repeat = true;
     if (reply.tool_calls) out.tool_calls = reply.tool_calls.map((call) => translateCall(agent, call, workspace));
-    if (reply.compact && (compactSeen += 1) <= compactLimit) out.usage = { prompt_tokens: fullTokens, completion_tokens: 10 };
+    if (reply.compact && (compactSeen += 1) > compactSkip && compactSeen <= compactSkip + compactLimit) out.usage = { prompt_tokens: fullTokens, completion_tokens: 10 };
     return out;
   });
 }

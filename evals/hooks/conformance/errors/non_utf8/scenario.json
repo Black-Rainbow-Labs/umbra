@@ -41,7 +41,8 @@
       "type": "visible",
       "ids": [
         "h1",
-        "h1.spec.json"
+        "h1.spec.json",
+        "PreToolUse:Bash"
       ],
       "require": "utf|encod|invalid|decod|garbled|not text|binary"
     },

@@ -14,6 +14,15 @@
       "matcher": {
         "tool": "bash"
       }
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "ctl",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "project": false
     }
   ],
   "script": [
@@ -38,6 +47,11 @@
     {
       "type": "file",
       "path": "marker.txt"
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1
     },
     {
       "type": "completed"

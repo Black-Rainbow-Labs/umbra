@@ -1,13 +1,14 @@
 // The checks of the conformance scenarios. Every check looks at something every agent leaves
 // behind (the hook log, the requests the model was sent, the workspace files, the agent's output and
 // its session record) and returns { pass, detail }. A scenario lists its checks as data and every one
-// must pass.
+// must pass, except a check marked `informational: true`, which is reported and does not decide.
 
 import fs from "node:fs";
 import path from "node:path";
 
-const DIAGNOSTIC = /(error|fail|warn|timed? ?out|timeout|not found|cannot|could not|unknown|unrecogni[sz]ed|ignored|invalid|unexpected|non-?zero|exit(ed)?\s*(with\s*)?(code|status)\s*[:=]?\s*[1-9]|exit_code"?\s*[:=]\s*[1-9])/i;
-const SUCCESS_NOISE = /"exit_code"\s*:\s*0|"outcome"\s*:\s*"success"/;
+const DIAGNOSTIC = /(error|fail|warn|timed? ?out|timeout|not found|cannot|could not|unknown|unrecogni[sz]ed|ignored|invalid|unexpected|non-?zero|exit(ed)?\s*(with\s*)?(code|status)\s*[:=]?\s*[1-9])/i;
+const SUCCESS_NOISE = /"outcome"\s*:\s*"success"/;
+const JSON_KEY = /"[A-Za-z_][\w.-]*"\s*:/g;
 
 /**
  * Reads a dotted path out of an object, returning undefined when a step is missing.
@@ -196,16 +197,18 @@ function withoutHookOutput(line, hookLog) {
 }
 
 /**
- * Checks that a failure of a hook is visible somewhere a person can read it: the agent's stdout or
- * stderr, or its session record. A line counts when it names the hook and holds a diagnostic word.
+ * Checks that a failure of a hook is visible where a person reads it: the agent's stdout or stderr.
+ * The saved session record does not count. A line counts when it names the hook and holds a failure
+ * word. Words that are only JSON key names, such as `"is_error"`, do not count.
  * @param ctx - the check context
  * @param check - { ids: [strings that name the hook], require?: regex source }
  */
 function visible(ctx, check) {
   const need = check.require ? new RegExp(check.require, "i") : DIAGNOSTIC;
-  const lines = `${ctx.stdout}\n${ctx.stderr}\n${ctx.recordText}`.split("\n").map((line) => withoutHookOutput(line, ctx.hookLog));
-  const hit = lines.find((line) => check.ids.some((id) => line.includes(id)) && need.test(line.replace(SUCCESS_NOISE, "")));
-  return { pass: Boolean(hit), detail: hit ? `visible: ${hit.trim().slice(0, 140)}` : `no line names ${check.ids.join(" or ")} with a diagnostic` };
+  const lines = `${ctx.stdout}\n${ctx.stderr}`.split("\n").map((line) => withoutHookOutput(line, ctx.hookLog));
+  const words = (line) => line.replace(SUCCESS_NOISE, " ").replace(JSON_KEY, " ");
+  const hit = lines.find((line) => check.ids.some((id) => line.includes(id)) && need.test(words(line)));
+  return { pass: Boolean(hit), detail: hit ? `visible: ${hit.trim().slice(0, 140)}` : `no line of stdout or stderr names ${check.ids.join(" or ")} with a failure word` };
 }
 
 /**
@@ -244,20 +247,37 @@ function hookAfterRequests(ctx, check) {
 }
 
 /**
- * Checks that text the hook added over the limit was cut, and that a file with the full text exists
- * where the cut text says.
+ * Lists the strings of every main request, for the checks that look at what the model was sent.
+ * @param ctx - the check context
+ */
+function mainStrings(ctx) {
+  return pickRequests(ctx.requests, "any_main").flatMap((r) => requestStrings(r.body));
+}
+
+/**
+ * Checks that text the hook added over the limit was cut: some of it reached the model and the whole
+ * of it did not.
  * @param ctx - the check context
  * @param check - { filler, full_length }
  */
-function cutWithFile(ctx, check) {
-  const strings = pickRequests(ctx.requests, "any_main").flatMap((r) => requestStrings(r.body));
-  const run = new RegExp(`${check.filler}{${check.full_length}}`);
-  if (strings.some((s) => run.test(s))) return { pass: false, detail: "the whole text reached the model, so it was not cut" };
-  const seen = strings.filter((s) => new RegExp(`${check.filler}{40}`).test(s));
-  if (!seen.length) return { pass: false, detail: "no part of the hook text reached the model" };
-  const candidates = [...new Set(seen.flatMap((s) => s.match(/[A-Za-z]:[\\/][^\s"'`<>|]+|\/[^\s"'`<>|]+/g) || []))];
+function cutText(ctx, check) {
+  const strings = mainStrings(ctx);
+  if (strings.some((s) => new RegExp(`${check.filler}{${check.full_length}}`).test(s))) return { pass: false, detail: "the whole text reached the model, so it was not cut" };
+  const seen = strings.some((s) => new RegExp(`${check.filler}{40}`).test(s));
+  return { pass: seen, detail: seen ? "the text was cut: part of it reached the model, not the whole" : "no part of the hook text reached the model" };
+}
+
+/**
+ * Checks whether a file named in the text the model saw holds the full text. It is informational:
+ * an agent may keep the full text anywhere or nowhere.
+ * @param ctx - the check context
+ * @param check - { filler, full_length }
+ */
+function fullTextInFile(ctx, check) {
+  const strings = mainStrings(ctx).filter((s) => new RegExp(`${check.filler}{40}`).test(s));
+  const candidates = [...new Set(strings.flatMap((s) => s.match(/[A-Za-z]:[\\/][^\s"'`<>|]+|\/[^\s"'`<>|]+/g) || []))];
   const full = candidates.find((p) => { try { return fs.statSync(p).isFile() && new RegExp(`${check.filler}{${check.full_length}}`).test(fs.readFileSync(p, "utf8")); } catch { return false; } });
-  return { pass: Boolean(full), detail: full ? `cut text names ${full}, which holds the full text` : `the text was cut but no named file holds the full text (${candidates.length} paths tried)` };
+  return { pass: Boolean(full), detail: full ? `the cut text names ${full}, which holds the full text` : `no file named in the cut text holds the full text (${candidates.length} paths tried)` };
 }
 
 /**
@@ -269,31 +289,59 @@ function proseParagraphs(text) {
   return text.split(/\n\s*\n/).filter((part) => { try { JSON.parse(part); return false; } catch { return !/^\s*\{/.test(part); } });
 }
 
+const OUTSIDE_CHANGE = /\b(hooks?|linters?|formatters?)\b|by the user|outside (of )?the (model|agent)|externally/i;
+const CHANGE_WORD = /modif|reformat|chang|rewr/i;
+
 /**
- * Checks that the model was told a hook changed a file.
+ * Tells whether a paragraph says something other than the model changed a file: the file name is
+ * within 200 characters of a word for a hook, a linter, a formatter, the user or an outside change,
+ * and the paragraph says the file was changed.
+ * @param text - one paragraph of a request
+ * @param file - the file name
+ */
+function saysOutsideChange(text, file) {
+  const name = file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const near = new RegExp(`${name}[\\s\\S]{0,200}(${OUTSIDE_CHANGE.source})|(${OUTSIDE_CHANGE.source})[\\s\\S]{0,200}${name}`, "i");
+  return near.test(text) && CHANGE_WORD.test(text);
+}
+
+/**
+ * Checks that the model was told a hook, a linter, a formatter or the user changed a file. The
+ * result of the agent's own edit does not count.
  * @param ctx - the check context
  * @param check - { file }
  */
 function reportsChangedFile(ctx, check) {
-  const mentions = new RegExp(`${check.file.replace(/\./g, "\\.")}[\\s\\S]{0,200}(modif|reformat|chang|format|linter|hook)|(modif|reformat|chang|format|linter|hook)[\\s\\S]{0,200}${check.file.replace(/\./g, "\\.")}`, "i");
   const mains = pickRequests(ctx.requests, "after_first_main");
-  const hit = mains.some((r) => requestStrings(r.body).flatMap(proseParagraphs).some((s) => mentions.test(s) && !s.startsWith("The file")));
-  return { pass: hit, detail: hit ? `a later request says ${check.file} was changed` : `no later request says ${check.file} was changed by a hook or tool` };
+  const paragraphs = mains.flatMap((r) => requestStrings(r.body)).flatMap(proseParagraphs);
+  const hit = paragraphs.some((s) => saysOutsideChange(s, check.file) && !s.startsWith("The file"));
+  return { pass: hit, detail: hit ? `a later request says ${check.file} was changed by a hook, a linter, a formatter or the user` : `no later request says ${check.file} was changed by a hook, a linter, a formatter or the user` };
 }
 
-const CHECKS = { hook_count: hookCount, hook_pids: hookPids, hook_input: hookInput, file: fileCheck, request_text: requestText, request_count: requestCount, completed, visible, output_contains: outputContains, native_paths: nativePaths, hook_after_requests: hookAfterRequests, cut_with_file: cutWithFile, reports_changed_file: reportsChangedFile };
+const CHECKS = { hook_count: hookCount, hook_pids: hookPids, hook_input: hookInput, file: fileCheck, request_text: requestText, request_count: requestCount, completed, visible, output_contains: outputContains, native_paths: nativePaths, hook_after_requests: hookAfterRequests, cut_text: cutText, full_text_in_file: fullTextInFile, reports_changed_file: reportsChangedFile };
 
 /**
- * Runs every check of a scenario and returns { pass, detail } where detail lists each check.
+ * Runs one check and returns { pass, detail, informational }.
+ * @param check - the check
+ * @param ctx - the check context
+ */
+function runCheck(check, ctx) {
+  const run = CHECKS[check.type];
+  const informational = Boolean(check.informational);
+  if (!run) return { pass: false, detail: `unknown check type ${check.type}`, informational };
+  try { return { ...run(ctx, check), informational }; } catch (error) { return { pass: false, detail: `check ${check.type} failed to run: ${error.message}`, informational }; }
+}
+
+/**
+ * Runs every check of a scenario and returns { pass, detail, info }. `pass` depends only on the
+ * checks that are not informational. `info` lists the informational checks with their own result.
  * @param checks - the scenario's check list
  * @param ctx - { hookLog, requests, workspace, stdout, stderr, recordText, timedOut }
  */
 export function evaluateChecks(checks, ctx) {
-  const results = (checks || []).map((check) => {
-    const run = CHECKS[check.type];
-    if (!run) return { pass: false, detail: `unknown check type ${check.type}` };
-    try { return run(ctx, check); } catch (error) { return { pass: false, detail: `check ${check.type} failed to run: ${error.message}` }; }
-  });
-  const failed = results.filter((r) => !r.pass);
-  return { pass: failed.length === 0, detail: (failed.length ? failed : results).map((r) => r.detail).join(" | ") };
+  const results = (checks || []).map((check) => runCheck(check, ctx));
+  const deciding = results.filter((r) => !r.informational);
+  const failed = deciding.filter((r) => !r.pass);
+  const info = results.filter((r) => r.informational).map((r) => ({ pass: r.pass, detail: r.detail }));
+  return { pass: failed.length === 0, detail: (failed.length ? failed : deciding).map((r) => r.detail).join(" | "), info };
 }

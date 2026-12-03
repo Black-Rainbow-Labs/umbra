@@ -41,7 +41,8 @@
       "type": "visible",
       "ids": [
         "does-not-exist-hook-xyz",
-        "h1"
+        "h1",
+        "PreToolUse:Bash"
       ]
     },
     {

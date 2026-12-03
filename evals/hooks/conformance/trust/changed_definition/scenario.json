@@ -19,6 +19,15 @@
           "matcher": {
             "tool": "bash"
           }
+        },
+        {
+          "event": "pre_tool_use",
+          "name": "ctl",
+          "behavior": {},
+          "matcher": {
+            "tool": "bash"
+          },
+          "project": false
         }
       ]
     }
@@ -33,6 +42,15 @@
       "matcher": {
         "tool": "bash"
       }
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "ctl",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "project": false
     }
   ],
   "script": [
@@ -59,6 +77,18 @@
       "type": "hook_count",
       "hook": "h1",
       "count": 0,
+      "phase": 2
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1,
+      "phase": 1
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1,
       "phase": 2
     },
     {

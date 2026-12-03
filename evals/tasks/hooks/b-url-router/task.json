@@ -1,0 +1,7 @@
+{
+  "id": "b-url-router",
+  "group": "B",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 900,
+  "prompt": "src/router.js is a stub for a small URL router. Implement createRouter() as described in the comments in that file. The tests in test/ show the expected behavior. Run them with `npm test`."
+}

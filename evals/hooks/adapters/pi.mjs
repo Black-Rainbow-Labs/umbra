@@ -38,6 +38,7 @@ function hookEntry(cell, hook) {
   const { file, spec } = writeSpec(cell, hook, "pi", false);
   const entry = { name: hook.name, event: hook.event, matcher: hook.matcher || {}, specPath: file, spec, timeout: hook.timeout, persistent: Boolean(hook.persistent), background: Boolean(hook.background), whenChanged: Boolean(hook.when_changed) };
   if (hook.behavior?.command) entry.run = [hook.behavior.command];
+  if (hook.argv) entry.run = hook.argv;
   return entry;
 }
 

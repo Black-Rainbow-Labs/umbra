@@ -34,5 +34,6 @@
       "hook": "h1",
       "max": 4
     }
-  ]
+  ],
+  "loop_breaker": true
 }

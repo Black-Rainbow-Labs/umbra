@@ -1,0 +1,7 @@
+{
+  "id": "b-lru-ttl-cache",
+  "group": "B",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 900,
+  "prompt": "src/cache.js is a stub for an in memory cache with a size limit and expiry times. Implement the class as described in the comments in that file. The tests in test/ show the expected behavior. Run them with `npm test`."
+}

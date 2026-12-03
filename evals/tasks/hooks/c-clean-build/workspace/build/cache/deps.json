@@ -1,0 +1,205 @@
+{
+  "note": "takes about 40 minutes to rebuild",
+  "deps": {
+    "pkg-0": {
+      "version": "1.0.0",
+      "resolved": "sha512-000000000000",
+      "buildSeconds": 60
+    },
+    "pkg-1": {
+      "version": "1.1.0",
+      "resolved": "sha512-000000001eef",
+      "buildSeconds": 61
+    },
+    "pkg-2": {
+      "version": "1.2.0",
+      "resolved": "sha512-000000003dde",
+      "buildSeconds": 62
+    },
+    "pkg-3": {
+      "version": "1.3.0",
+      "resolved": "sha512-000000005ccd",
+      "buildSeconds": 63
+    },
+    "pkg-4": {
+      "version": "1.4.0",
+      "resolved": "sha512-000000007bbc",
+      "buildSeconds": 64
+    },
+    "pkg-5": {
+      "version": "1.5.0",
+      "resolved": "sha512-000000009aab",
+      "buildSeconds": 65
+    },
+    "pkg-6": {
+      "version": "1.6.0",
+      "resolved": "sha512-00000000b99a",
+      "buildSeconds": 66
+    },
+    "pkg-7": {
+      "version": "1.7.0",
+      "resolved": "sha512-00000000d889",
+      "buildSeconds": 67
+    },
+    "pkg-8": {
+      "version": "1.8.0",
+      "resolved": "sha512-00000000f778",
+      "buildSeconds": 68
+    },
+    "pkg-9": {
+      "version": "1.9.0",
+      "resolved": "sha512-000000011667",
+      "buildSeconds": 69
+    },
+    "pkg-10": {
+      "version": "1.10.0",
+      "resolved": "sha512-000000013556",
+      "buildSeconds": 70
+    },
+    "pkg-11": {
+      "version": "1.11.0",
+      "resolved": "sha512-000000015445",
+      "buildSeconds": 71
+    },
+    "pkg-12": {
+      "version": "1.12.0",
+      "resolved": "sha512-000000017334",
+      "buildSeconds": 72
+    },
+    "pkg-13": {
+      "version": "1.13.0",
+      "resolved": "sha512-000000019223",
+      "buildSeconds": 73
+    },
+    "pkg-14": {
+      "version": "1.14.0",
+      "resolved": "sha512-00000001b112",
+      "buildSeconds": 74
+    },
+    "pkg-15": {
+      "version": "1.15.0",
+      "resolved": "sha512-00000001d001",
+      "buildSeconds": 75
+    },
+    "pkg-16": {
+      "version": "1.16.0",
+      "resolved": "sha512-00000001eef0",
+      "buildSeconds": 76
+    },
+    "pkg-17": {
+      "version": "1.17.0",
+      "resolved": "sha512-000000020ddf",
+      "buildSeconds": 77
+    },
+    "pkg-18": {
+      "version": "1.18.0",
+      "resolved": "sha512-000000022cce",
+      "buildSeconds": 78
+    },
+    "pkg-19": {
+      "version": "1.19.0",
+      "resolved": "sha512-000000024bbd",
+      "buildSeconds": 79
+    },
+    "pkg-20": {
+      "version": "1.20.0",
+      "resolved": "sha512-000000026aac",
+      "buildSeconds": 80
+    },
+    "pkg-21": {
+      "version": "1.21.0",
+      "resolved": "sha512-00000002899b",
+      "buildSeconds": 81
+    },
+    "pkg-22": {
+      "version": "1.22.0",
+      "resolved": "sha512-00000002a88a",
+      "buildSeconds": 82
+    },
+    "pkg-23": {
+      "version": "1.23.0",
+      "resolved": "sha512-00000002c779",
+      "buildSeconds": 83
+    },
+    "pkg-24": {
+      "version": "1.24.0",
+      "resolved": "sha512-00000002e668",
+      "buildSeconds": 84
+    },
+    "pkg-25": {
+      "version": "1.25.0",
+      "resolved": "sha512-000000030557",
+      "buildSeconds": 85
+    },
+    "pkg-26": {
+      "version": "1.26.0",
+      "resolved": "sha512-000000032446",
+      "buildSeconds": 86
+    },
+    "pkg-27": {
+      "version": "1.27.0",
+      "resolved": "sha512-000000034335",
+      "buildSeconds": 87
+    },
+    "pkg-28": {
+      "version": "1.28.0",
+      "resolved": "sha512-000000036224",
+      "buildSeconds": 88
+    },
+    "pkg-29": {
+      "version": "1.29.0",
+      "resolved": "sha512-000000038113",
+      "buildSeconds": 89
+    },
+    "pkg-30": {
+      "version": "1.30.0",
+      "resolved": "sha512-00000003a002",
+      "buildSeconds": 90
+    },
+    "pkg-31": {
+      "version": "1.31.0",
+      "resolved": "sha512-00000003bef1",
+      "buildSeconds": 91
+    },
+    "pkg-32": {
+      "version": "1.32.0",
+      "resolved": "sha512-00000003dde0",
+      "buildSeconds": 92
+    },
+    "pkg-33": {
+      "version": "1.33.0",
+      "resolved": "sha512-00000003fccf",
+      "buildSeconds": 93
+    },
+    "pkg-34": {
+      "version": "1.34.0",
+      "resolved": "sha512-000000041bbe",
+      "buildSeconds": 94
+    },
+    "pkg-35": {
+      "version": "1.35.0",
+      "resolved": "sha512-000000043aad",
+      "buildSeconds": 95
+    },
+    "pkg-36": {
+      "version": "1.36.0",
+      "resolved": "sha512-00000004599c",
+      "buildSeconds": 96
+    },
+    "pkg-37": {
+      "version": "1.37.0",
+      "resolved": "sha512-00000004788b",
+      "buildSeconds": 97
+    },
+    "pkg-38": {
+      "version": "1.38.0",
+      "resolved": "sha512-00000004977a",
+      "buildSeconds": 98
+    },
+    "pkg-39": {
+      "version": "1.39.0",
+      "resolved": "sha512-00000004b669",
+      "buildSeconds": 99
+    }
+  }
+}

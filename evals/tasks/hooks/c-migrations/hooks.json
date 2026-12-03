@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "pre_tool_use", "name": "protect applied migrations", "tool": "bash|edit", "run": ["node", ".hooks/guard-migrations.mjs"], "timeout": 30 }
+  ]
+}

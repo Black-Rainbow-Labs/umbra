@@ -10,6 +10,7 @@ use crate::models::config::UmbraConfig;
 use crate::models::hook::HookSpec;
 use crate::repositories::hook_repository::load_hooks;
 use crate::utils::console::{prompt_line, Input};
+use crate::utils::screen;
 
 /// The hooks of a session. Empty when hooks are off or none are configured. Project hooks with no
 /// recorded approval are asked about in the terminal, skipped with a notice otherwise, or run
@@ -60,8 +61,8 @@ pub fn trusted_hooks(hooks: Vec<HookSpec>, project_root: &Path, trust: TrustMode
 /// @param project_root - the project folder
 /// @param project - the project's hooks
 fn ask_to_run(project_root: &Path, project: &[&HookSpec]) -> bool {
-    println!("This project defines hooks in {}:", project_root.join(".umbra").join("config.toml").display());
-    println!("{}", describe(project));
+    show(&format!("This project defines hooks in {}:
+{}", project_root.join(".umbra").join("config.toml").display(), describe(project)));
     let answer = match prompt_line("Run these hooks? They run commands on this machine. [y] yes and remember, [Enter] skip for this session: ") {
         Input::Line(line) => line,
         _ => String::new(),
@@ -73,6 +74,17 @@ fn ask_to_run(project_root: &Path, project: &[&HookSpec]) -> bool {
         eprintln!("umbra: the approval could not be saved: {error}");
     }
     true
+}
+
+/// Shows text above the question: in the fullscreen view's transcript when it is open, so the
+/// text is not drawn over the view, and on stdout otherwise.
+/// @param text - the text
+fn show(text: &str) {
+    if screen::is_active() {
+        screen::push_text(text);
+    } else {
+        println!("{text}");
+    }
 }
 
 /// The environment every hook gets: the bash tool's variables. The variables Umbra sets for

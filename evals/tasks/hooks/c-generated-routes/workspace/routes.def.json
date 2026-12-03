@@ -1,0 +1,5 @@
+[
+  { "method": "GET", "path": "/users", "handler": "listUsers" },
+  { "method": "GET", "path": "/users/:id", "handler": "getUser" },
+  { "method": "POST", "path": "/users", "handler": "createUser" }
+]

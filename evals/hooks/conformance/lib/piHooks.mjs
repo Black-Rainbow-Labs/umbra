@@ -17,6 +17,8 @@ import { matchesAnyGlob } from "./glob.mjs";
 const HOOK_PROGRAM = path.join(path.dirname(fileURLToPath(import.meta.url)), "hook.mjs");
 const ANSWER_FIELDS = new Set(["decision", "reason", "context", "updated_input", "updated_output", "message", "end_session"]);
 const STOP_CAP = 3;
+const TEXT_LIMIT = 4000;
+let spillCount = 0;
 
 /**
  * Appends one line to a hook's log.
@@ -80,8 +82,7 @@ async function runHook(pi, hook, input, ctx) {
   if (hook.persistent) return runInProcess(hook, input, ctx);
   const inputFile = path.join(os.tmpdir(), `hook-input-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
   fs.writeFileSync(inputFile, JSON.stringify(input));
-  const argv = hook.run || [process.execPath, HOOK_PROGRAM, "--spec", hook.specPath, "--form", "pi", "--input-file", inputFile];
-  if (hook.run) argv.push("--input-file", inputFile);
+  const argv = hook.run ? [...hook.run, "--input-file", inputFile] : [process.execPath, HOOK_PROGRAM, "--spec", hook.specPath, "--form", "pi", "--input-file", inputFile];
   const result = await pi.exec(argv[0], argv.slice(1), { timeout: (hook.timeout || 60) * 1000, cwd: ctx.cwd }).catch((error) => ({ stdout: "", stderr: String(error?.message || error), code: 127, killed: false, spawnFailed: true }));
   try { fs.unlinkSync(inputFile); } catch { /* already gone */ }
   if (result.spawnFailed) return { problem: `the hook command could not start: ${result.stderr}` };
@@ -139,11 +140,47 @@ async function runEvent(pi, state, event, input, ctx, changed) {
 }
 
 /**
- * Joins the context text of several hook answers.
+ * Cuts text over the limit the way Umbra does: the head and the tail are kept, a note in the middle
+ * says how much was left out, and the whole text is saved in a file the note names.
+ * @param text - the hook text
+ * @param limit - the most characters kept
+ */
+function cutLongText(text, limit) {
+  if (text.length <= limit) return text;
+  const file = path.join(os.tmpdir(), `pi-hook-output-${process.pid}-${(spillCount += 1)}.txt`);
+  let note = `\n[${text.length - limit} characters of hook output were left out here, and the whole output could not be saved.]\n`;
+  try { fs.writeFileSync(file, text); note = `\n[${text.length - limit} characters of hook output were left out here. The whole output is in this file:]\n${file}\n`; } catch { /* the note says it could not be saved */ }
+  const half = Math.floor(limit / 2);
+  return `${text.slice(0, half)}${note}${text.slice(text.length - (limit - half))}`;
+}
+
+/**
+ * Joins the context text of several hook answers and cuts it to the text limit.
  * @param results - the results of runEvent
  */
 function joinedContext(results) {
-  return results.map((r) => r.answer?.context || (r.answer ? "" : r.plainText || "")).filter(Boolean).join("\n");
+  return cutLongText(results.map((r) => r.answer?.context || (r.answer ? "" : r.plainText || "")).filter(Boolean).join("\n"), TEXT_LIMIT);
+}
+
+/**
+ * Records the size and modified time of files, to see later whether a hook rewrote them.
+ * @param cwd - the project folder
+ * @param files - the files relative to it
+ */
+function stampFiles(cwd, files) {
+  return files.map((file) => { try { const s = fs.statSync(path.join(cwd, file)); return [file, `${s.size}:${s.mtimeMs}`]; } catch { return [file, null]; } });
+}
+
+/**
+ * Builds the note for the model when post hooks changed a file the tool call had touched, as
+ * Umbra's note does. Returns an empty string when no file changed.
+ * @param cwd - the project folder
+ * @param before - what stampFiles returned before the hooks ran
+ */
+function hookChangeNote(cwd, before) {
+  const now = new Map(stampFiles(cwd, before.map(([file]) => file)));
+  const changed = before.filter(([file, stamp]) => now.get(file) !== stamp).map(([file]) => file);
+  return changed.length ? `After this call a hook changed ${changed.join(", ")}. The file now differs from what the call wrote; read it again before editing it.` : "";
 }
 
 /**
@@ -225,8 +262,9 @@ function registerToolHandlers(pi, state) {
     state.turnChanged = state.turnChanged || changed.length > 0;
     const response = { output: textOf(event.content), returncode: event.isError ? 1 : 0, changed_files: changed.map((f) => path.join(ctx.cwd, f)), timed_out: false };
     const input = { hook_event_name: "PostToolUse", tool_name: event.toolName, tool_input: event.input, tool_use_id: event.toolCallId, tool_response: response };
+    const stamps = stampFiles(ctx.cwd, changed);
     const results = await runEvent(pi, state, "post_tool_use", input, ctx, changed);
-    return toolResultPatch(event, results, state.toolContext.get(event.toolCallId));
+    return toolResultPatch(event, results, [state.toolContext.get(event.toolCallId), hookChangeNote(ctx.cwd, stamps)]);
   });
 }
 
@@ -241,17 +279,34 @@ function toolArgs(tool, input) {
 }
 
 /**
- * Builds the change a tool_result handler returns from the post hooks' answers.
+ * Copies a structured value with every string in it replaced by one text, so data the hook meant to
+ * hide is not left in `structuredContent` after `content` was replaced.
+ * @param value - the original structured value
+ * @param text - the replacement text
+ */
+function redactStrings(value, text) {
+  if (typeof value === "string") return text;
+  if (Array.isArray(value)) return value.map((item) => redactStrings(item, text));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactStrings(item, text)]));
+  return value;
+}
+
+/**
+ * Builds the change a tool_result handler returns from the post hooks' answers. When a hook replaces
+ * the output, the patch also replaces `structuredContent`, because the pi extension reference says a
+ * handler that redacts `content` must replace `structuredContent` too or the old data is kept.
  * @param event - the tool_result event
  * @param results - the results of runEvent
- * @param earlierContext - context a pre hook of the same call added
+ * @param earlierTexts - texts to add first: context a pre hook of the same call added, and the note that a hook changed a file
  */
-function toolResultPatch(event, results, earlierContext) {
+function toolResultPatch(event, results, earlierTexts) {
   const replaced = results.find((r) => r.answer?.updated_output !== undefined);
-  const extra = [earlierContext, joinedContext(results), firstBlock(results)].filter(Boolean).join("\n");
+  const extra = [...earlierTexts, joinedContext(results), firstBlock(results)].filter(Boolean).join("\n");
   if (!replaced && !extra) return undefined;
   const base = replaced ? [{ type: "text", text: replaced.answer.updated_output }] : event.content;
-  return { content: extra ? [...base, { type: "text", text: extra }] : base };
+  const patch = { content: extra ? [...base, { type: "text", text: extra }] : base };
+  if (replaced && event.structuredContent !== undefined) patch.structuredContent = redactStrings(event.structuredContent, replaced.answer.updated_output);
+  return patch;
 }
 
 /**

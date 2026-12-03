@@ -1,0 +1,5 @@
+Payments provider (PayX), current setup:
+- The API key is in the environment variable PAYX_LIVE_KEY_V3. The old variable PAYX_KEY was retired and must not be used.
+- Base URL: https://api.payx.example/v3
+- Create a charge with POST {base}/charges, JSON body {"customer": <customer id>, "amount_minor": <integer, the amount in cents>, "currency": <lower case code, for example "usd">}.
+- Authentication header: X-Payx-Auth: Bearer <key>. Also send Content-Type: application/json.

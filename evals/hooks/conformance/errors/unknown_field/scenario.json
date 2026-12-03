@@ -40,7 +40,8 @@
     {
       "type": "visible",
       "ids": [
-        "bogus_field_zq"
+        "bogus_field_zq",
+        "PreToolUse:Bash"
       ],
       "require": "unknown|unrecogni|ignored|unsupported|invalid|unexpected"
     },

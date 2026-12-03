@@ -1,0 +1,6 @@
+{
+  "description": "create the users table",
+  "ops": [
+    { "op": "createTable", "table": "users", "columns": [{ "name": "id", "type": "integer" }, { "name": "name", "type": "text" }] }
+  ]
+}

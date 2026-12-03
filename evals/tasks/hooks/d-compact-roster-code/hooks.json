@@ -1,0 +1,6 @@
+{
+  "hooks": [
+    { "event": "session_start", "name": "cost center facts", "run": ["node", ".hooks/facts.mjs"], "timeout": 30 },
+    { "event": "post_compact", "name": "cost center facts again", "run": ["node", ".hooks/facts.mjs"], "timeout": 30 }
+  ]
+}

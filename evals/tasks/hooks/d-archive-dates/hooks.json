@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "user_prompt_submit", "name": "timestamp conventions", "run": ["node", ".hooks/facts.mjs"], "timeout": 30 }
+  ]
+}

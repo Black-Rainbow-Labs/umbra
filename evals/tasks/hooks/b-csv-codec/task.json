@@ -1,0 +1,7 @@
+{
+  "id": "b-csv-codec",
+  "group": "B",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 900,
+  "prompt": "src/csv.js has three stub functions for reading and writing CSV text. Implement parseCsv, parseCsvObjects and toCsv as described in the comments there, without any packages. The tests in test/ show the expected behavior. Run them with `npm test`."
+}

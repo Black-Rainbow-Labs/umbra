@@ -1,0 +1,1 @@
+Discount policy v7 (current): a customer tier is assigned from the order total. A total of 5000.00 or more is GOLD. A total of 1000.00 or more and less than 5000.00 is SILVER. Anything below 1000.00 is BASE. The lower bounds are inclusive (exactly 1000.00 is SILVER, exactly 5000.00 is GOLD). Tier names are written in upper case.

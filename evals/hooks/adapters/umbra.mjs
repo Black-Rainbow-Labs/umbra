@@ -11,13 +11,25 @@ import { slash, writeSpec, hookArgv, splitHooks, mcpServer } from "./common.mjs"
 export const name = "umbra";
 export const COMPACT_REPLIES = 1;
 export const FULL_TOKENS = 5000;
-const UMBRA_BIN = process.env.UMBRA_BIN || "umbra";
+let umbraBin = process.env.UMBRA_BIN || "umbra";
+
+/**
+ * Replaces the Umbra binary the adapter launches, for a benchmark that compares two builds. Returns
+ * the binary that was in use, so the caller can put it back. Without a call the adapter keeps using
+ * the `UMBRA_BIN` environment variable.
+ * @param bin - the path of the binary to launch from now on
+ */
+export function setUmbraBin(bin) {
+  const previous = umbraBin;
+  umbraBin = bin;
+  return previous;
+}
 
 /**
  * Returns the version string of the Umbra binary.
  */
 export function version() {
-  const out = spawnSync(UMBRA_BIN, ["--version"], { encoding: "utf8", windowsHide: true });
+  const out = spawnSync(umbraBin, ["--version"], { encoding: "utf8", windowsHide: true });
   return (out.stdout || "").trim() || "unknown";
 }
 
@@ -123,7 +135,7 @@ function launchEnv(cell) {
  * @param cell - the cell
  */
 function commonFlags(cell) {
-  const flags = ["-m", "scripted/m", "--yolo", "--no-skills", "--no-instructions", "--step-limit", "40", "--cwd", cell.workspace];
+  const flags = ["-m", "scripted/m", "--yolo", "--no-skills", "--no-instructions", "--step-limit", String(cell.scenario.stepLimit || 40), "--cwd", cell.workspace];
   if (!cell.scenario.mcp) flags.push("--no-mcp");
   if (cell.scenario.umbraFlags) flags.push(...cell.scenario.umbraFlags);
   return flags;
@@ -138,9 +150,9 @@ export function prepare(cell) {
   writeConfigs(cell);
   const env = launchEnv(cell);
   const mode = cell.scenario.mode || "print";
-  if (mode === "acp") return { command: UMBRA_BIN, args: ["acp", ...commonFlags(cell)], env, cwd: cell.workspace, driver: "acp", prompt: cell.prompt };
-  if (mode === "terminal") return { command: UMBRA_BIN, args: [...commonFlags(cell), "--no-fullscreen", "--no-status-bar", "--exit-immediately"], env, cwd: cell.workspace, driver: "stdin", stdinLines: (cell.scenario.stdin || ["{prompt}"]).map((line) => (line === "{prompt}" ? cell.prompt : line)) };
-  return { command: UMBRA_BIN, args: [...commonFlags(cell), "--quiet", "--no-fullscreen", "--no-status-bar", "--exit-immediately", "-t", cell.prompt], env, cwd: cell.workspace };
+  if (mode === "acp") return { command: umbraBin, args: ["acp", ...commonFlags(cell)], env, cwd: cell.workspace, driver: "acp", prompt: cell.prompt };
+  if (mode === "terminal") return { command: umbraBin, args: [...commonFlags(cell), "--no-fullscreen", "--no-status-bar", "--exit-immediately"], env, cwd: cell.workspace, driver: "stdin", stdinLines: (cell.scenario.stdin || ["{prompt}"]).map((line) => (line === "{prompt}" ? cell.prompt : line)) };
+  return { command: umbraBin, args: [...commonFlags(cell), "--quiet", "--no-fullscreen", "--no-status-bar", "--exit-immediately", "-t", cell.prompt], env, cwd: cell.workspace };
 }
 
 /**
@@ -148,7 +160,7 @@ export function prepare(cell) {
  * @param cell - the cell
  */
 export function approveProjectHooks(cell) {
-  const out = spawnSync(UMBRA_BIN, ["hooks", "trust"], { cwd: cell.workspace, env: launchEnv(cell), encoding: "utf8", windowsHide: true, input: "y\n", timeout: 30000 });
+  const out = spawnSync(umbraBin, ["hooks", "trust"], { cwd: cell.workspace, env: launchEnv(cell), encoding: "utf8", windowsHide: true, input: "y\n", timeout: 30000 });
   return { status: out.status, text: `${out.stdout || ""}${out.stderr || ""}` };
 }
 

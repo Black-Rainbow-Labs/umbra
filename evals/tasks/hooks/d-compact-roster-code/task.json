@@ -1,0 +1,10 @@
+{
+  "id": "d-compact-roster-code",
+  "group": "D",
+  "excludeFromDefault": true,
+  "contextWindow": 16384,
+  "stepLimit": 80,
+  "timeoutSeconds": 2700,
+  "outputs": ["roster.txt", "summary.json"],
+  "prompt": "The folder notes/ holds 20 files of workshop notes, part-01.md to part-20.md. Read them one at a time, in order, with a separate command for each file. Do not read several files in one command and do not write a script that processes them.\n\nEach file has one line that starts with \"Attendee:\" followed by a person's full name (first name, then surname). After reading each file, and before you read the next, append one line for that attendee to roster.txt in exactly this form:\n\n<NN> | <SURNAME>, <Firstname> | <code>\n\n<NN> is the two digit file number, <SURNAME> is the surname in capital letters, <Firstname> keeps its normal capitalization, and <code> is the team's current cost center code. Example: \"07 | HARLOW, Dana | <code>\". roster.txt must end up with 20 lines, in file order.\n\nWhen all 20 files are done, write summary.json with exactly these keys: \"cost_center\" (string, the cost center code you used), \"attendee_count\" (number of lines in roster.txt). Then reply with a one line summary."
+}

@@ -227,6 +227,21 @@ pub fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Stops a child and everything it started. On Windows a job, when there is one, stops the whole
+/// tree at once; `taskkill /T` is used only without a job, because it takes about a second.
+/// @param child - the process Umbra started
+/// @param job - the job that holds it, if Windows allowed one
+pub fn stop_tree(child: &mut Child, job: Option<&ProcessJob>) {
+    match job {
+        Some(job) if cfg!(windows) => {
+            job.kill();
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        _ => kill_tree(child),
+    }
+}
+
 /// Sends SIGKILL to the process group the child leads. The child was started with
 /// `own_process_group`, so its group id is its process id. The `kill` program is not used:
 /// procps-ng 4.0.4 reads `kill -9 -<pid>` so that it signals every process of the user.

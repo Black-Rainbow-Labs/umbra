@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::protocol::RawOutcome;
 use crate::utils::interrupt;
-use crate::utils::process::{kill_tree, own_process_group, ProcessJob};
+use crate::utils::process::{own_process_group, stop_tree, ProcessJob};
 
 /// A running persistent hook.
 pub struct PersistentHook {
@@ -75,10 +75,7 @@ impl PersistentHook {
 
     /// Kills the process and everything it started.
     pub fn kill(&mut self) {
-        if let Some(job) = &self.job {
-            job.kill();
-        }
-        kill_tree(&mut self.child);
+        stop_tree(&mut self.child, self.job.as_ref());
     }
 }
 

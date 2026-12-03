@@ -49,5 +49,6 @@
     {
       "type": "completed"
     }
-  ]
+  ],
+  "paths_through_bash": true
 }

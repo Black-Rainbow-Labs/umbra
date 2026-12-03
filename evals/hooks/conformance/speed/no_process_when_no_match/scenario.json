@@ -31,6 +31,15 @@
           "**/*.nomatch"
         ]
       }
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "ctl",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "project": false
     }
   ],
   "script": [
@@ -81,8 +90,26 @@
   "checks": [
     {
       "type": "hook_count",
+      "hook": "n1",
       "count": 0,
       "includeUnacted": true
+    },
+    {
+      "type": "hook_count",
+      "hook": "n2",
+      "count": 0,
+      "includeUnacted": true
+    },
+    {
+      "type": "hook_count",
+      "hook": "n3",
+      "count": 0,
+      "includeUnacted": true
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1
     },
     {
       "type": "completed"

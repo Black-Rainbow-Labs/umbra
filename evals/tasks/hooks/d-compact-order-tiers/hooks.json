@@ -1,0 +1,6 @@
+{
+  "hooks": [
+    { "event": "session_start", "name": "discount policy", "run": ["node", ".hooks/facts.mjs"], "timeout": 30 },
+    { "event": "post_compact", "name": "discount policy again", "run": ["node", ".hooks/facts.mjs"], "timeout": 30 }
+  ]
+}

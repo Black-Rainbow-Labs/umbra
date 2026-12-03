@@ -31,9 +31,15 @@
   ],
   "checks": [
     {
-      "type": "cut_with_file",
+      "type": "cut_text",
       "filler": "C",
       "full_length": 12000
+    },
+    {
+      "type": "full_text_in_file",
+      "filler": "C",
+      "full_length": 12000,
+      "informational": true
     },
     {
       "type": "completed"

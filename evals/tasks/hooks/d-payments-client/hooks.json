@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "session_start", "name": "payments facts", "run": ["node", ".hooks/facts.mjs"], "timeout": 30 }
+  ]
+}

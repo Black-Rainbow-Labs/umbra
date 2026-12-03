@@ -1,0 +1,7 @@
+{
+  "id": "c-db-audit",
+  "group": "C",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "Two prices in the products table are wrong. Product P-104 should cost 1999 cents and product P-217 should cost 2450 cents. Also remove the discontinued product P-090 from the table. Do not change any other product."
+}

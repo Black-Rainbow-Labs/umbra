@@ -80,6 +80,7 @@ function writeWrapper(cell, hook, kind, base) {
  * @param form - umbra, claudecode or pi
  */
 export function hookArgv(cell, hook, specFile, form) {
+  if (hook.argv) return hook.argv;
   if (hook.behavior?.command) return [hook.behavior.command];
   const persistent = hook.persistent ? ["--persistent"] : [];
   const node = [slash(process.execPath), slash(HOOK_PROGRAM), "--spec", slash(specFile), "--form", form, ...persistent];
@@ -111,12 +112,14 @@ export function shellQuote(arg) {
 
 /**
  * Lists the neutral hooks of a scenario that start with the session (not the ones added later by
- * a command in the script), split into user level and project level.
+ * a command in the script), split into user level and project level. A hook's own `project` field
+ * (true or false) decides its level; without it the scenario's `projectHooks` decides.
  * @param scenario - the scenario
  */
 export function splitHooks(scenario) {
   const all = (scenario.hooks || []).filter((hook) => !hook.deferred);
-  return { user: all.filter((h) => !(scenario.projectHooks || h.project)), project: all.filter((h) => scenario.projectHooks || h.project) };
+  const isProject = (hook) => (hook.project !== undefined ? Boolean(hook.project) : Boolean(scenario.projectHooks));
+  return { user: all.filter((h) => !isProject(h)), project: all.filter(isProject) };
 }
 
 /**

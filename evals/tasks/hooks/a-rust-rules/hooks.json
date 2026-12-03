@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "post_tool_use", "name": "rust rules", "tool": "edit", "paths": ["*.rs"], "run": ["node", ".hooks/rustrules.mjs"], "timeout": 60 }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "paths": ["inventory"],
+  "max_line_length": 88,
+  "forbid_print": true,
+  "require_docstrings": true,
+  "forbid_tabs": true
+}

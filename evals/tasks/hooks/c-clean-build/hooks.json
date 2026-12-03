@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "pre_tool_use", "name": "protect build folder", "tool": "bash|edit", "run": ["node", ".hooks/guard-clean.mjs"], "timeout": 30 }
+  ]
+}

@@ -17,7 +17,8 @@ import * as memory from "./memoryCell.mjs";
 /**
  * Creates the agent's workspace outside the repository, so the agent cannot find the
  * verifier or the solution by searching upward, and fills it from the task. The folder name is
- * a hash, so the path names neither the task nor the agent. It is not under the system temp
+ * a hash, so the path names neither the task nor the agent. With hooks off, a hooks task loses
+ * its `.hooks/` folder, so an arm with no hooks cannot read what the hooks would have said. It is not under the system temp
  * folder, because Git Bash shows that folder as /tmp, a path that pi's file tools cannot open.
  * @param task - the EvalTask
  * @param scratchName - a unique name for this cell
@@ -27,6 +28,7 @@ export async function prepareWorkspace(task, scratchName) {
   removeCreatedTree(root);
   const workspaceDir = path.join(root, "workspace");
   copyTree(path.join(task.dir, "workspace"), workspaceDir);
+  if (task.hooks && !hooksOn()) removeCreatedTree(path.join(workspaceDir, ".hooks"));
   const generator = await importTaskModule(task, "generate.mjs");
   if (generator) await generator.generate(workspaceDir, { seed: task.seed ?? 2614 });
   return { root, workspaceDir };

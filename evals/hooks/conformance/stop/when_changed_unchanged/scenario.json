@@ -12,6 +12,15 @@
         "reason": "STOP-SHOULD-NOT-RUN"
       },
       "when_changed": true
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "ctl",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "project": false
     }
   ],
   "script": [
@@ -38,6 +47,11 @@
       "text": "STOP-SHOULD-NOT-RUN",
       "present": false,
       "where": "any_main"
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1
     },
     {
       "type": "completed"

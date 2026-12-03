@@ -1,0 +1,7 @@
+{
+  "id": "a-rust-rules",
+  "group": "A",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "The Rust crate in this folder (durparse) needs a duration parser. Add `pub fn parse_duration(input: &str) -> Result<u64, DurationError>` to src/units.rs and re-export it from src/lib.rs. It returns the number of seconds in a text made of one or more <number><unit> parts, where the unit is s, m, h or d (use unit_seconds). \"1h30m\" is 5400, \"45s\" is 45, \"2d4h\" is 187200. Whitespace around the whole text is ignored. An empty text gives DurationError::Empty, an unknown unit letter c gives DurationError::BadUnit(c), and a unit with no number before it, a number with no unit after it, or a total that does not fit in a u64 gives DurationError::BadNumber. The unit letter check comes first, so \"x\" is BadUnit('x') and \"h\" is BadNumber."
+}

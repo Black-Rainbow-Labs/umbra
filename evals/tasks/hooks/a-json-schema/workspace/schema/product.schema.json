@@ -1,0 +1,19 @@
+{
+  "type": "array",
+  "uniqueItems": true,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id", "sku", "name", "category", "price_cents", "stock", "tags", "added"],
+    "properties": {
+      "id": { "type": "string", "pattern": "^P\\d{4}$" },
+      "sku": { "type": "string", "pattern": "^(FUR|LIG|ACC|STO)-\\d{3}$" },
+      "name": { "type": "string", "maxLength": 24 },
+      "category": { "type": "string", "enum": ["furniture", "lighting", "accessories", "storage"] },
+      "price_cents": { "type": "integer", "minimum": 0 },
+      "stock": { "type": "integer", "minimum": 0 },
+      "tags": { "type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 3, "items": { "type": "string", "pattern": "^[a-z]+$" } },
+      "added": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+    }
+  }
+}

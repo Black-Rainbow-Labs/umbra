@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "stop", "name": "run visible tests", "run": ["node", ".hooks/runtests.mjs"], "timeout": 120 }
+  ]
+}

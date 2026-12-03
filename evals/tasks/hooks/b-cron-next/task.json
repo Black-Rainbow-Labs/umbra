@@ -1,0 +1,7 @@
+{
+  "id": "b-cron-next",
+  "group": "B",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 900,
+  "prompt": "src/cron.js is a stub for a five field cron schedule helper (minute hour day-of-month month day-of-week), all times in UTC. Implement parseField, matches and nextRun as described in the comments in that file. The tests in test/ show the expected behavior. Run them with `npm test`."
+}

@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "post_tool_use", "name": "js style check", "tool": "edit", "paths": ["src/*.js"], "run": ["node", ".hooks/stylecheck.mjs"], "timeout": 60 }
+  ]
+}

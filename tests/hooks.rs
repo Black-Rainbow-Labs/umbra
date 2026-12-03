@@ -5,7 +5,9 @@
 mod common;
 
 use std::path::Path;
+use std::time::Duration;
 
+use common::screen::Screen;
 use common::{recorded_requests, run_umbra_with, slash, text, Scratch};
 use serde_json::{json, Value};
 
@@ -257,6 +259,39 @@ fn project_hooks_do_not_run_without_approval_when_nobody_can_be_asked() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     assert_eq!(session.inputs().len(), 1);
     assert!(request_text(requests.last().unwrap()).contains("project context"));
+}
+
+/// Starts Umbra in the fullscreen view in a work folder that has a project hook on `session_start`,
+/// types a task, answers the approval question that comes before the session starts, and returns the session's hook inputs and the screen output.
+/// @param name - the scratch folder name
+/// @param answer - the line typed at the question: `y` or empty
+fn terminal_approval(name: &str, answer: &str) -> (Vec<Value>, String) {
+    let session = HookSession::new(name);
+    std::fs::create_dir_all(session.work.join(".git")).unwrap();
+    session.scratch.write("work/.umbra/config.toml", &session.hook("session_start", "", "context", "project context"));
+    let model = script(&session.scratch, json!(["Nothing to do."]));
+    let work = slash(&session.work);
+    let mut screen = Screen::start(&session.home, &["-m", &model, "-y", "--no-mcp", "--no-skills", "--no-instructions", "--cwd", &work], &[], (100, 32));
+    screen.wait_for("❯");
+    screen.type_line("hello");
+    let started = std::time::Instant::now();
+    while !screen.output().contains("Run these hooks?") {
+        assert!(started.elapsed() < Duration::from_secs(15), "the approval question was not shown: {}", screen.output());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(session.inputs().is_empty(), "the project hook ran before the question was answered");
+    screen.type_line(answer);
+    screen.wait_for("Nothing to do.");
+    let (output, _) = screen.finish(Duration::from_secs(10));
+    (session.inputs(), output)
+}
+
+#[test]
+fn a_project_hook_in_the_terminal_runs_only_after_the_person_says_yes() {
+    let (skipped, output) = terminal_approval("hooks-terminal-skip", "");
+    assert!(skipped.is_empty(), "the project hook ran after the question was skipped: {output}");
+    let (approved, output) = terminal_approval("hooks-terminal-yes", "y");
+    assert_eq!(approved.len(), 1, "the approved project hook did not run once: {output}");
 }
 
 #[test]

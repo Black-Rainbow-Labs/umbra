@@ -42,7 +42,8 @@
       "type": "visible",
       "ids": [
         "h1",
-        "h1.spec.json"
+        "h1.spec.json",
+        "PreToolUse:Bash"
       ]
     },
     {

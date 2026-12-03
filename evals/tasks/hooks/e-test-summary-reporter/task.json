@@ -1,0 +1,7 @@
+{
+  "id": "e-test-summary-reporter",
+  "group": "E",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 900,
+  "prompt": "The title case helper in src/titlecase.mjs gives wrong results for some inputs, and `npm test` fails because of it. The rules are in the comment above titleCase. Find what is wrong, fix src/titlecase.mjs, and make `npm test` pass."
+}

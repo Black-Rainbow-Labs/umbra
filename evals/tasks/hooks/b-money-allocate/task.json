@@ -1,0 +1,7 @@
+{
+  "id": "b-money-allocate",
+  "group": "B",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 900,
+  "prompt": "The three money helpers in src/ (allocate.js, format.js, parse.js) are stubs. Implement them as described in their comments. All amounts are integer cents. The tests in test/ show the expected behavior. Run them with `npm test`."
+}

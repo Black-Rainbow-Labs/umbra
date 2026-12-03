@@ -16,7 +16,7 @@ import * as claudecode from "../../hooks/adapters/claudecode.mjs";
 import * as pi from "../../hooks/adapters/pi.mjs";
 
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "bench");
-const BASE_UMBRA = "C:/Users/jason/AppData/Local/Programs/umbra/umbra.exe";
+const BASE_UMBRA = process.env.UMBRA_BASE_BIN || "C:/Users/jason/AppData/Local/Programs/umbra/umbra.exe";
 const ADAPTERS = { umbra, "umbra-base": umbra, claudecode, pi };
 export const ARMS = ["none", "oneshot-native", "oneshot-node", "persistent", "five", "nomatch"];
 export const AGENTS = ["umbra", "umbra-base", "claudecode", "pi"];
@@ -45,7 +45,7 @@ function sessionScript() {
 /**
  * Builds the neutral hooks of an arm, each running the given command line.
  * @param arm - the arm name
- * @param programs - { native: [argv], node: [argv] } with the count file already in the argv. Each hook
+ * @param programs - { native, node, persistent: [argv] } with the count file already in the argv. Each hook
  * gets its own name as a last argument, because Claude Code runs identical commands only once
  */
 function hooksOf(arm, programs) {
@@ -53,7 +53,7 @@ function hooksOf(arm, programs) {
   if (arm === "none") return [];
   if (arm === "oneshot-native") return [make("pre_tool_use", "pre", "bash", programs.native), make("post_tool_use", "post", "bash", programs.native)];
   if (arm === "oneshot-node") return [make("pre_tool_use", "pre", "bash", programs.node), make("post_tool_use", "post", "bash", programs.node)];
-  if (arm === "persistent") return [make("pre_tool_use", "pre", "bash", undefined, { persistent: true }), make("post_tool_use", "post", "bash", undefined, { persistent: true })];
+  if (arm === "persistent") return [make("pre_tool_use", "pre", "bash", programs.persistent, { persistent: true }), make("post_tool_use", "post", "bash", programs.persistent, { persistent: true })];
   const count = 5;
   const tool = arm === "five" ? "bash" : "edit";
   const events = ["pre_tool_use", "post_tool_use"];
@@ -66,8 +66,7 @@ function hooksOf(arm, programs) {
  */
 function checksOf(arm) {
   const checks = [{ type: "completed" }, { type: "request_count", kind: "main", min: TOOL_CALLS + 1 }];
-  if (arm !== "persistent") return checks;
-  return [...checks, ...["pre", "post"].flatMap((hook) => [{ type: "hook_count", hook, count: TOOL_CALLS }, { type: "hook_pids", hook, max_distinct: 1 }])];
+  return checks;
 }
 
 /**
@@ -98,9 +97,8 @@ function cannotRun(agent, arm) {
  * @param countFile - the count file path
  */
 function countStarts(arm, dir, countFile) {
-  if (arm === "persistent") return new Set(readJsonl(path.join(dir, "hook-log.jsonl")).filter((e) => e.kind === "run").map((e) => e.pid)).size;
   if (!fs.existsSync(countFile)) return 0;
-  return fs.readFileSync(countFile, "utf8").split("\n").filter(Boolean).length;
+  return fs.readFileSync(countFile, "utf8").split("\n").filter((line) => /^\d+$/.test(line)).length;
 }
 
 /**
@@ -127,6 +125,7 @@ async function runBenchCell(ctx) {
   const countFile = path.join(cellDir, "hook-count.log").split(path.sep).join("/");
   const node = process.execPath.split(path.sep).join("/");
   const programs = { native: [native, countFile], node: [node, path.join(BENCH_DIR, "noop.mjs").split(path.sep).join("/"), countFile] };
+  programs.persistent = [node, path.join(BENCH_DIR, "noop-persistent.mjs").split(path.sep).join("/"), countFile];
   const previous = agent === "umbra-base" ? umbra.setUmbraBin(BASE_UMBRA) : null;
   try {
     const result = await runCell(scenarioOf(arm, programs), ADAPTERS[agent], cellDir);

@@ -1,0 +1,3 @@
+Timestamp conventions of this team:
+- Timestamps inside file names are always UTC, written as YYYYMMDD-HHMMSS, for example 20261202-143005. Never local time.
+- Timestamps shown to people in logs are UTC, written as DD-MON-YYYY HH:MM with the month as an upper case English three letter abbreviation and a 24 hour clock, for example 02-DEC-2026 14:30. No seconds.

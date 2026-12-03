@@ -15,11 +15,12 @@ const CELL_TIMEOUT_MS = Number(process.env.CONFORMANCE_TIMEOUT_MS || 120000);
 const LATE_HOOK_TOKEN = "@add_late_hook";
 
 /**
- * Creates the workspace: the scenario's inline files and its `workspace/` folder.
+ * Creates the workspace from nothing, removing one an earlier run left: the scenario's inline files and its `workspace/` folder.
  * @param scenario - the scenario
  * @param workspace - the workspace folder to create
  */
 function writeWorkspace(scenario, workspace) {
+  fs.rmSync(workspace, { recursive: true, force: true });
   fs.mkdirSync(workspace, { recursive: true });
   const source = path.join(scenario.dir, "workspace");
   if (fs.existsSync(source)) fs.cpSync(source, workspace, { recursive: true });
@@ -90,6 +91,7 @@ async function runPhase(adapter, cell, phase, index) {
   const paths = { stdoutPath: path.join(cell.dir, `stdout-${index}.log`), stderrPath: path.join(cell.dir, `stderr-${index}.log`) };
   fs.writeFileSync(path.join(cell.dir, `launch-${index}.json`), JSON.stringify({ command: spec.command, args: spec.args, cwd: spec.cwd, driver: spec.driver || "plain" }, null, 2));
   const result = await runCellProcess(spec, paths, CELL_TIMEOUT_MS);
+  if (adapter.afterRun) adapter.afterRun(cell);
   return { ...result, ...paths };
 }
 
@@ -124,13 +126,13 @@ function checkCell(adapter, cell, runs) {
 }
 
 /**
- * Runs one scenario on one agent and returns its result: { status, detail, wallMs }. Status is
+ * Runs one scenario once on one agent and returns its result: { status, detail, wallMs }. Status is
  * `pass`, `fail`, `cannot_express` or `error` (the harness failed, not the agent).
  * @param scenario - the scenario
  * @param adapter - the agent adapter module
  * @param dir - the cell folder
  */
-export async function runCell(scenario, adapter, dir) {
+async function runOnce(scenario, adapter, dir) {
   const reason = adapter.cannotExpress(scenario);
   if (reason) return { status: "cannot_express", detail: reason, wallMs: 0 };
   fs.mkdirSync(dir, { recursive: true });
@@ -141,15 +143,47 @@ export async function runCell(scenario, adapter, dir) {
   try {
     cell.scenario = scenario;
     cell.server = await startScriptedModel({ script: [], requestsPath: cell.requestsPath });
-    cell.server.state.script = translateScript(adapter.name, resolveLateHook(scenario.script || [], adapter, cell), cell.workspace, adapter.FULL_TOKENS, adapter.COMPACT_REPLIES);
+    cell.server.state.script = translateScript(adapter.name, resolveLateHook(scenario.script || [], adapter, cell), cell.workspace, adapter.FULL_TOKENS, adapter.COMPACT_REPLIES, adapter.COMPACT_SKIP || 0);
     const runs = [];
     const phases = phasesOf(scenario);
     for (let i = 0; i < phases.length; i += 1) runs.push(await runPhase(adapter, cell, phases[i], i + 1));
     await cell.server.close();
     const checked = checkCell(adapter, cell, runs);
-    return { status: checked.pass ? "pass" : "fail", detail: checked.detail, wallMs: Date.now() - started, exitCodes: runs.map((r) => r.exitCode), timedOut: runs.some((r) => r.timedOut) };
+    return { status: checked.pass ? "pass" : "fail", detail: checked.detail, wallMs: Date.now() - started, info: checked.info, exitCodes: runs.map((r) => r.exitCode), timedOut: runs.some((r) => r.timedOut) };
   } catch (error) {
     try { await cell.server?.close(); } catch { /* closed */ }
     return { status: "error", detail: `harness error: ${error.stack || error}`, wallMs: Date.now() - started };
   }
+}
+
+/**
+ * Joins the results of the repeated runs of a scenario into one result. It passes only when every
+ * run passed, and `passes` and `runs` say how many did.
+ * @param results - the result of each run
+ */
+function combineRuns(results) {
+  const passes = results.filter((r) => r.status === "pass").length;
+  const first = results.find((r) => r.status !== "pass") || results[0];
+  const status = passes === results.length ? "pass" : first.status === "pass" ? "fail" : first.status;
+  const detail = passes === results.length ? results[0].detail : `${passes}/${results.length} runs passed. A failed run: ${first.detail}`;
+  return { ...first, status, detail, passes, runs: results.length, wallMs: results.reduce((sum, r) => sum + r.wallMs, 0) };
+}
+
+/**
+ * Runs one scenario on one agent. A scenario with `repeat: N` runs N times in separate cell folders next to it
+ * and passes only when all N runs pass, for behavior that depends on timing. Other scenarios run once.
+ * @param scenario - the scenario
+ * @param adapter - the agent adapter module
+ * @param dir - the cell folder
+ */
+export async function runCell(scenario, adapter, dir) {
+  const times = scenario.repeat || 1;
+  if (times <= 1) return runOnce(scenario, adapter, dir);
+  const results = [];
+  for (let i = 1; i <= times; i += 1) {
+    const result = await runOnce(scenario, adapter, `${dir}-run-${i}`);
+    if (result.status === "cannot_express") return result;
+    results.push(result);
+  }
+  return combineRuns(results);
 }

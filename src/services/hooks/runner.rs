@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::protocol::RawOutcome;
 use crate::models::hook::HookRun;
-use crate::utils::process::{kill_tree, own_process_group, spawn_byte_reader, wait_for_exit, Ending, ProcessJob};
+use crate::utils::process::{own_process_group, stop_tree, spawn_byte_reader, wait_for_exit, Ending, ProcessJob};
 
 /// The most bytes kept from a hook's stdout, and again from its stderr.
 pub const HOOK_OUTPUT_LIMIT: usize = 1_000_000;
@@ -155,10 +155,7 @@ pub fn finish(mut started: Started, timeout: Duration) -> (RawOutcome, Vec<Strin
     let left = timeout.saturating_sub(started.started.elapsed());
     let ending = wait_for_exit(&mut started.child, left.max(Duration::from_millis(1)));
     if !matches!(ending, Ending::Exited(_)) {
-        if let Some(job) = &started.job {
-            job.kill();
-        }
-        kill_tree(&mut started.child);
+        stop_tree(&mut started.child, started.job.as_ref());
     }
     let grace = Duration::from_secs(2);
     let (stdout, out_cut) = started.stdout.recv_timeout(grace).unwrap_or_default();

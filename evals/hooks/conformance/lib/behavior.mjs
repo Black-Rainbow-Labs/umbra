@@ -54,9 +54,12 @@ function withCount(reason, count) {
  * Builds the neutral answer from the fields of a behavior.
  * @param behavior - the neutral behavior
  * @param count - how many times this hook has run
+ * @param input - the JSON the hook received. With `respect_stop_hook_active` a stop hook gives no
+ * answer (success) when the input says `stop_hook_active`, which is how Claude Code guides a stop hook to end its loop
  */
-function buildAnswer(behavior, count) {
+function buildAnswer(behavior, count, input) {
   const answer = {};
+  if (behavior.respect_stop_hook_active && input && input.stop_hook_active === true) return answer;
   const blocking = behavior.block_until_count !== undefined ? count <= behavior.block_until_count : behavior.decision === "block";
   if (behavior.block_until_count !== undefined) { if (blocking) { answer.decision = "block"; answer.reason = withCount(behavior.reason || "blocked by the stop hook", count); } }
   else if (behavior.decision) { answer.decision = behavior.decision; if (behavior.reason !== undefined) answer.reason = withCount(behavior.reason, count); }
@@ -78,7 +81,7 @@ export function act(behavior, input, ctx) {
   if (behavior.exit !== undefined && behavior.exit !== 0) return { exit: behavior.exit, stdout: behavior.stdout_text || "", stderr: behavior.stderr || "", answer: null, count };
   if (behavior.non_utf8) return { exit: 0, stdout: Buffer.from([0xff, 0xfe, 0xfa, 0x0a]), stderr: "", answer: null, count };
   if (behavior.stdout_text !== undefined) return { exit: 0, stdout: behavior.stdout_text, stderr: behavior.stderr || "", answer: null, count };
-  const answer = buildAnswer(behavior, count);
+  const answer = buildAnswer(behavior, count, input);
   return { exit: 0, stdout: "", stderr: behavior.stderr || "", answer: Object.keys(answer).length ? answer : null, count, extra: { prefix: behavior.raw_prefix, unknownField: behavior.unknown_field } };
 }
 
