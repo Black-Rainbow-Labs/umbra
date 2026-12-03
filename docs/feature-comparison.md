@@ -35,7 +35,7 @@ what the suite in `evals/` measured, and says `not measured` for every other row
 | Rules that apply only to some file paths | no, only rules for every file | no | yes | no | no | not measured |
 | Context compaction | yes: mask old outputs, then summarize | no | yes | yes | yes | compaction tasks passed in 44.4% of runs |
 | Subagents | no | no | yes | yes | yes | not measured |
-| Hooks | yes, nine events, with approval for project hooks and persistent hooks. See [Hooks](hooks.md) | no | yes | yes | yes | through an extension; 47 of 48 conformance scenarios, see below |
+| Hooks | yes, nine events, with approval for project hooks and persistent hooks. See [Hooks](hooks.md) | no | yes | yes | yes | through an extension; 49 of 52 conformance scenarios, see below |
 | Plan mode | no | no | yes | not documented | yes | not measured |
 | Todo list tool | no | no | yes | yes | yes | not measured |
 | Web fetch and web search | no | no | yes | yes | yes | not measured |
@@ -64,20 +64,23 @@ browser.
 
 ## Hooks measured against Claude Code and pi
 
-`node evals/run.mjs conformance` runs 48 hook scenarios on each agent with a scripted model, so
+`node evals/run.mjs conformance` runs 52 hook scenarios on each agent with a scripted model, so
 every agent gets the same replies. pi has no command hooks, so its column comes from an extension
-written for the benchmark that follows the same rules. Umbra passes all 48 on Windows, Linux and
+written for the benchmark that follows the same rules. Umbra passes all 52 on Windows, Linux and
 macOS.
 
 | | Umbra | Claude Code 2.1.335 | pi 1.3.0 with the benchmark's extension |
 |---|---|---|---|
-| Conformance scenarios passed, of 48 | 48 | 42 | 47 |
+| Conformance scenarios passed, of 52 | 52 | 45 | 49 |
 | Of those, the four that test project hook approval | 2 of 2 | 0 of 2 | 1 of 2 |
 
 Claude Code fails three scenarios in which a hook prints text that is not valid, because it shows
 nothing about them. It passes the scenario with two hooks that both rewrite a call in 2 of 5 runs,
 because it runs matching hooks at the same time. It runs project hooks in print mode without
 asking. pi runs a changed hook definition without asking again, because it trusts a whole folder.
+In Umbra a `post_tool_use` hook set on the `edit` tool also runs after a command that wrote a
+matching file. Claude Code and pi run it only after their own edit tools, so they fail that
+scenario, and pi runs two matching hooks with the same program twice.
 
 `node evals/run.mjs hookbench` times a session of 50 commands on Windows, with release builds and
 the median of 5 runs.
