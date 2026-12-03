@@ -22,7 +22,7 @@ src/
   utils/                 paths, frontmatter, variable expansion, HTTP, terminal output,
                          the status bar, the banner, the clipboard
 tests/                   integration tests that run the real binary
-tests/golden/hooks/      the requests a session with no hooks sends, recorded on Linux and Windows
+tests/golden/hooks/      the requests a session with no hooks sends, recorded on Linux, macOS and Windows
 docs/                    the reference pages, indexed in docs/README.md
 evals/                   the eval suite that compares Umbra with pi on graded tasks
 tasks/                   the design documents
@@ -71,7 +71,7 @@ model.
 | `tests/acp.rs` | `umbra acp` driven the way an editor drives it, with every stdout line checked as JSON-RPC |
 | `tests/cli.rs` | `umbra config`, `umbra mcp enable` and `disable`, `umbra models` and `umbra session` |
 | `tests/update.rs` | `umbra update` and the fullscreen update prompt against a fake release on 127.0.0.1. Unix only |
-| `tests/hooks.rs` | The real binary with small Node hook programs and a scripted model: a session with no hooks sends the same requests as an Umbra without hooks (compared with the files in `tests/golden/hooks/`), a `pre_tool_use` deny stops only the matching call, `post_tool_use` and `stop` feedback, the limit on stop blocks, project hooks that do not run without approval, `--no-hooks`, and a hook that rewrites a file the call wrote |
+| `tests/hooks.rs` | The real binary with small Node hook programs and a scripted model: a session with no hooks sends the same requests as an Umbra without hooks (compared with the files in `tests/golden/hooks/`), a `pre_tool_use` deny stops only the matching call, `post_tool_use` and `stop` feedback, the limit on stop blocks, project hooks that do not run without approval, `--no-hooks`, a hook that rewrites a file the call wrote, a hook that runs past its timeout and is stopped, and a project hook in the terminal that runs only after the person answers yes |
 | `tests/documentation.rs` | Every page in `docs/` is in the index, every relative link works, and no page uses a phrase [the writing style](writing-style.md) bans |
 
 Two more sets are left out of a plain `cargo test` and run with `--ignored`:
@@ -104,6 +104,25 @@ same scenarios, so the hook behavior of the three can be compared.
 
 `evals/hooks/adapters/` holds one adapter for each agent. An adapter writes that agent's hook
 configuration and starts the agent.
+
+The `hooks` category of the main eval suite, in `evals/tasks/hooks/`, has 24 tasks graded by hidden
+tests. Each task has a `hooks.json` file with the hooks a team would set up for that project, and
+the hook programs in the task's `workspace/.hooks/` folder. The task prompt never mentions the
+hooks. `--hooks on` gives the agent the hooks, and `--hooks off` removes the `.hooks/` folder and
+turns the hooks off, with `--no-hooks` for Umbra and `disableAllHooks` for Claude Code. pi gets
+the hooks through the benchmark's extension. The tasks are in six groups:
+
+| Group | What the hooks do |
+|---|---|
+| A | A `post_tool_use` hook on the changed paths runs a lint or type check and returns the errors |
+| B | A `stop` hook runs the visible tests and sends the agent back while they fail |
+| C | A `pre_tool_use` hook denies a command or a path, and its reason names the allowed way |
+| D | A `session_start` or `user_prompt_submit` hook adds facts the task needs. Two tasks force a compaction and use `post_compact` |
+| E | A `pre_tool_use` hook replaces a command with a wrapped form |
+| F | A `post_tool_use` hook reformats the changed file |
+
+`node evals/run.mjs run --category hooks --hooks off` and `--hooks on` give the two arms of the
+comparison, and `node evals/run.mjs report` scores them as for any other category.
 
 ## Releasing
 
