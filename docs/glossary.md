@@ -11,6 +11,7 @@ If a word on another page is not here and should be, add it.
 | [Your setup](#your-setup) | the files Umbra reads from other tools |
 | [Sessions and context](#sessions-and-context) | what is saved, and how a long session fits in the model's window |
 | [The screen](#the-screen) | the parts of the fullscreen view |
+| [Hooks](#hooks) | commands that run at fixed points of a session |
 | [Protocols](#protocols) | MCP, ACP and the APIs Umbra talks to |
 
 ## The agent
@@ -72,6 +73,20 @@ If a word on another page is not here and should be, add it.
 | **Picker** | A list above the input line to choose from: models, modes, sessions or skills. |
 | **Status bar** | The last row of the fullscreen view: the context bar, the agent time, the cost, the model, the weekly usage and any MCP error. |
 | **Transcript** | The scrolling record of the session: your prompts, the replies, the command groups and the notices. |
+
+## Hooks
+
+See [Hooks](hooks.md) for each term in use.
+
+| Term | What it means |
+|---|---|
+| **Approval** | Your recorded yes to the hooks of one project. It is the SHA-256 of the project's hook definitions, kept in `~/.umbra/trusted-hooks.json`. A changed definition needs a new approval. |
+| **Event** | One of the nine points of a session where hooks run, such as `pre_tool_use`, `stop` or `session_end`. |
+| **Hook** | A command you configure in a `[[hooks.<event>]]` table. Umbra runs it at an event, sends it one JSON object on stdin, and reads its exit code and stdout as the answer. |
+| **Hook answer** | What a hook returns: an exit code, and optionally one JSON object on stdout. It can allow, deny or block, add text for the model, or replace a tool input or output. |
+| **Persistent hook** | A hook with `persistent = true`. Umbra starts one process the first time it matches and keeps it for the session, writing one JSON line per event to its stdin and reading one JSON line from its stdout. |
+| **Project hook** | A hook in the project's `.umbra/config.toml`. It runs only after you approve the project's hooks. |
+| **Stop hook** | A hook on the `stop` event. It can keep a turn open by returning feedback, up to `hooks.max_stop_blocks` times in a row. |
 
 ## Protocols
 

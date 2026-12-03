@@ -127,6 +127,17 @@ In the prompt, `$ARGUMENTS` and `{{args}}` become everything after the command n
 the arguments added at the end. When no command has the name, Umbra looks for a skill with that
 name.
 
+## Hooks
+
+Hooks are commands Umbra runs at fixed points of a session. They are defined in `[[hooks.<event>]]`
+tables of Umbra's own config files, in this order: `~/.umbra/config.toml`, the project's
+`.umbra/config.toml`, then each `-c` file. Umbra reads no other tool's hook files.
+
+Hooks run commands on your machine, so a hook in a repository is a command from whoever can change
+that repository. The project's `.umbra/config.toml` is the only file in a repository that defines
+hooks. Its hooks never run before you approve them, and an approval covers only the definitions it
+was given. See [Project hooks need your approval](hooks.md#project-hooks-need-your-approval).
+
 ## MCP servers
 
 See [MCP](mcp.md) for the file formats. The search order is:

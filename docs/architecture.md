@@ -25,6 +25,7 @@ flowchart TD
       PROV[providers<br/>anthropic, openai, replay]
       ENV[environment<br/>local, docker]
       MCP[mcp<br/>client and transports]
+      HOOKS[hooks and agent_hooks<br/>run the configured hook commands]
     end
     subgraph Repositories
       CFG[config_repository]
@@ -41,7 +42,8 @@ flowchart TD
     RUN --> CFG & CTX & AGENT & PROV & ENV & MCP
     INSPECT --> CTX & MCP
     CTX --> INS & SKL & CMD & MCF
-    AGENT --> PROMPT & PARSE & ASK & PROV & ENV & MCP & TRJ & COMPACT
+    AGENT --> PROMPT & PARSE & ASK & PROV & ENV & MCP & TRJ & COMPACT & HOOKS
+    RUN --> HOOKS
     COMPACT --> PROMPT & PROV
     Services --> DATA
     Repositories --> DATA
@@ -234,6 +236,25 @@ stateDiagram-v2
     FollowUp --> Done: person pressed Enter
     Exit --> Done
 ```
+
+## Hooks
+
+[Hooks](hooks.md) are commands the person configures that run at nine points of a session. Two
+parts of the services layer implement them.
+
+| File | What it does |
+|---|---|
+| `src/services/agent_hooks.rs` | The calls the loop makes. Each function belongs to one place in `agent_service.rs`: before the tool calls of a reply, after one call, when a turn would end, at a notification and at the compaction points. Each returns at once when the session has no hook for its event, so a session with no hooks runs as it did before hooks existed |
+| `src/services/hooks/` | The hook runner, `HookRunner` in `mod.rs`. `setup.rs` loads the hooks and decides which project hooks may run, `trust.rs` hashes and records the approval of project hooks, `matcher.rs` matches a hook against a tool name, a command and a file path, `runner.rs` starts a hook process and reads its answer, `persistent.rs` keeps one process for a hook with `persistent = true`, `protocol.rs` reads a hook's exit code and stdout as an answer, `events.rs` has one function for each event and combines the answers of several hooks, `render.rs` writes the text the model reads, and `cli_service.rs` serves `umbra hooks` |
+
+`src/models/hook.rs` holds the data: the events, a configured hook, the `[hooks]` settings, a hook's
+answer and the record of one run. `src/repositories/hook_repository.rs` reads the `hooks` tables
+of the config files, and the approval file `~/.umbra/trusted-hooks.json`.
+
+`run_service.rs` builds the runner when it builds the agent. A terminal run asks once about
+unapproved project hooks. A run with no terminal skips them, which includes `-t` and ACP, and
+`--trust-project-hooks` runs them for one run. Each hook run is added to the `hooks` field of the
+message it belongs to.
 
 ## Compaction
 

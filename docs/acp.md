@@ -27,7 +27,7 @@ The options of `umbra acp` go after `acp`:
 | `-m provider/model` | The model, instead of the one in `~/.umbra/config.toml` |
 | `--yolo`, `--mode confirm\|yolo\|refuse` | The mode a new session starts in. The default is `confirm`, or the config's `mode`. |
 | `-l <dollars>`, `--step-limit <n>` | Limits for each turn |
-| `-c <file>`, `--no-mcp`, `--mcp a,b`, `--no-skills`, `--no-instructions`, `--no-source` | The same as for a terminal run |
+| `-c <file>`, `--no-mcp`, `--mcp a,b`, `--no-skills`, `--no-instructions`, `--no-source`, `--no-hooks`, `--trust-project-hooks` | The same as for a terminal run |
 | `--setup` | Runs `umbra setup` in a terminal instead of serving ACP |
 
 ## Choosing a model
@@ -111,6 +111,16 @@ trajectory JSON file.
 
 A session started in an editor can be continued in a terminal with `umbra --resume <id>`, and the
 other way round.
+
+## Hooks
+
+An ACP session runs the [hooks](hooks.md) in `~/.umbra/config.toml` and in `-c` files, and
+`run_mode` in the hook input is `acp`. Nobody can be asked about the hooks in a project's
+`.umbra/config.toml`, so Umbra runs them only when they are already approved. Unapproved project
+hooks do not run, and the session shows a notice that names `umbra hooks trust`. Run
+`umbra hooks trust` in the project folder once, or start `umbra acp --trust-project-hooks`.
+
+A `pre_tool_use` hook that answers `ask` follows the session's mode.
 
 ## What Umbra does not use
 

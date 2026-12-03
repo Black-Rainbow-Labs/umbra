@@ -14,7 +14,7 @@ src/
                          commands, MCP config, sessions, trajectories
   services/              the agent loop, model providers, environments, MCP client,
                          prompt templates, compaction, sessions, the setup wizard,
-                         umbra config and umbra session, updates
+                         umbra config and umbra session, updates, hooks (services/hooks/)
   services/acp/          the ACP server: JSON-RPC, sessions, session updates
   templates/             the Jinja prompt templates
   ui/                    the fullscreen view: blocks, frame, markdown, math, Mermaid
@@ -22,6 +22,7 @@ src/
   utils/                 paths, frontmatter, variable expansion, HTTP, terminal output,
                          the status bar, the banner, the clipboard
 tests/                   integration tests that run the real binary
+tests/golden/hooks/      the requests a session with no hooks sends, recorded on Linux and Windows
 docs/                    the reference pages, indexed in docs/README.md
 evals/                   the eval suite that compares Umbra with pi on graded tasks
 tasks/                   the design documents
@@ -70,6 +71,7 @@ model.
 | `tests/acp.rs` | `umbra acp` driven the way an editor drives it, with every stdout line checked as JSON-RPC |
 | `tests/cli.rs` | `umbra config`, `umbra mcp enable` and `disable`, `umbra models` and `umbra session` |
 | `tests/update.rs` | `umbra update` and the fullscreen update prompt against a fake release on 127.0.0.1. Unix only |
+| `tests/hooks.rs` | The real binary with small Node hook programs and a scripted model: a session with no hooks sends the same requests as an Umbra without hooks (compared with the files in `tests/golden/hooks/`), a `pre_tool_use` deny stops only the matching call, `post_tool_use` and `stop` feedback, the limit on stop blocks, project hooks that do not run without approval, `--no-hooks`, and a hook that rewrites a file the call wrote |
 | `tests/documentation.rs` | Every page in `docs/` is in the index, every relative link works, and no page uses a phrase [the writing style](writing-style.md) bans |
 
 Two more sets are left out of a plain `cargo test` and run with `--ignored`:
@@ -89,6 +91,19 @@ every push to `main` and every pull request.
 
 `evals/` gives Umbra and pi the same graded tasks and compares the results. `evals/README.md` says
 how to run it, and [the eval status](../evals/STATUS.md) has the current numbers.
+
+### The hooks evals
+
+The hooks have their own evals under `evals/hooks/`. They run Umbra, Claude Code and pi through the
+same scenarios, so the hook behavior of the three can be compared.
+
+| Command | What it does |
+|---|---|
+| `node evals/run.mjs conformance [--agents umbra,claudecode,pi] [--group g] [--scenario id]` | Runs each scenario in `evals/hooks/conformance/` on each agent and writes `report.md` and `report.json`. A scenario is a `scenario.json` file in a folder named for its group, such as `block`, `stop`, `trust` or `platform` |
+| `node evals/run.mjs hookbench [--agents ...] [--arms ...] [--reps 5]` | Times a scripted session of 50 bash calls with different hook setups, using the no op hook programs in `evals/hooks/bench/`, and reports the time the hooks add |
+
+`evals/hooks/adapters/` holds one adapter for each agent. An adapter writes that agent's hook
+configuration and starts the agent.
 
 ## Releasing
 

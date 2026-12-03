@@ -47,6 +47,12 @@ flowchart TD
 6. **A reply with no action ends the turn.** The reply is the answer. Your next message is added to
    the same list, so the model still has everything it read and ran.
 
+[Hooks](hooks.md) are commands you configure that run at fixed points of this loop. A
+`pre_tool_use` hook runs after the reply is read and before step 4 asks for approval, and it can
+deny the call. A `post_tool_use` hook runs after step 4 and can add text to the observation. A
+`stop` hook runs when a reply with no action would end the turn, and it can keep the turn open. A
+session with no hooks starts no hook process.
+
 ## A few rules shape everything else
 
 - **The model has two tools: `bash` and `edit`.** It reads files with `cat`, writes new files
@@ -146,6 +152,7 @@ as little as it can, so the cache keeps matching:
 
 ## Where to go next
 
+- [Hooks](hooks.md): commands that run before and after tool calls and at seven other points.
 - [Modes](modes.md): confirm, yolo and human mode, refusing a command, and Docker.
 - [The terminal view](terminal.md): what each part of the screen shows.
 - [Architecture](architecture.md): the code behind each step.

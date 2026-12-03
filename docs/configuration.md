@@ -129,6 +129,17 @@ action_regex = ""                      # text mode; one capture group for the co
 compact_summary = ""                   # the request for a summary when the history is compacted
 compact_resume = ""                    # the message that carries the summary
 
+[hooks]                                # commands Umbra runs at fixed points of a session; see hooks.md
+enabled = true                         # false turns every hook off
+max_stop_blocks = 3                    # how many times in a row stop hooks may keep one turn open
+output_limit_chars = 4000              # the most hook text one call or event adds for the model
+
+[[hooks.pre_tool_use]]                 # one table for each hook, under the name of its event
+name = "no push"
+tool = "bash"
+command = "git push"
+run = "echo 'pushing is not allowed here' >&2; exit 2"
+
 [compaction]                           # ratios are shares of the model's context window
 enabled = true                         # --no-compact turns it off for one run
 context_window = 0                     # tokens; 0 asks the server, then a table, then 128000
@@ -182,6 +193,10 @@ detect_paths = true                    # attach image files named in a task or a
 | `sessions.auto_title` | true | After the first turn, in a terminal, Umbra sends one small request to the session's model for a title of at most 6 words and a one sentence summary, and saves both in the session list. Until then the title is the first line of the first prompt. A compaction summary replaces the summary. `sessions.auto_title = false` turns the request off. |
 | `usage.enabled` | true | Show the weekly usage bar in the status bar when the active provider uses a Claude login. Umbra polls `https://api.anthropic.com/api/oauth/usage` with the Claude Code login token at most every 180 seconds and waits longer after an HTTP 429. `usage.enabled = false` turns the polling and the bar off. |
 | `mcp.defer_tools` | `auto` | `auto` sends MCP tools by name only, with a `tool_search` tool that loads their definitions, when the definitions would take more than `mcp.defer_ratio` of the context window. `always` and `never` force it. Loaded tools are sent with every later request and loaded again on `--resume`. |
+| `hooks.enabled` | true | Run the hooks in the config files. `false` turns every hook off. `--no-hooks` does the same for one run. |
+| `hooks.max_stop_blocks` | 3 | How many times in a row `stop` hooks may keep one turn open. |
+| `hooks.output_limit_chars` | 4000 | The most characters of hook text one tool call or event adds to what the model reads. |
+| `hooks.<event>` | none | A list of `[[hooks.<event>]]` tables, one for each hook. The nine events and the keys of a hook are in [Hooks](hooks.md#configuration). |
 | `mcp.defer_ratio` | 0.1 | The share of the context window the MCP tool definitions may take before `auto` defers them. |
 | `status_bar` | true | Draw the status bar under the output in a terminal: how full the context window is, the agent time, the cost, the model, the weekly usage, and a box with the number of MCP servers that failed. `--no-status-bar` or `UMBRA_STATUS_BAR=0` turns it off for a run. |
 | `banner` | true | Draw the umbra banner when a run starts in a terminal: the logo with "by Black Rainbow Labs" under it, the version, the model, the folder, the mode, how many skills were found, and the state of the MCP servers. In the fullscreen view the header is the first block of the transcript and its rows are drawn from live state. The logo's stripes appear one at a time over about 1.4 seconds; `UMBRA_BANNER_ANIMATION=0` shows the finished logo at once. The logo goes beside the text when both fit, above the text when only the logo fits, and is left out in a terminal narrower than about 64 columns. It uses 24 bit color when `COLORTERM` is `truecolor` or `24bit`, and the nearest of the 256 colors otherwise. Never drawn into a pipe or with `--quiet`. `UMBRA_BANNER=0` turns it off and `UMBRA_BANNER=1` draws it into a pipe. |
@@ -218,6 +233,18 @@ detect_paths = true                    # attach image files named in a task or a
 
 `UMBRA_FORCE_INTERACTIVE=1` treats a piped stdin as a terminal, so a script or a test can type into
 Umbra's prompts.
+
+## Hooks
+
+A hook is a command Umbra runs before or after a tool call, when a turn ends, and at six other
+points of a session. Each hook is a `[[hooks.<event>]]` table, and the three settings above go
+under `[hooks]`. Unlike other settings, the hook lists of every config file are joined and not
+replaced: the hooks in `~/.umbra/config.toml` come first, then the project's `.umbra/config.toml`,
+then each `-c` file. Only TOML files define hooks.
+
+Hooks in the project's `.umbra/config.toml` run only after you approve them. See
+[Project hooks need your approval](hooks.md#project-hooks-need-your-approval). The keys of a hook,
+the events, and what a hook receives and answers are on the [Hooks](hooks.md) page.
 
 ## Editing settings from the command line
 

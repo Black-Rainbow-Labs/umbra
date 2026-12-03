@@ -191,6 +191,7 @@ Matching is by the start of the name first, then by any part of the name.
 | `/config` | Opens the configuration modal |
 | `/model [name]` | Opens the model picker, or switches to the named model |
 | `/mcp` | Opens the MCP panel: the servers and their state, with a checkbox for each |
+| `/hooks` | Lists this session's hooks with how many times each ran and failed. See [Hooks](hooks.md) |
 | `/mode [confirm, yolo, human]` | Switches the mode, or opens a picker |
 | `/clear` | Saves this session and starts a new one with an empty history. The old session stays in the resume list |
 | `/compact [focus]` | Summarizes the history now, keeping what `focus` names |

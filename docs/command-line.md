@@ -25,6 +25,7 @@ the environment variables Umbra reads, and the exit codes. `umbra --help` and
 | `umbra export <id> [-o file]` | Writes a saved session as a trajectory JSON file in mini-swe-agent's format, next to its journal or to the file given |
 | `umbra acp` | Runs as an ACP agent on stdin and stdout, for an editor. See [Editors and ACP](acp.md) |
 | `umbra setup [--model <m>] [--no-test] [--check-only]` | Asks for a provider and model, checks that the model answers, and saves it in `~/.umbra/config.toml`. `--check-only` checks the model named with `--model` and saves nothing |
+| `umbra hooks <command>` | Lists the hooks, runs them on a sample input, approves the project's hooks, or prints a session's hook runs: `list`, `test`, `trust`, `log`. See [below](#umbra-hooks) |
 | `umbra memory <command>` | Inspects and manages memory between sessions: `stats`, `list`, `show`, `search`, `remember`, `forget`, `reindex`, `extract`, `export`, `import`. See [Memory](memory.md#commands) |
 
 The listing commands (`instructions`, `skills`, `commands`, `mcp`, `config`, `models`, `sessions`)
@@ -48,6 +49,8 @@ take `--json`.
 | `--no-mcp`, `--mcp a,b` | Start no MCP servers, or only these |
 | `--no-memory` | Turn memory between sessions off for this run. See [Memory](memory.md) |
 | `--no-skills`, `--no-instructions` | Leave skills or instruction files out |
+| `--no-hooks` | Run no hooks in this run. See [Hooks](hooks.md) |
+| `--trust-project-hooks` | Run the hooks of the project's `.umbra/config.toml` in this run without asking, and record no approval |
 | `--no-source claude,codex,...` | Ignore one tool's files. Repeatable or comma separated |
 | `-o, --output <file>` | Also write the trajectory JSON to this file at each turn end. Without it Umbra writes only the session journal |
 | `--exit-immediately` | Exit when the turn ends instead of waiting for the next message |
@@ -139,6 +142,19 @@ runs gets `UMBRA_CONTROL_DIR`, `UMBRA_SESSION_ID` and `UMBRA_BIN` in its environ
 `umbra session` finds its own session. An ACP session has no control folder, because one ACP
 process serves many sessions. [Architecture](architecture.md#umbras-command-line-and-the-running-session)
 explains how a request reaches the session.
+
+## umbra hooks
+
+`umbra hooks` works on the hooks Umbra would load for the current folder. `--cwd <folder>` names
+another folder, and `-c <file>` adds a config file. The commands are explained in
+[Hooks](hooks.md#commands).
+
+| Command | What it does |
+|---|---|
+| `umbra hooks list` | Every hook for this folder: event, name, matcher, command, the file it is in, and whether it is trusted, approved or not approved |
+| `umbra hooks test <event> [--tool T] [--command C] [--path P]` | Runs the hooks that match a sample input, with no model, and prints what each hook received and answered. `--path` can be repeated |
+| `umbra hooks trust` | Lists the project's hooks and records your approval of them |
+| `umbra hooks log [session]` | The hook runs of the newest session, or of the session with that id |
 
 ## umbra update
 

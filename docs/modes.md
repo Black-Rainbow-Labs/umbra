@@ -45,6 +45,12 @@ The command waits on the input line. What you type decides what happens:
 
 A reply that asks for several commands asks once for all of them.
 
+## Hooks and approval
+
+A `pre_tool_use` [hook](hooks.md) runs before the approval prompt. A hook that denies a call stops
+it in every mode, and a hook that answers `allow` skips the prompt for that call. A hook that
+answers `ask` shows the prompt in a terminal also in yolo mode.
+
 ## Commands that run without asking
 
 `whitelist_actions` is a list of regular expressions matched at the start of a command. A command
