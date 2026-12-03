@@ -120,6 +120,10 @@ pub fn append_records(file: &Path, records: &[HookRunRecord]) {
         return;
     }
     let text: String = records.iter().filter_map(|r| serde_json::to_string(r).ok()).map(|line| line + "\n").collect();
+    // A session_start hook runs before the session writes anything, so the folder may not exist.
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
     let written = std::fs::OpenOptions::new().create(true).append(true).open(file).and_then(|mut handle| std::io::Write::write_all(&mut handle, text.as_bytes()));
     if let Err(error) = written {
         eprintln!("umbra: could not write the hook record {}: {error}", file.display());
