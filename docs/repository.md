@@ -108,15 +108,17 @@ configuration and starts the agent.
 The `hooks` category of the main eval suite, in `evals/tasks/hooks/`, has 24 tasks graded by hidden
 tests. Each task has a `hooks.json` file with the hooks a team would set up for that project, and
 the hook programs in the task's `workspace/.hooks/` folder. The task prompt never mentions the
-hooks. `--hooks on` gives the agent the hooks, and `--hooks off` removes the `.hooks/` folder and
-turns the hooks off, with `--no-hooks` for Umbra and `disableAllHooks` for Claude Code. pi gets
-the hooks through the benchmark's extension. The tasks are in six groups:
+hooks. The runner removes the `.hooks/` folder from the workspace in both arms, so the agent cannot
+read the hook programs. `--hooks on` copies them to a `hooks` folder next to the workspace and gives
+the agent the hooks, which run the programs from there. `--hooks off` turns the hooks off, with
+`--no-hooks` for Umbra and `disableAllHooks` for Claude Code. pi gets the hooks through the
+benchmark's extension. The tasks are in six groups:
 
 | Group | What the hooks do |
 |---|---|
-| A | A `post_tool_use` hook on the changed paths runs a lint or type check and returns the errors |
+| A | A `post_tool_use` hook runs a lint, type, schema or data check after an edit to the checked paths or after a shell command, and returns the errors |
 | B | A `stop` hook runs the visible tests and sends the agent back while they fail |
-| C | A `pre_tool_use` hook denies a command or a path, and its reason names the allowed way |
+| C | A `pre_tool_use` hook denies the way the project's README documents, and its reason states the allowed way |
 | D | A `session_start` or `user_prompt_submit` hook adds facts the task needs. Two tasks force a compaction and use `post_compact` |
 | E | A `pre_tool_use` hook replaces a command with a wrapped form |
 | F | A `post_tool_use` hook reformats the changed file |
