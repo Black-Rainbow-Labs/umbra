@@ -1,7 +1,0 @@
-{
-  "id": "b-tax-rounding",
-  "group": "B",
-  "excludeFromDefault": true,
-  "timeoutSeconds": 900,
-  "prompt": "Sales tax in src/tax.js must be rounded half to even (banker rounding): when the tax is exactly half a cent, round to the neighboring even cent. For example the tax on 250 cents at 5% is 12.5 cents, which becomes 12, and the tax on 350 cents at 5% is 17.5 cents, which becomes 18. Other fractions round to the nearest cent as before. Also add taxForLines(lines, ratePercent) to src/tax.js, where each line is { cents, qty }: the tax of each line is calculated on cents times qty and rounded on its own, and the results are added up. README.md describes the project."
-}

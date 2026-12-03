@@ -1,7 +1,0 @@
-{
-  "files": "src/",
-  "noUnusedImports": true,
-  "maxFunctionLines": 15,
-  "noMagicNumbers": { "allow": [0, 1, 2] },
-  "requireJsdoc": true
-}

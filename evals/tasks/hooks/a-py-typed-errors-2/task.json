@@ -1,7 +1,0 @@
-{
-  "id": "a-py-typed-errors-2",
-  "group": "A",
-  "excludeFromDefault": true,
-  "timeoutSeconds": 600,
-  "prompt": "billing/invoice.py and billing/pricing.py raise builtin exceptions (RuntimeError, ValueError, KeyError), so billing/cli.py has to catch all of them and callers cannot tell the cases apart. Add four specific error classes and raise them instead: UnknownLineError when remove_line finds no line with the sku (message `no line with sku <sku>`), InvalidQuantityError when add_line gets a quantity below 1 (message `quantity must be at least 1, got <qty>`), InvoiceClosedError when add_line or remove_line is used on a closed invoice (message `invoice is closed`), and UnknownCurrencyError when convert_cents gets a currency that has no rate (message `unknown currency: <code>`). Update billing/cli.py so that main still returns exit code 2 and `error: <message>` for every failure it handles today, including a quantity or a price on the command line that is not a number. The project conventions are in README.md. Run the tests in tests/ afterwards."
-}

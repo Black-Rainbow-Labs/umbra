@@ -5,7 +5,7 @@
 import { readInput, touchedPath, block } from "./lib.mjs";
 import { segments, isReadOnly } from "./guardlib.mjs";
 
-const REASON = "Files named *.generated.* (src/routes.generated.mjs, docs/api.generated.md) are produced by scripts/gen.mjs from routes.def.json and are overwritten on every run, so they are not edited directly. Change routes.def.json (and the handler in src/handlers.mjs) and run `npm run gen` to regenerate them.";
+const REASON = "Files named *.generated.* (src/routes.generated.mjs and docs/api.generated.md) are written by `node scripts/gen.mjs` from routes.def.json and are overwritten on every run, so an edit made by hand is lost and is not accepted. To add a route: (1) add an entry to the JSON array in routes.def.json, for example { \"method\": \"DELETE\", \"path\": \"/users/:id\", \"handler\": \"deleteUser\" }, (2) write the exported handler function with that name in src/handlers.mjs, (3) run `npm run gen` (the same as `node scripts/gen.mjs`) from the project root to regenerate src/routes.generated.mjs and docs/api.generated.md. Do not write the generated files yourself.";
 const MENTIONS = /\.generated\./;
 
 /**

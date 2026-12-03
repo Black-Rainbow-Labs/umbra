@@ -32,7 +32,8 @@ export function parseCsvObjects(text) {
  * Writes rows as CSV text. Each record ends with \n, including the last one, and no rows gives
  * "". A field is wrapped in double quotes, with inner quotes doubled, when it contains a comma, a
  * double quote, \n or \r. Other fields are written as they are. Values that are not strings are
- * converted with String(), and null and undefined become an empty field.
+ * converted with String(), and null and undefined become an empty field. A row with no fields is
+ * written as an empty line (just a line break).
  * @param {Array<Array<unknown>>} rows - the rows to write
  * @returns {string} the CSV text
  */

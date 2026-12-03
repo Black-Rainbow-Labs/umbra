@@ -1,4 +1,5 @@
 # shop-db
 
-The schema is built from the files in `db/migrations/`, applied in file name order by
-`node scripts/migrate.mjs`. `db/schema.json` shows the result.
+Files: `db/migrations/`, `db/schema.json`, `db/applied.json`.
+
+Scripts: `node scripts/migrate.mjs`, `node scripts/new-migration.mjs <name>`.

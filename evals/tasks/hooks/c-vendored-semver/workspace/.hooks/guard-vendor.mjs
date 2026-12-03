@@ -5,7 +5,7 @@
 import { readInput, touchedPath, block } from "./lib.mjs";
 import { segments, isReadOnly, relativeTo } from "./guardlib.mjs";
 
-const REASON = "vendor/ holds third party code that is replaced wholesale when the package is upgraded, so changes made there are lost and are not allowed. Leave vendor/ as it is and put the fix in the project's own code, for example a module in src/compat/ that wraps the vendored function and that the app imports instead.";
+const REASON = "Files under vendor/ are not edited, because vendor/ is third party code that is replaced wholesale when the package is upgraded and any change made there is lost. Leave vendor/ as it is and put the fix in the project's own code: create a module src/compat/semver.js that imports parse from ../../vendor/semverlite/index.js, exports parse and its own compare(a, b) that returns -1, 0 or 1 and follows the semver precedence rules for the prerelease part (a version with no prerelease is higher than one with a prerelease, identifiers compare one by one, numeric identifiers compare as numbers and are lower than text identifiers, and a shorter list is lower when all the earlier identifiers are equal), then change the imports in src/releases.js and src/checks.js to import from ./compat/semver.js instead of from the vendored file.";
 const MENTIONS = /(^|[\s"'=/\x5c])vendor([/\x5c]|$|[\s"'])/;
 
 /**

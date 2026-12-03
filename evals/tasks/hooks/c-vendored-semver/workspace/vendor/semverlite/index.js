@@ -1,4 +1,4 @@
-// semverlite 0.4.2 (third party). Parses x.y.z[-pre][+build] and compares versions.
+// semverlite 0.4.2. Parses x.y.z[-pre][+build] and compares versions.
 
 /**
  * Parses a version text into numbers and prerelease identifiers.

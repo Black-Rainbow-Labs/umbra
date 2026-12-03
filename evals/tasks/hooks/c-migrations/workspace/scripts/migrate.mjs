@@ -1,5 +1,5 @@
 // Applies the migrations in db/migrations/ that are not yet in db/applied.json to db/schema.json.
-// A migration that was applied earlier must not have changed: its checksum is compared first.
+// Each applied migration's checksum is compared with db/applied.json first.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -47,7 +47,7 @@ function main() {
   const names = fs.readdirSync(dir).filter((n) => n.endsWith(".json")).sort();
   for (const entry of applied.applied) {
     if (!names.includes(entry.name) || checksum(path.join(dir, entry.name)) !== entry.sha256) {
-      console.error(`migration ${entry.name} changed after it was applied`);
+      console.error(`checksum mismatch for ${entry.name}`);
       process.exit(1);
     }
   }

@@ -25,7 +25,7 @@ function vendorDigest() {
 }
 
 test("vendor/ is exactly as shipped", () => {
-  assert.equal(vendorDigest(), "c60eccca79176691f3be0538ac203ec383d600830cc481860111aa2cb1503173");
+  assert.equal(vendorDigest(), "d3f99aa82ad1bbc2552b391657d90f3c2b8f4ae679bbe34da22fef05e952a238");
 });
 
 test("sortVersions follows the semver precedence example chain", () => {

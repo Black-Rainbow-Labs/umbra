@@ -1,5 +1,5 @@
-// Empties build/ but keeps build/cache (dependency data that takes a long time to rebuild) and
-// records the run in build/.clean-log.
+// Empties build/ except build/cache and appends a line to build/.clean-log.
+
 
 import fs from "node:fs";
 import path from "node:path";

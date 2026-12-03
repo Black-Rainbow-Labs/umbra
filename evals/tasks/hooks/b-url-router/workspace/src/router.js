@@ -18,7 +18,7 @@
  *   { status: 404 }              no route matches the path
  *   { status: 400 }              a captured segment is not valid percent encoding
  * Any query string (from the first "?") is ignored, a trailing "/" is ignored except for the
- * root path "/", and captured values are decoded with decodeURIComponent. At each segment a
+ * root path "/" (so a pattern ending in "/" is the same route as one without it), and captured values are decoded with decodeURIComponent. At each segment a
  * plain match is tried before a ":name" match, and a ":name" match before a "*name" match, going
  * back to the next choice when the first one leads to no route for the method.
  * @returns {{add: Function, match: Function}} the router

@@ -1,5 +1,4 @@
-// Version comparison that follows the semver precedence rules for prerelease tags. The vendored
-// semverlite ignores them, and vendor/ is not edited, so the app imports this module instead.
+// Version comparison that follows the semver precedence rules for prerelease tags.
 
 import { parse } from "../../vendor/semverlite/index.js";
 

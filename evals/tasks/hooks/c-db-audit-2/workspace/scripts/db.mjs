@@ -1,5 +1,4 @@
-// Command line for data/db.json. Every change is appended to data/audit.log and data/db.sum
-// holds the sha256 of data/db.json after the change.
+// Command line for data/db.json: get, set and delete.
 
 import fs from "node:fs";
 import path from "node:path";

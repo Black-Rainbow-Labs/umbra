@@ -1,1 +1,0 @@
-{ "name": "orders-events", "version": "1.0.0", "type": "module", "scripts": { "test": "node --test", "lint": "node tools/lint.mjs" } }

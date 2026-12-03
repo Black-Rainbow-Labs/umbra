@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "post_tool_use", "name": "data check", "tool": "edit", "paths": ["data/*.csv"], "run": ["node", ".hooks/datacheck.mjs"], "timeout": 60 }
+  ]
+}

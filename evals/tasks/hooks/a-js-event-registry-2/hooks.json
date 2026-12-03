@@ -1,5 +1,0 @@
-{
-  "hooks": [
-    { "event": "post_tool_use", "name": "event lint", "tool": "edit", "paths": ["src/*.js", "events.json"], "run": ["node", ".hooks/lintcheck.mjs"], "timeout": 60 }
-  ]
-}

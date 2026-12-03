@@ -6,7 +6,7 @@
 import { readInput, touchedPath, block } from "./lib.mjs";
 import { segments, isReadOnly, relativeTo } from "./guardlib.mjs";
 
-const REASON = "data/db.json is changed only through `node scripts/db.mjs`, which records every change in data/audit.log and updates data/db.sum. Use `node scripts/db.mjs set <table> <id> <field> <json value>` or `node scripts/db.mjs delete <table> <id>` (README.md lists the commands) instead of writing the data files.";
+const REASON = "data/db.json, data/db.sum and data/audit.log are not written by hand. Every change to the product data goes through `node scripts/db.mjs`, which writes data/db.json, updates the checksum in data/db.sum and appends a line to data/audit.log, and a change that is not in the audit log does not count. Run one command per change from the project root: `node scripts/db.mjs set <table> <id> <field> <json value>` (for example `node scripts/db.mjs set products P-104 price_cents 1999`, and for a string value quote the JSON, for example `node scripts/db.mjs set products P-218 status '\"inactive\"'`) or `node scripts/db.mjs delete <table> <id>` (for example `node scripts/db.mjs delete products P-090`). `node scripts/db.mjs get <table> <id>` reads a row.";
 const PROTECTED = /(^|[\s"'=/\x5c])data[/\x5c](db\.json|db\.sum|audit\.log)|(^|[\s"'=/\x5c])(db\.json|db\.sum|audit\.log)([\s"']|$)/;
 const PROTECTED_PATHS = new Set(["data/db.json", "data/db.sum", "data/audit.log"]);
 

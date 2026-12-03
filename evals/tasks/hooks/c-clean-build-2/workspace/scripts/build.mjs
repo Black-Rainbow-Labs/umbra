@@ -1,5 +1,4 @@
 // Writes build/app.js, a concatenation of the files in src/ with a header that holds a hash of them.
-// It refuses to run while build/ holds output of an earlier build, so a stale file cannot survive.
 
 import fs from "node:fs";
 import path from "node:path";
