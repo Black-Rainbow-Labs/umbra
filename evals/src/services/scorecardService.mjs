@@ -88,6 +88,17 @@ function categoryRows(cards, repCards) {
 }
 
 /**
+ * Adds one pass rate row per task group, such as the groups A to F of the hooks tier, judged with
+ * the same verdict function as every other row.
+ * @param cards - { umbra, pi } scorecards over all reps
+ * @param repCards - { umbra, pi } scorecards per rep
+ */
+function groupRows(cards, repCards) {
+  const names = Object.keys(cards.umbra?.perGroup || {}).filter((name) => cards.pi?.perGroup?.[name]).sort();
+  return names.map((name) => headToHeadRow(repCards, [`perGroup.${name}.passRate`, `Group pass rate: ${name}`, true]));
+}
+
+/**
  * Paired bootstrap intervals over tasks for pass rate, mean score and reasoning tokens per rep.
  * Reported beside the band; they do not decide a verdict.
  * @param cells - every cell of the scorecard
@@ -207,7 +218,7 @@ export function headToHeadRowsFor(cells, extraPi = []) {
   const cards = Object.fromEntries(agents.map((agent) => [agent, agentScorecard(cells.filter((c) => c.result.agent === agent))]));
   const repCards = scorecardsPerRep(cells, agents);
   if (!(cards.umbra && cards.pi)) return { cards, rows: [] };
-  const rows = [...HEAD_TO_HEAD.map((metric) => headToHeadRow(repCards, metric)), ...categoryRows(cards, repCards).map((row) => withExtraPiReps(row, cells, repCards, extraPi)), ...sessionRows(cards, repCards)];
+  const rows = [...HEAD_TO_HEAD.map((metric) => headToHeadRow(repCards, metric)), ...categoryRows(cards, repCards).map((row) => withExtraPiReps(row, cells, repCards, extraPi)), ...groupRows(cards, repCards), ...sessionRows(cards, repCards)];
   return { cards, rows };
 }
 
