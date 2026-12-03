@@ -17,9 +17,10 @@ import { writeClimbRound } from "./src/services/memoryClimb.mjs";
 import { runLongMemEval } from "./src/services/longMemEval.mjs";
 import { rescoreRun } from "./src/services/memoryRescore.mjs";
 import { runConformance } from "./src/services/conformanceService.mjs";
+import { runHookbench, AGENTS as HOOKBENCH_AGENTS, ARMS as HOOKBENCH_ARMS } from "./src/services/hookbenchService.mjs";
 
 const USAGE = `usage:
-  node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name]
+  node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name] [--hooks on|off]
   node evals/run.mjs selftest [--tasks id,id] [--category x]
   node evals/run.mjs report <run id> [--compare <other run id>] [--ref <pi reference run id>] [--zero-band-ref <pi run id>]
   node evals/run.mjs report --pool <run id>,<run id> [--ref <pi reference run id>] [--zero-band-ref <pi run id>]
@@ -33,6 +34,7 @@ const USAGE = `usage:
   node evals/run.mjs climbrecord <run id> --flow <dir> --round <baseline|vN> --change <text> [--layer 1]
   node evals/run.mjs rescore <run id>
   node evals/run.mjs conformance [--agents umbra,claudecode,pi] [--group g] [--scenario id] [--run-id name]
+  node evals/run.mjs hookbench [--agents umbra,umbra-base,claudecode,pi] [--arms none,oneshot-native,oneshot-node,persistent,five,nomatch] [--reps 5] [--run-id name]
   node evals/run.mjs longmemeval [--questions 100] [--k 10] [--run-id name]
   node evals/run.mjs retrieval [--freeze-id f1] [--arm on|distractors-N] [--split train|test] [--run-id name]
   node evals/run.mjs blockscore <empty run> <full run> [--split train|test] [--config file.toml] [--label name]
@@ -53,11 +55,17 @@ async function main(argv) {
   const { command, positional, flags } = parseArgs(argv);
   if (command === "run") {
     const agents = listFlag(flags.agents) || ["umbra", "pi"];
+    if (flags.hooks && !["on", "off"].includes(flags.hooks)) throw new Error("--hooks takes on or off");
+    process.env.EVAL_HOOKS = flags.hooks || process.env.EVAL_HOOKS || "off";
     await runEval({ agents, reps: Number(flags.reps || 1), taskIds: listFlag(flags.tasks), category: flags.category || null, runId: flags["run-id"] || defaultRunId(), parallel: Number(flags.parallel || 1) });
     return 0;
   }
   if (command === "conformance") {
     await runConformance({ agents: listFlag(flags.agents) || ["umbra", "claudecode", "pi"], group: flags.group || null, scenarioId: flags.scenario || null, runId: flags["run-id"] || defaultRunId() });
+    return 0;
+  }
+  if (command === "hookbench") {
+    await runHookbench({ agents: listFlag(flags.agents) || HOOKBENCH_AGENTS, arms: listFlag(flags.arms) || HOOKBENCH_ARMS, reps: Number(flags.reps || 5), runId: flags["run-id"] || defaultRunId() });
     return 0;
   }
   if (command === "freeze") {

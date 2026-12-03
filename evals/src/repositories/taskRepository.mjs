@@ -7,7 +7,7 @@ import { readJson } from "../utils/files.mjs";
 
 export const EVALS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const TASKS_DIR = path.join(EVALS_DIR, "tasks");
-const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory"];
+const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory", "hooks"];
 
 /**
  * Loads every task, sorted by category order and then by id.
@@ -35,7 +35,8 @@ export function loadAllTasks(tasksDir = TASKS_DIR) {
 export function loadTask(dir, category) {
   const raw = readJson(path.join(dir, "task.json"));
   if (raw.id !== path.basename(dir)) throw new Error(`task id ${raw.id} does not match folder ${dir}`);
-  return { stepLimit: 60, timeoutSeconds: 300, largeFixtures: [], ...raw, category, dir };
+  const hooks = readJson(path.join(dir, "hooks.json"), null);
+  return { stepLimit: 60, timeoutSeconds: 300, largeFixtures: [], ...raw, category, dir, hooks, group: raw.group || null };
 }
 
 /**
@@ -52,7 +53,9 @@ export function selectTasks(tasks, filters) {
   }
   // The memory category is left out of a default run and runs when it is named (task-2987).
   // A memory scenario E0 dropped runs only when it is named by id.
-  return tasks.filter((task) => !task.dropped).filter((task) => (!task.excludeFromDefault || (task.category === "memory" && filters.category === "memory")) && (!filters.category || task.category === filters.category));
+  // The hooks tier is left out of a default run and runs when its category is named (task-3172).
+  const named = (task) => ["memory", "hooks"].includes(task.category) && filters.category === task.category;
+  return tasks.filter((task) => !task.dropped).filter((task) => (!task.excludeFromDefault || named(task)) && (!filters.category || task.category === filters.category));
 }
 
 /**

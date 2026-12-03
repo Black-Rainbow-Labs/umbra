@@ -221,11 +221,30 @@ pub fn kill_tree(child: &mut Child) {
     if cfg!(windows) {
         let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     } else {
-        let _ = Command::new("kill").args(["-9", &format!("-{pid}")]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        kill_group(child.id());
     }
     let _ = child.kill();
     let _ = child.wait();
 }
+
+/// Sends SIGKILL to the process group the child leads. The child was started with
+/// `own_process_group`, so its group id is its process id. The `kill` program is not used:
+/// procps-ng 4.0.4 reads `kill -9 -<pid>` so that it signals every process of the user.
+/// @param pid - the child's process id, which is also its group id
+#[cfg(unix)]
+fn kill_group(pid: u32) {
+    let Ok(group) = libc::pid_t::try_from(pid) else { return };
+    if group > 1 {
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    }
+}
+
+/// Nothing to do on Windows, where `taskkill /T` stops the tree.
+/// @param _pid - unused
+#[cfg(not(unix))]
+fn kill_group(_pid: u32) {}
 
 #[cfg(test)]
 mod tests {

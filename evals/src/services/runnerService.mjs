@@ -11,7 +11,7 @@ import { loadAllTasks, selectTasks } from "../repositories/taskRepository.mjs";
 import { cellDir, cellFinished, writeRunMeta, runDir } from "../repositories/runRepository.mjs";
 import { readJson } from "../utils/files.mjs";
 import { acquireRunLock } from "../repositories/runLock.mjs";
-import { DEFAULT_MODEL, DEFAULT_SAMPLING, IS_ANTHROPIC } from "../utils/config.mjs";
+import { DEFAULT_MODEL, DEFAULT_SAMPLING, IS_ANTHROPIC, hooksOn } from "../utils/config.mjs";
 import * as umbraAdapter from "../../agents/umbra.mjs";
 import * as piAdapter from "../../agents/pi.mjs";
 import * as claudeCodeAdapter from "../../agents/claudecode.mjs";
@@ -149,7 +149,7 @@ export async function runEval(options) {
   const versions = agentVersions(options.agents);
   const parallel = IS_ANTHROPIC ? Math.max(1, Number(options.parallel || 1)) : 1;
   checkVersionsUnchanged(options.runId, versions);
-  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, upstream: IS_ANTHROPIC ? "anthropic" : "local", parallel, versions, ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
+  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, upstream: IS_ANTHROPIC ? "anthropic" : "local", parallel, versions, hooks: hooksOn() ? "on" : "off", ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
   console.log(`run ${options.runId}: ${tasks.length} tasks x ${adapters.length} agents x ${options.reps} reps`);
   if (!IS_ANTHROPIC) {
     const ping = await waitForIdleServer(model);

@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { readJson } from "../src/utils/files.mjs";
+import { readJson, readJsonl } from "../src/utils/files.mjs";
+import { umbraHookLines } from "../hooks/tier/tierHooks.mjs";
 import { IS_ANTHROPIC, UMBRA_COMPACT_WINDOW } from "../src/utils/config.mjs";
 import { readAccessToken, cleanChildEnv } from "../src/utils/anthropicAuth.mjs";
 
@@ -46,7 +47,7 @@ export function writeHomeConfig(input) {
   const dir = path.join(input.homeDir, ".umbra");
   fs.mkdirSync(dir, { recursive: true });
   const windowLine = IS_ANTHROPIC && input.contextWindow ? [`compaction.context_window = ${UMBRA_COMPACT_WINDOW}`] : [];
-  const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...armSettings(), ...(input.memoryLines || []), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), ""].join("\n");
+  const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...armSettings(), ...(input.memoryLines || []), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), "", ...(input.hooks ? umbraHookLines(input.hooks) : []), ""].join("\n");
   fs.writeFileSync(path.join(dir, "config.toml"), toml);
 }
 
@@ -84,8 +85,21 @@ function launchEnv() {
   return withBinaryOnPath({ ...cleanChildEnv(), ...base, ANTHROPIC_AUTH_TOKEN: readAccessToken() });
 }
 
+let noHooksFlag = null;
+
 /**
- * Builds the command, arguments and environment for one Umbra phase.
+ * Tells whether the Umbra binary under test has the `--no-hooks` flag. A build from before the hooks
+ * feature does not have it and refuses a flag it does not know, so the flag is passed only when
+ * `--help` lists it. The answer is read once.
+ */
+export function umbraHasNoHooksFlag() {
+  if (noHooksFlag === null) noHooksFlag = (spawnSync(UMBRA_BIN, ["--help"], { encoding: "utf8", windowsHide: true }).stdout || "").includes("--no-hooks");
+  return noHooksFlag;
+}
+
+/**
+ * Builds the command, arguments and environment for one Umbra phase. Every run passes `--no-hooks`
+ * unless it is a hooks arm (`input.hooksOn`), so no hook reaches the numbers of the other tiers.
  * @param input - the AdapterInput
  */
 export function buildLaunch(input) {
@@ -95,12 +109,13 @@ export function buildLaunch(input) {
   // from task-2682). After the phase the adapter writes a copy with `umbra export`.
   const trajectoryPath = path.join(input.phaseDir, "trajectory.json");
   const args = ["-m", `${PROVIDER}/${input.model}`, "--yolo", "--quiet", "--no-fullscreen", "--no-status-bar", "--exit-immediately", "--no-mcp", "--no-skills", "--no-instructions", "--step-limit", String(input.stepLimit), "--cwd", input.workspaceDir];
+  if (!input.hooksOn && umbraHasNoHooksFlag()) args.push("--no-hooks");
   if (input.resume) args.push("--resume", input.resume.sessionRef);
   if (input.resume?.mode === "branch") args.push("--at", String(branchIndex(input.resume)), "--fork");
   if (input.resume?.mode === "fork") args.push("--fork");
   args.push("-t", input.prompt);
   const env = { ...launchEnv(), UMBRA_HOME_OVERRIDE: input.homeDir, ...(input.extraEnv || {}) };
-  return { command: UMBRA_BIN, args, env, cwd: input.workspaceDir, artifacts: { trajectoryPath, homeDir: input.homeDir, startedAt: Date.now() } };
+  return { command: UMBRA_BIN, args, env, cwd: input.workspaceDir, artifacts: { trajectoryPath, homeDir: input.homeDir, startedAt: Date.now(), hooksOn: Boolean(input.hooksOn) } };
 }
 
 /**
@@ -217,5 +232,32 @@ export function readArtifacts(launch) {
     trajectoryPath: file,
     agentVersion: trajectory.info?.umbra_version || null,
     memoryStats: trajectory.info?.memory || null,
+    ...(launch.artifacts.hooksOn ? countUmbraHookRuns(launch.artifacts.homeDir, trajectory.info?.session?.id, launch.artifacts.startedAt) : {}),
   };
+}
+
+/**
+ * Lists the hook record files (`<session>.traj.hooks.jsonl`) under a folder.
+ * @param dir - the folder to search
+ */
+function hookRecordFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return hookRecordFiles(full);
+    return entry.name.endsWith(".hooks.jsonl") ? [full] : [];
+  });
+}
+
+/**
+ * Counts the hook runs Umbra recorded for a phase: the records of the session's hook file that were
+ * written after the phase started, and how many of them failed or blocked.
+ * @param homeDir - the isolated home
+ * @param sessionId - the session id, or undefined
+ * @param startedAt - when the phase was launched, in ms
+ */
+function countUmbraHookRuns(homeDir, sessionId, startedAt) {
+  const files = hookRecordFiles(path.join(homeDir, ".umbra")).filter((file) => !sessionId || path.basename(file).startsWith(sessionId));
+  const rows = files.flatMap((file) => readJsonl(file)).filter((row) => (row.at || 0) * 1000 >= startedAt - 1000);
+  return { hookRuns: rows.length, hookFailures: rows.filter((r) => r.error).length, hookBlocks: rows.filter((r) => r.exit_code === 2).length };
 }

@@ -32,3 +32,12 @@ export const UMBRA_COMPACT_WINDOW = Number(process.env.EVAL_UMBRA_COMPACT_WINDOW
 // folder above its working folder, so a work root under C:/Users/<name> gave it that person's
 // ~/.claude/CLAUDE.md (task-3026). The root of the drive that holds the home folder has none.
 export const WORK_ROOT = process.env.EVAL_WORK_DIR || path.join(path.parse(os.homedir()).root, "umbra-evals-work");
+
+/**
+ * Tells whether this run is a hooks arm (task-3172). `node evals/run.mjs run --hooks on` sets
+ * `EVAL_HOOKS=on`. Umbra then runs with the task's hooks and no `--no-hooks`, Claude Code and pi get
+ * the equivalent hooks, and every other run has hooks off.
+ */
+export function hooksOn() {
+  return process.env.EVAL_HOOKS === "on";
+}

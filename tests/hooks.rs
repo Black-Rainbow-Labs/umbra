@@ -99,6 +99,7 @@ if (act === "feedback") console.log(JSON.stringify({ context: extra }));
 if (act === "context") console.log(extra);
 if (act === "exit2") { process.stderr.write(extra); process.exit(2); }
 if (act === "counted") { process.stderr.write(`${extra} ${input.blocks_so_far}`); process.exit(2); }
+if (act === "sleep") { setTimeout(() => {}, Number(extra)); }
 "#;
 
 /// A test session with hooks: a scratch folder with a work folder, a fake home and the hook
@@ -188,6 +189,19 @@ fn a_pre_tool_use_deny_stops_only_the_matching_call_and_tells_the_model_why() {
     assert_eq!(inputs[0]["input"]["hook_event_name"], "PreToolUse");
     assert_eq!(inputs[0]["input"]["tool_name"], "bash");
     assert_eq!(inputs[0]["input"]["tool_input"]["command"], "echo one > a.txt && cat a.txt");
+}
+
+#[test]
+fn a_hook_past_its_timeout_is_stopped_and_the_session_goes_on() {
+    let session = HookSession::new("hooks-timeout");
+    let config = session.hook("pre_tool_use", "tool = \"bash\"
+timeout = 1", "sleep", "30000");
+    let started = std::time::Instant::now();
+    let (output, requests) = session.run(&config, request_test_replies(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "the hook was not stopped at its timeout");
+    assert_eq!(requests.len(), 3, "the session did not go on after the timeout");
+    assert!(text(&output).contains("timed out after 1 seconds"), "{}", text(&output));
 }
 
 #[test]

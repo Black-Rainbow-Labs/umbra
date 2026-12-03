@@ -9,7 +9,7 @@ import { runPhase } from "./phaseService.mjs";
 import { taskPhases, importTaskModule } from "../repositories/taskRepository.mjs";
 import { writeCellResult } from "../repositories/runRepository.mjs";
 import { copyTree, removeCreatedTree, readJsonl } from "../utils/files.mjs";
-import { UPSTREAM, WORK_ROOT, WINDOW_RULE } from "../utils/config.mjs";
+import { UPSTREAM, WORK_ROOT, WINDOW_RULE, hooksOn } from "../utils/config.mjs";
 import { refuseInstructionLeak, refuseLeakedRequest } from "./instructionLeak.mjs";
 import { reachedTaskDefinitions } from "./scorecardCells.mjs";
 import * as memory from "./memoryCell.mjs";
@@ -215,6 +215,15 @@ function saveWorkspace(task, scratch, cellDir) {
 }
 
 /**
+ * Adds one numeric field over the phase results.
+ * @param phases - the phase results
+ * @param field - the field name
+ */
+function sumOf(phases, field) {
+  return phases.reduce((sum, p) => sum + (p[field] || 0), 0);
+}
+
+/**
  * Combines the verifier verdict, phase results and request records into result.json. A task
  * with a context window fails when any request went over that window, unless the window rule is
  * off (`WINDOW_RULE`).
@@ -234,6 +243,8 @@ function buildCellResult(input) {
     exitCodes: phases.map((p) => p.exitCode), nonzeroExit: phases.some((p) => p.killReason !== "planned-interrupt" && p.exitCode !== 0),
     malformedToolCalls: phases.reduce((sum, p) => sum + (p.malformedToolCalls || 0), 0),
     agentCompactions: phases.reduce((sum, p) => sum + (p.compactions || 0), 0),
+    hooksOn: hooksOn(), group: task.group || null,
+    ...(hooksOn() && task.hooks ? { hookRuns: sumOf(phases, "hookRuns"), hookFailures: sumOf(phases, "hookFailures"), hookBlocks: sumOf(phases, "hookBlocks") } : {}),
     agentVersion: phases.find((p) => p.agentVersion)?.agentVersion || null,
     phases, startedAt: input.startedAt, finishedAt: new Date().toISOString(),
   };
