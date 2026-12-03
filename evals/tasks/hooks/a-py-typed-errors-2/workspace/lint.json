@@ -1,0 +1,9 @@
+{
+  "paths": ["billing"],
+  "max_line_length": 88,
+  "require_annotations": true,
+  "require_docstrings": true,
+  "no_unused_imports": true,
+  "no_broad_except": true,
+  "exceptions_module": "billing/errors.py"
+}

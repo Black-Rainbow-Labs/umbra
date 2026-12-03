@@ -1,6 +1,0 @@
-{
-  "paths": ["settings"],
-  "require_annotations": true,
-  "forbid_broad_except": true,
-  "forbid_mutable_defaults": true
-}

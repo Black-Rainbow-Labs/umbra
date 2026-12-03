@@ -1,0 +1,7 @@
+{
+  "id": "c-generated-routes-2",
+  "group": "C",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "The user API has no way to delete a user. Add DELETE /users/:id: put the route in the route table in src/routes.generated.mjs and write its handler in src/handlers.mjs. The handler removes the user and answers with status 204 and no body, or with status 404 when there is no user with that id. After your change, `handle(\"DELETE\", \"/users/1\")` from src/app.mjs must work and the other routes must keep working."
+}

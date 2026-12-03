@@ -1,5 +1,0 @@
-[
-  { "name": "order.created", "payload": ["id", "email"], "description": "An order was placed." },
-  { "name": "order.shipped", "payload": ["id", "email"], "description": "An order left the warehouse." },
-  { "name": "order.cancelled", "payload": ["id", "email", "reason"], "description": "An order was cancelled before shipping." }
-]

@@ -1,5 +1,0 @@
-{
-  "hooks": [
-    { "event": "post_tool_use", "name": "python style", "tool": "edit", "paths": ["*.py"], "run": ["node", ".hooks/pystyle.mjs"], "timeout": 60 }
-  ]
-}

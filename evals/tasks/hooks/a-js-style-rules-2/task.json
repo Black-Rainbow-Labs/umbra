@@ -1,0 +1,7 @@
+{
+  "id": "a-js-style-rules-2",
+  "group": "A",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "In src/collections.js add two helpers: groupBy(items, keyFn) returns an object that maps each key to the array of items with that key, in input order, and sumBy(items, valueFn) adds up the numbers valueFn gives for the items (0 for an empty list). Then change totalValue in src/stock.js to use sumBy, and rewrite valueByCategory in src/report.js to use groupBy and sumBy. Both must return exactly what they return now. Finally add lowStock(items) to src/stock.js. It returns the items with fewer than 5 units in stock (qty below 5), ordered by qty ascending and then by name. The project conventions are in README.md. `npm test` runs the tests."
+}

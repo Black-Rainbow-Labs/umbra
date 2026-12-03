@@ -1,0 +1,1 @@
+{ "rules": ["registry-entry", "names-match", "event-constants", "event-emitted", "payload-exact"] }

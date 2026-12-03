@@ -1,8 +1,0 @@
-{
-  "files": "src/",
-  "noDefaultExport": true,
-  "requireJsdocTypes": true,
-  "importExtensions": true,
-  "noVar": true,
-  "strictEquality": true
-}

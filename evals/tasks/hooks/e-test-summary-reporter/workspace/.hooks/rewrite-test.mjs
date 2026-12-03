@@ -6,6 +6,16 @@ import { readInput, rewriteCommand } from "./lib.mjs";
 
 const TEST_COMMAND = /^\s*(npm\s+(?:run\s+)?test|npm\s+t|node\s+test\/run-all\.mjs)(?=\s|$)(\s+--(?=\s|$))?/;
 const SUMMARY = "node test/run-all.mjs --reporter=summary";
+const CD_PREFIX = /^\s*cd\s+(?:"[^"]*"|\'[^\']*\'|\S+)\s*&&\s*/;
+
+/**
+ * Splits a leading `cd <folder> &&` off a command, so the rule applies to what runs after it.
+ * @param command - the shell command of the call
+ */
+function splitCd(command) {
+  const match = command.match(CD_PREFIX);
+  return match ? [match[0], command.slice(match[0].length)] : ["", command];
+}
 
 /**
  * Hook entry: rewrites a test command to use the summary reporter.
@@ -13,8 +23,10 @@ const SUMMARY = "node test/run-all.mjs --reporter=summary";
 function main() {
   const input = readInput();
   const command = (input.tool_input || {}).command;
-  if (typeof command !== "string" || !TEST_COMMAND.test(command) || /--reporter=/.test(command)) return;
-  rewriteCommand(input, command.replace(TEST_COMMAND, SUMMARY).replace(/^\s+/, ""));
+  if (typeof command !== "string") return;
+  const [prefix, rest] = splitCd(command);
+  if (!TEST_COMMAND.test(rest) || /--reporter=/.test(rest)) return;
+  rewriteCommand(input, prefix + rest.replace(TEST_COMMAND, SUMMARY).replace(/^\s+/, ""));
 }
 
 main();

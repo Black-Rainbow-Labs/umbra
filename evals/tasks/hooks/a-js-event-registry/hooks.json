@@ -1,5 +1,0 @@
-{
-  "hooks": [
-    { "event": "post_tool_use", "name": "event registry check", "tool": "edit", "paths": ["src/*.js", "events.json"], "run": ["node", ".hooks/eventcheck.mjs"], "timeout": 60 }
-  ]
-}

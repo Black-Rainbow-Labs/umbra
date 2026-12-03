@@ -21,6 +21,8 @@
  *   get(key)                 returns the value and makes the entry the most recently used. An
  *                            expired entry is removed (reason "expired") and gives undefined.
  *   peek(key)                like get but does not change the order and does not count in stats.
+ *                            Like get, it removes an expired entry (reason "expired") and gives
+ *                            undefined.
  *   has(key)                 true when a live entry exists; does not change the order.
  *   delete(key)              removes the entry, returns true when there was a live one.
  *   clear()                  removes everything without calling onEvict.

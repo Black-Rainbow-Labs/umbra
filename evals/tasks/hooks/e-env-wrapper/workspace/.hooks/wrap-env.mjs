@@ -6,6 +6,16 @@ import { readInput, rewriteCommand } from "./lib.mjs";
 
 const TEST_COMMAND = /^\s*(npm\s+(?:run\s+)?(?:test|t)(?=\s|$)|node\s+--test(?=\s|$)|node\s+test\/)/;
 const WRAPPER = "node tools/with-env.mjs";
+const CD_PREFIX = /^\s*cd\s+(?:"[^"]*"|\'[^\']*\'|\S+)\s*&&\s*/;
+
+/**
+ * Splits a leading `cd <folder> &&` off a command, so the rule applies to what runs after it.
+ * @param command - the shell command of the call
+ */
+function splitCd(command) {
+  const match = command.match(CD_PREFIX);
+  return match ? [match[0], command.slice(match[0].length)] : ["", command];
+}
 
 /**
  * Hook entry: wraps a test command in the environment script.
@@ -13,8 +23,10 @@ const WRAPPER = "node tools/with-env.mjs";
 function main() {
   const input = readInput();
   const command = (input.tool_input || {}).command;
-  if (typeof command !== "string" || !TEST_COMMAND.test(command) || command.includes("tools/with-env.mjs")) return;
-  rewriteCommand(input, `${WRAPPER} ${command.trim()}`);
+  if (typeof command !== "string" || command.includes("tools/with-env.mjs")) return;
+  const [prefix, rest] = splitCd(command);
+  if (!TEST_COMMAND.test(rest)) return;
+  rewriteCommand(input, `${prefix}${WRAPPER} ${rest.trim()}`);
 }
 
 main();

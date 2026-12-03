@@ -1,1 +1,0 @@
-{ "name": "orders-report", "version": "1.0.0", "type": "module", "scripts": { "test": "node --test" } }

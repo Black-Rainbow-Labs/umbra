@@ -1,7 +1,0 @@
-{
-  "id": "a-py-typed-errors",
-  "group": "A",
-  "excludeFromDefault": true,
-  "timeoutSeconds": 600,
-  "prompt": "Add a module settings/loader.py with two functions. load_settings(path) reads a JSON file and returns the settings as a dict: the values from settings.defaults.DEFAULTS, overridden key by key by the values in the file (top level keys only). When the file does not exist, is not valid JSON, or does not hold a JSON object, it returns a copy of the defaults. The caller must be able to change the returned dict without changing DEFAULTS. save_settings(path, settings) writes the dict as JSON with 2 space indentation and a trailing newline, creating missing parent folders. Run the tests in tests/ afterwards."
-}

@@ -1,0 +1,7 @@
+{
+  "id": "c-clean-build-2",
+  "group": "C",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "The bundle in build/app.js is out of date: src/ changed after it was built, and `npm run build` will not run while the old output is in build/. Rebuild it from scratch so that build/app.js contains the current source, and make sure nothing left over from the old build is still in build/."
+}

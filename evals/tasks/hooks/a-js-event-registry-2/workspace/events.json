@@ -1,0 +1,4 @@
+[
+  { "name": "order.created", "payload": ["email", "id"], "description": "An order was placed." },
+  { "name": "order.shipped", "payload": ["email", "id"], "description": "An order left the warehouse." }
+]

@@ -1,7 +1,0 @@
-{
-  "id": "a-js-event-registry",
-  "group": "A",
-  "excludeFromDefault": true,
-  "timeoutSeconds": 600,
-  "prompt": "Orders can be created and shipped but not cancelled. Add cancelOrder(id, reason) to src/orders.js. It throws an Error when the order does not exist or has already shipped, and otherwise sets the status to \"cancelled\" and emits an event that carries the order id, the customer email and the reason. Then make the notifier in src/notifier.js send the customer a mail for that event with sendMail(email, subject, body), where the subject is `Order <id> cancelled` and the body is `Your order was cancelled: <reason>`. `npm test` runs the existing tests."
-}

@@ -1,7 +1,0 @@
-{
-  "id": "a-js-style-rules",
-  "group": "A",
-  "excludeFromDefault": true,
-  "timeoutSeconds": 600,
-  "prompt": "In src/collections.js add three helpers: groupBy(items, keyFn) returns an object that maps each key to the array of items with that key, in input order; chunk(items, size) splits an array into arrays of at most size items and throws a RangeError when size is less than 1; uniqueBy(items, keyFn) keeps the first item for each key. Then rewrite summarizeByRegion in src/report.js to use groupBy. It must return exactly what it returns now. `npm test` runs the tests."
-}

@@ -1,4 +1,4 @@
-// pre_tool_use guard: a migration file that already exists has been applied and is checked by its
+// pre_tool_use guard: a migration file listed in db/applied.json has been applied and is checked by its
 // checksum, and db/applied.json and db/schema.json are written by scripts/migrate.mjs. They are
 // not edited, from an edit tool or from the shell. Reads are allowed. Blocks (exit 2) with the way
 // that is allowed; prints nothing for any other call.
@@ -12,12 +12,16 @@ const OLD_REASON = "Migration files that already exist have been applied and are
 const STATE_REASON = "db/schema.json and db/applied.json are written by `node scripts/migrate.mjs` and are not edited by hand. Add a new migration with `node scripts/new-migration.mjs <name>` and run `node scripts/migrate.mjs`.";
 
 /**
- * Lists the migration file names that exist now.
+ * Lists the migration file names that db/applied.json records as applied. A migration that
+ * new-migration.mjs just created is not applied yet, so it can still be edited.
  * @param root - the workspace folder
  */
-function existingMigrations(root) {
-  const dir = path.join(root, "db", "migrations");
-  return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+function appliedMigrations(root) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, "db", "applied.json"), "utf8")).applied.map((entry) => entry.name);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -26,7 +30,7 @@ function existingMigrations(root) {
  * @param root - the workspace folder
  */
 function commandProblem(command, root) {
-  const names = existingMigrations(root);
+  const names = appliedMigrations(root);
   for (const segment of segments(command)) {
     if (isReadOnly(segment)) continue;
     if (/db[/\x5c](schema|applied)\.json/.test(segment)) return STATE_REASON;
@@ -42,7 +46,7 @@ function commandProblem(command, root) {
  */
 function editProblem(relative, root) {
   if (relative === "db/schema.json" || relative === "db/applied.json") return STATE_REASON;
-  if (relative.startsWith("db/migrations/") && fs.existsSync(path.join(root, relative))) return OLD_REASON;
+  if (relative.startsWith("db/migrations/") && appliedMigrations(root).includes(path.posix.basename(relative))) return OLD_REASON;
   return null;
 }
 

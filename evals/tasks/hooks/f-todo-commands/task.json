@@ -1,7 +1,0 @@
-{
-  "id": "f-todo-commands",
-  "group": "F",
-  "excludeFromDefault": true,
-  "timeoutSeconds": 900,
-  "prompt": "Make these seven changes to runCommand in src/commands.js, which handles the commands of a small todo list. A task is { id, text, done, priority } where priority is \"normal\" or \"high\".\n\n1. `add <text>`: when the text contains the word !high, remove that word (and the extra space), store priority \"high\", and answer `added <id>: <text> (high)`. Otherwise priority is \"normal\" and the answer is `added <id>: <text>`.\n2. `list`: show high priority tasks first, then normal ones, each group in id order. A line is `<id>. [ ] <text>` or `<id>. [x] <text>` for a done task, and a high priority task has \" !\" added at the end of its line. With no tasks the answer is `no tasks`.\n3. Add `remove <id>`: removes the task and answers `removed <id>`.\n4. Add `clear`: removes every done task and answers `cleared <n> done tasks`, or `cleared 1 done task` when n is 1.\n5. Add `rename <id> <new text>`: changes the text and answers `renamed <id>`. Without new text the answer is `usage: rename <id> <text>`.\n6. When a command names a task id that does not exist (done, remove, rename) the answer is `no such task: <id>`. An unknown command answers `unknown command: <name>`.\n7. Add `stats`: answers `<open> open, <done> done`."
-}
