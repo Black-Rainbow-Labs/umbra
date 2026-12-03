@@ -22,7 +22,7 @@
       "tool_calls": [
         {
           "tool": "bash",
-          "command": "sed -i 's/one/two/' a.txt"
+          "command": "sed -i.bak 's/one/two/' a.txt"
         }
       ]
     },
