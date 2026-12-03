@@ -76,7 +76,8 @@ MCP, confirm mode, the fullscreen view, sessions, compaction, images and ACP.
 | Fullscreen terminal view | yes | no | yes | yes | yes |
 | Resume a session | yes | no | yes | yes | yes |
 | Agent Client Protocol | yes | no | through an adapter | through an adapter | yes |
-| Subagents, hooks and plan mode | no | no | yes | yes | yes |
+| Hooks | yes | no | yes | yes | yes |
+| Subagents and plan mode | no | no | yes | yes | yes |
 
 The full table, with 39 rows and the source of each column, is in
 [Feature comparison](feature-comparison.md). How Umbra measures against pi on 61 graded tasks is in

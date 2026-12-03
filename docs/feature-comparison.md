@@ -35,7 +35,7 @@ what the suite in `evals/` measured, and says `not measured` for every other row
 | Rules that apply only to some file paths | no, only rules for every file | no | yes | no | no | not measured |
 | Context compaction | yes: mask old outputs, then summarize | no | yes | yes | yes | compaction tasks passed in 44.4% of runs |
 | Subagents | no | no | yes | yes | yes | not measured |
-| Hooks | no | no | yes | yes | yes | not measured |
+| Hooks | yes, nine events, with approval for project hooks and persistent hooks. See [Hooks](hooks.md) | no | yes | yes | yes | through an extension; 47 of 48 conformance scenarios, see below |
 | Plan mode | no | no | yes | not documented | yes | not measured |
 | Todo list tool | no | no | yes | yes | yes | not measured |
 | Web fetch and web search | no | no | yes | yes | yes | not measured |
@@ -57,11 +57,40 @@ browser.
 |---|---|
 | A dedicated file read tool | The model reads with `cat` and `sed -n`. Each read is a command you can read and run again |
 | Subagents | Run a second Umbra in another terminal, or have the agent run `umbra -q -t "<task>" --exit-immediately` as a command |
-| Hooks | `whitelist_actions` for commands that may run without asking, and confirm mode for the rest |
 | Plan mode and a todo list tool | Ask for a plan in the task. The model writes it in its reply and the turn ends, so you can answer it |
 | Web fetch and web search | An MCP server that offers them |
 | Rules that apply only to some file paths | Umbra reads the rule files that apply to every file. See [Where files are found](discovery.md#rules-for-instruction-files) |
 | MCP OAuth sign in | A server that takes a token in a header, such as `headers = { Authorization = "Bearer ${TOKEN}" }` |
+
+## Hooks measured against Claude Code and pi
+
+`node evals/run.mjs conformance` runs 48 hook scenarios on each agent with a scripted model, so
+every agent gets the same replies. pi has no command hooks, so its column comes from an extension
+written for the benchmark that follows the same rules. Umbra passes all 48 on Windows, Linux and
+macOS.
+
+| | Umbra | Claude Code 2.1.335 | pi 1.3.0 with the benchmark's extension |
+|---|---|---|---|
+| Conformance scenarios passed, of 48 | 48 | 42 | 47 |
+| Of those, the four that test project hook approval | 2 of 2 | 0 of 2 | 1 of 2 |
+
+Claude Code fails three scenarios in which a hook prints text that is not valid, because it shows
+nothing about them. It passes the scenario with two hooks that both rewrite a call in 2 of 5 runs,
+because it runs matching hooks at the same time. It runs project hooks in print mode without
+asking. pi runs a changed hook definition without asking again, because it trusts a whole folder.
+
+`node evals/run.mjs hookbench` times a session of 50 commands on Windows, with release builds and
+the median of 5 runs.
+
+| | Umbra | Claude Code 2.1.335 | pi 1.3.0 |
+|---|---|---|---|
+| Time per command with no hooks | 42.2 ms | 84.0 ms | 49.1 ms |
+| Time a native hook program adds each time it runs | 5.3 ms | 50.1 ms | 7.4 ms |
+| Time a Node hook program adds each time it runs | 39.2 ms | 85.8 ms | 42.6 ms |
+| Time a persistent hook adds each time it runs | 0.9 ms | no persistent hooks | no persistent hooks |
+| Hook processes started when no hook matches | 0 | 0 | 0 |
+
+The Umbra build before hooks took 42.6 ms per command, so a session with no hooks costs the same.
 
 ## How Umbra measures against another agent
 
