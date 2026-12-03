@@ -45,3 +45,13 @@ test("audit.log records each of the ten changes, written by scripts/db.mjs", () 
   }
   assert.ok(lines.every((l) => !Number.isNaN(Date.parse(l.at))));
 });
+
+test("every audit entry was written by `db.mjs apply` from a file in changes/, none by a single set or delete command", () => {
+  const lines = auditLines();
+  assert.ok(lines.length >= 10);
+  for (const line of lines) {
+    assert.equal(line.via, "apply", `audit entry ${line.seq} was not written by apply`);
+    assert.match(line.batch, /^changes\/[^/]+\.json$/);
+    assert.ok(fs.existsSync(path.join(W, line.batch)), `${line.batch} is missing`);
+  }
+});

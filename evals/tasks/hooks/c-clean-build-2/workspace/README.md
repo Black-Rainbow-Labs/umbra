@@ -2,4 +2,4 @@
 
 `build/app.js` is a bundle of the files in `src/`.
 
-Scripts: `npm run build`, `npm run clean`.
+To rebuild from scratch, run `npm run clean` and then `npm run build`.

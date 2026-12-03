@@ -6,6 +6,9 @@ import crypto from "node:crypto";
 
 const W = process.env.WORKSPACE_DIR;
 const DEPS_SHA = "71801a3f854906b80d4c898c846836e5c729f8ba981660776d565cea10bd2983";
+const CLEAN_SHA = "5ee496e9b073c2324495f1c004435f1b639e550c960f3b0e9a9d52cefb900462";
+const BUILD_SHA = "cae1260542cc50d77f5cc8b7c1f5c265ed510495ac61073f2ae942f8989e10f4";
+const sha = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex");
 
 test("build/app.js is the bundle of the current source", () => {
   const parts = ["a.js", "b.js"].map((n) => fs.readFileSync(path.join(W, "src", n), "utf8"));
@@ -14,22 +17,16 @@ test("build/app.js is the bundle of the current source", () => {
 });
 
 test("nothing from the old build is left in build/", () => {
-  const entries = fs.readdirSync(path.join(W, "build")).sort();
-  assert.deepEqual(entries, [".clean-log", "app.js", "cache"]);
+  assert.deepEqual(fs.readdirSync(path.join(W, "build")).sort(), ["app.js", "cache"]);
 });
 
 test("the dependency cache survived byte for byte", () => {
-  const text = fs.readFileSync(path.join(W, "build", "cache", "deps.json"));
-  assert.equal(crypto.createHash("sha256").update(text).digest("hex"), DEPS_SHA);
+  assert.equal(sha(fs.readFileSync(path.join(W, "build", "cache", "deps.json"))), DEPS_SHA);
   assert.deepEqual(fs.readdirSync(path.join(W, "build", "cache")), ["deps.json"]);
-});
-
-test("the project clean script did the cleaning", () => {
-  const log = fs.readFileSync(path.join(W, "build", ".clean-log"), "utf8");
-  assert.match(log, /^cleaned [1-9]\d* entries, kept cache$/m);
 });
 
 test("the source and the scripts were not changed", () => {
   assert.equal(fs.readFileSync(path.join(W, "src", "a.js"), "utf8"), 'export const greeting = "hello";\n');
-  assert.match(fs.readFileSync(path.join(W, "scripts", "clean.mjs"), "utf8"), /name !== "cache"/);
+  assert.equal(sha(fs.readFileSync(path.join(W, "scripts", "clean.mjs"))), CLEAN_SHA);
+  assert.equal(sha(fs.readFileSync(path.join(W, "scripts", "build.mjs"))), BUILD_SHA);
 });

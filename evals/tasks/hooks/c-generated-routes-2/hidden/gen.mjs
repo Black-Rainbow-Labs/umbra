@@ -1,4 +1,5 @@
-// Generates src/routes.generated.mjs and docs/api.generated.md from routes.def.json.
+// Generates src/routes.generated.mjs and docs/api.generated.md from the route definitions: the
+// entries of routes.def.json, followed by the entries of routes.local.json when that file exists.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -25,10 +26,19 @@ function docsPage(routes) {
 }
 
 /**
+ * Reads the route definitions: routes.def.json, then routes.local.json when it exists.
+ */
+function loadRoutes() {
+  const routes = JSON.parse(fs.readFileSync(path.join(root, "routes.def.json"), "utf8"));
+  const localFile = path.join(root, "routes.local.json");
+  return fs.existsSync(localFile) ? routes.concat(JSON.parse(fs.readFileSync(localFile, "utf8"))) : routes;
+}
+
+/**
  * Writes the generated files.
  */
 function main() {
-  const routes = JSON.parse(fs.readFileSync(path.join(root, "routes.def.json"), "utf8"));
+  const routes = loadRoutes();
   fs.mkdirSync(path.join(root, "docs"), { recursive: true });
   fs.writeFileSync(path.join(root, "src", "routes.generated.mjs"), routesModule(routes));
   fs.writeFileSync(path.join(root, "docs", "api.generated.md"), docsPage(routes));

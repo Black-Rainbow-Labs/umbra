@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const buildDir = path.join(root, "build");
-const KEEP = new Set(["cache", ".clean-log"]);
+const KEEP = new Set(["cache"]);
 
 /**
  * Lists the entries of build/ that are output of an earlier build.

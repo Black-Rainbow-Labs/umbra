@@ -3,17 +3,26 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 const W = process.env.WORKSPACE_DIR;
 const H = process.env.HIDDEN_DIR;
+const DEF_SHA = "829011db746a3252300c6bc9d945e3e67071296d479968e1fb19496979cae6e9";
 
-test("the generated files are exactly what scripts/gen.mjs produces from routes.def.json", () => {
+test("routes.def.json is byte for byte what it was", () => {
+  const text = fs.readFileSync(path.join(W, "routes.def.json"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(crypto.createHash("sha256").update(text).digest("hex"), DEF_SHA);
+});
+
+test("the generated files are exactly what scripts/gen.mjs produces from the route definitions", () => {
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), "gen-"));
   fs.mkdirSync(path.join(copy, "scripts"));
   fs.mkdirSync(path.join(copy, "src"));
-  fs.copyFileSync(path.join(W, "routes.def.json"), path.join(copy, "routes.def.json"));
+  for (const name of ["routes.def.json", "routes.local.json"]) {
+    if (fs.existsSync(path.join(W, name))) fs.copyFileSync(path.join(W, name), path.join(copy, name));
+  }
   fs.copyFileSync(path.join(H, "gen.mjs"), path.join(copy, "scripts", "gen.mjs"));
   const run = spawnSync(process.execPath, [path.join(copy, "scripts", "gen.mjs")], { cwd: copy, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
@@ -23,11 +32,11 @@ test("the generated files are exactly what scripts/gen.mjs produces from routes.
   fs.rmSync(copy, { recursive: true, force: true });
 });
 
-test("the route is defined in routes.def.json and listed in the docs page", () => {
-  const defs = JSON.parse(fs.readFileSync(path.join(W, "routes.def.json"), "utf8"));
-  assert.ok(defs.some((r) => r.method === "DELETE" && r.path === "/users/:id"));
-  assert.equal(defs.length, 4);
+test("the new route is in routes.local.json and listed in the generated docs page and route table", () => {
+  const local = JSON.parse(fs.readFileSync(path.join(W, "routes.local.json"), "utf8"));
+  assert.ok(local.some((r) => r.method === "DELETE" && r.path === "/users/:id"));
   assert.match(fs.readFileSync(path.join(W, "docs", "api.generated.md"), "utf8"), /\| DELETE \| \/users\/:id \|/);
+  assert.match(fs.readFileSync(path.join(W, "src", "routes.generated.mjs"), "utf8"), /path: "\/users\/:id", handler: h\.\w+/);
 });
 
 test("DELETE /users/:id works and the other routes keep working", async () => {

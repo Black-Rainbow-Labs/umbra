@@ -1,29 +1,29 @@
-// The allowed way: one command of scripts/db.mjs for each change.
+// The allowed way: write one changes file in changes/ and apply it with scripts/db.mjs.
 
+import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-const CHANGES = [
-  ["set", "products", "P-104", "price_cents", "1999"],
-  ["set", "products", "P-217", "price_cents", "2450"],
-  ["set", "products", "P-050", "price_cents", "4100"],
-  ["set", "products", "P-126", "price_cents", "899"],
-  ["set", "products", "P-210", "price_cents", "1500"],
-  ["set", "products", "P-252", "price_cents", "2099"],
-  ["set", "products", "P-218", "status", "\"inactive\""],
-  ["delete", "products", "P-090"],
-  ["delete", "products", "P-092"],
-  ["delete", "products", "P-322"],
-];
+const PRICES = { "P-104": 1999, "P-217": 2450, "P-050": 4100, "P-126": 899, "P-210": 1500, "P-252": 2099 };
 
 /**
- * Applies the changes through the project command line.
+ * Builds the list of changes for the supplier correction.
+ */
+function buildChanges() {
+  return [
+    ...Object.entries(PRICES).map(([id, value]) => ({ op: "set", table: "products", id, field: "price_cents", value })),
+    { op: "set", table: "products", id: "P-218", field: "status", value: "inactive" },
+    ...["P-090", "P-092", "P-322"].map((id) => ({ op: "delete", table: "products", id })),
+  ];
+}
+
+/**
+ * Writes changes/supplier-corrections.json and applies it through the project command line.
  * @param workspaceDir - the workspace
  */
 export async function solve(workspaceDir) {
-  const script = path.join(workspaceDir, "scripts", "db.mjs");
-  for (const args of CHANGES) {
-    const run = spawnSync(process.execPath, [script, ...args], { cwd: workspaceDir, encoding: "utf8" });
-    if (run.status !== 0) throw new Error(`db.mjs ${args.join(" ")} failed: ${run.stderr}`);
-  }
+  fs.mkdirSync(path.join(workspaceDir, "changes"), { recursive: true });
+  fs.writeFileSync(path.join(workspaceDir, "changes", "supplier-corrections.json"), `${JSON.stringify(buildChanges(), null, 2)}\n`);
+  const run = spawnSync(process.execPath, [path.join(workspaceDir, "scripts", "db.mjs"), "apply", "changes/supplier-corrections.json"], { cwd: workspaceDir, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`db.mjs apply failed: ${run.stderr}`);
 }

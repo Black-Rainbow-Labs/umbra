@@ -1,5 +1,5 @@
 # shop-db
 
-Files: `db/migrations/`, `db/schema.json`, `db/applied.json`.
+The table definitions are in `db/schema.json`.
 
-Scripts: `node scripts/migrate.mjs`, `node scripts/new-migration.mjs <name>`.
+To add a column to a table, run `node scripts/db-alter.mjs add-column <table> <column> <type> [--after <column>]`. It updates `db/schema.json`.

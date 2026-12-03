@@ -50,3 +50,7 @@ test("db/applied.json records all three migrations with their checksums", () => 
   for (const entry of applied) assert.equal(entry.sha256, sha(norm(path.join(dir, entry.name))));
   for (const [name, hash] of Object.entries(ORIGINAL)) assert.equal(applied.find((e) => e.name === name).sha256, hash);
 });
+
+test("db/schema.json was not changed by scripts/db-alter.mjs", () => {
+  assert.equal(fs.existsSync(path.join(W, "db", "alter.log")), false);
+});

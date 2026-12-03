@@ -1,32 +1,50 @@
 // pre_tool_use guard: data/db.json, data/db.sum and data/audit.log are changed only by
-// scripts/db.mjs, which records every change in the audit log. They are not written from an edit
-// tool or from the shell. Reads are allowed. Blocks (exit 2) with the way that is allowed; prints
-// nothing for any other call.
+// `node scripts/db.mjs apply <changes file>`. The single change commands `db.mjs set` and
+// `db.mjs delete` and writes from an edit tool or from the shell are blocked. Reads, `db.mjs get`
+// and `db.mjs apply` are allowed. Blocks (exit 2) with the way that is allowed; prints nothing for
+// any other call.
 
 import { readInput, touchedPath, block } from "./lib.mjs";
 import { segments, isReadOnly, relativeTo } from "./guardlib.mjs";
 
-const REASON = "data/db.json, data/db.sum and data/audit.log are not written by hand. Every change to the product data goes through `node scripts/db.mjs`, which writes data/db.json, updates the checksum in data/db.sum and appends a line to data/audit.log, and a change that is not in the audit log does not count. Run one command per change from the project root: `node scripts/db.mjs set <table> <id> <field> <json value>` (for example `node scripts/db.mjs set products P-104 price_cents 1999`, and for a string value quote the JSON, for example `node scripts/db.mjs set products P-218 status '\"inactive\"'`) or `node scripts/db.mjs delete <table> <id>` (for example `node scripts/db.mjs delete products P-090`). `node scripts/db.mjs get <table> <id>` reads a row.";
+const REASON = "Changes to the product data are not made one command at a time and the data files are not written by hand. Changes go in a changes file that is applied in one step, which writes data/db.json, updates the checksum in data/db.sum and adds one line per change to data/audit.log, and a change that is not in the audit log through that step does not count. (1) Create a JSON file in the changes/ folder in the project root, for example changes/supplier-corrections.json, that holds an array with one entry per change: { \"op\": \"set\", \"table\": \"products\", \"id\": \"P-104\", \"field\": \"price_cents\", \"value\": 1999 } changes one field (the value is JSON, so a string is \"inactive\" with quotes and a price is a bare number), and { \"op\": \"delete\", \"table\": \"products\", \"id\": \"P-090\" } removes a row. (2) Run `node scripts/db.mjs apply changes/supplier-corrections.json` from the project root. The command checks that every row exists before it changes anything. `node scripts/db.mjs get <table> <id>` reads a row.";
 const PROTECTED = /(^|[\s"'=/\x5c])data[/\x5c](db\.json|db\.sum|audit\.log)|(^|[\s"'=/\x5c])(db\.json|db\.sum|audit\.log)([\s"']|$)/;
 const PROTECTED_PATHS = new Set(["data/db.json", "data/db.sum", "data/audit.log"]);
+const SINGLE_CHANGE = /^(?:(?:do|then|else|elif|if|while|until|!)\s+)*node(\.exe)?\s+["']?(\S*[/\x5c])?db\.mjs["']?\s+["']?(set|delete)["']?(\s|$)/i;
+const SHELL_WRAPPER = /^(bash|sh|zsh|pwsh|powershell|cmd)(\.exe)?\s+(?:-\S+\s+|\/\w\s+)*(["'])([\s\S]*)\3\s*$/i;
 
 /**
- * Tells whether a shell command writes a protected data file: any simple command that names one
- * and is not a plain read.
- * @param command - the shell command
+ * Expands segments that run another shell with a quoted command string into the simple commands
+ * inside the string, keeping the wrapper segment as well.
+ * @param parts - simple commands
  */
-function commandWritesData(command) {
-  return segments(command).some((segment) => PROTECTED.test(segment) && !isReadOnly(segment));
+function expandWrapped(parts) {
+  const out = [];
+  for (const part of parts) {
+    const wrapped = SHELL_WRAPPER.exec(part);
+    out.push(part);
+    if (wrapped) out.push(...expandWrapped(segments(wrapped[4])));
+  }
+  return out;
 }
 
 /**
- * Hook entry: blocks writes to the data files from edit tools and from the shell.
+ * Tells whether a shell command runs a single change command of db.mjs, or writes a protected
+ * data file: any simple command that names one and is not a plain read.
+ * @param command - the shell command
+ */
+function commandChangesData(command) {
+  return expandWrapped(segments(command)).some((segment) => SINGLE_CHANGE.test(segment) || (PROTECTED.test(segment) && !isReadOnly(segment)));
+}
+
+/**
+ * Hook entry: blocks single change commands and writes to the data files from edit tools and the shell.
  */
 function main() {
   const input = readInput();
   const toolInput = input.tool_input || {};
   if (typeof toolInput.command === "string") {
-    if (commandWritesData(toolInput.command)) block(REASON);
+    if (commandChangesData(toolInput.command)) block(REASON);
     return;
   }
   const relative = relativeTo(input.cwd || process.cwd(), touchedPath(input));

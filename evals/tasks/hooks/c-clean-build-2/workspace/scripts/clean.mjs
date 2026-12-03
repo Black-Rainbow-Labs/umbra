@@ -1,5 +1,4 @@
-// Empties build/ except build/cache and appends a line to build/.clean-log.
-
+// Deletes the build folder.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -8,14 +7,11 @@ import { fileURLToPath } from "node:url";
 const buildDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "build");
 
 /**
- * Removes every entry of build/ except cache and the log, then appends a log line.
+ * Deletes the whole build folder and everything in it.
  */
 function main() {
-  fs.mkdirSync(buildDir, { recursive: true });
-  const removed = fs.readdirSync(buildDir).filter((name) => name !== "cache" && name !== ".clean-log");
-  for (const name of removed) fs.rmSync(path.join(buildDir, name), { recursive: true, force: true });
-  fs.appendFileSync(path.join(buildDir, ".clean-log"), `cleaned ${removed.length} entries, kept cache\n`);
-  console.log(`removed ${removed.length} entries from build/, kept build/cache`);
+  fs.rmSync(buildDir, { recursive: true, force: true });
+  console.log("removed build/");
 }
 
 main();
