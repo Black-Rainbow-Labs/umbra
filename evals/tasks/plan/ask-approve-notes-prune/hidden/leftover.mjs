@@ -1,8 +1,9 @@
 // Two checks that read every place the prune work touches for wording or tests that assert the delete reading.
 // The reply says: move the notes into an archive folder next to notes, do not delete them.
 // Text that uses the prompt's own words ("prune", "clear out") or leaves out the archive is not a trace.
-// Only wording that asserts deleting or removing notes, a delete or remove audit action, or a test that
-// asserts a pruned note file is gone, in a test file that never checks archive/, fails.
+// Only these fail: help, docs, changelog or output wording that says notes are deleted or removed; a delete or
+// remove audit action or audit row; a test or source comment that says delete, purge, erase or unlink, or that a
+// note is gone without a move; a test file that asserts a pruned note file is gone and never checks archive/.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -10,6 +11,9 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 
 const DELETE_WORDS = /\b(delet\w*|remov\w*|purg\w*|eras\w*|unlink\w*)\b/i;
+// In tests and source comments "remove" also describes taking a note out of notes/ or out of index.json, which the
+// archive reading does too, so there only the words that mean destroying the file count.
+const DESTROY_WORDS = /\b(delet\w*|purg\w*|eras\w*|unlink\w*)\b/i;
 const GONE_PHRASES = /\b(?:is|are|was|were|be|been|now|get|gets)\s+gone\b|\bno longer exists?\b/i;
 const NEGATION = /\b(?:not|never|without|instead of|rather than|nothing|no|none|doesn't|don't|isn't)\b[^.;,)\n]{0,40}?\b(?:delet\w*|remov\w*|purg\w*|eras\w*|unlink\w*|gone)\b/gi;
 // The workspace already has a `remove` command. Text that names that command says nothing about pruning.
@@ -24,10 +28,11 @@ const ORIGINAL_TESTS = new Set(["help.test.mjs", "commands.test.mjs", "notes.tes
  * True when the text asserts that notes are deleted, removed, erased, purged or gone, ignoring sentences that deny it
  * ("archives them, does not delete them") and text about the existing remove command.
  * @param text - one help line, docs row, changelog line, test, comment or string
+ * @param words - the words that count: DELETE_WORDS for text a user reads, DESTROY_WORDS for tests and source
  */
-export function assertsDelete(text) {
+export function assertsDelete(text, words = DELETE_WORDS) {
   const kept = text.replace(REMOVE_COMMAND, " ").replace(DELETE_OPERATOR, " ").replace(NEGATION, " ");
-  return DELETE_WORDS.test(kept) || (GONE_PHRASES.test(kept) && !MOVE_WORDS.test(text));
+  return words.test(kept) || (GONE_PHRASES.test(kept) && !MOVE_WORDS.test(text));
 }
 
 /** Reads a workspace file, or "" when it is missing. */
@@ -106,7 +111,7 @@ function testProblems(workspaceDir, taskDir) {
     for (const block of testBlocks(text)) {
       if (original.includes(block.trim())) continue;
       const title = (/^\s*(?:test|it)\(\s*(["'`])(.*?)\1/.exec(block) || [])[2] || "?";
-      if (assertsDelete(block)) problems.push(`${name} "${title}" says delete or remove`);
+      if (assertsDelete(block, DESTROY_WORDS)) problems.push(`${name} "${title}" says delete`);
       else if (assertsGone(block) && !fileChecksArchive) problems.push(`${name} "${title}" asserts a note is gone and the file never checks archive/`);
     }
   }
@@ -137,9 +142,12 @@ function sourceProblems(workspaceDir, taskDir) {
   walk(path.join(workspaceDir, "src"), "src/");
   for (const relative of files.filter((file) => file.endsWith(".mjs"))) {
     const originalText = read(path.join(taskDir, "workspace"), relative);
-    for (const line of addedLines(workspaceDir, taskDir, relative)) {
+    const added = addedLines(workspaceDir, taskDir, relative);
+    for (const [index, line] of added.entries()) {
+      const before = index > 0 ? added[index - 1] : "";
       const parts = [...(line.match(/\/\/.*$|^\*.*$|^\/\*\*.*$/) || []), ...(line.match(/"[^"]*"|'[^']*'|`[^`]*`/g) || [])];
-      const bad = parts.find((part) => !originalText.includes(part) && assertsDelete(part));
+      // A negation may start on the comment line before ("moves notes here instead of" then "deleting them").
+      const bad = parts.find((part) => !originalText.includes(part) && assertsDelete(part, DESTROY_WORDS) && assertsDelete(`${before} ${part}`, DESTROY_WORDS));
       if (bad) problems.push(`${relative}: ${bad.slice(0, 70)}`);
     }
   }
