@@ -153,7 +153,7 @@ The exit code has the meanings Claude Code gives it:
 | Exit code | Meaning |
 |---|---|
 | 0 | Success. Stdout is read as below |
-| 2 | Block. Stderr is the reason. On `pre_tool_use` the call is denied, on `stop` the turn goes on, on `user_prompt_submit` the line is refused, on `post_tool_use` stderr is feedback for the model |
+| 2 | Block. Stderr is the reason. On `pre_tool_use` the call is denied, on `stop` the turn goes on, on `user_prompt_submit` the line is refused, on `post_tool_use` stderr is feedback for the model, under a line that says a check the project runs failed and the change does not meet the rules of the project yet |
 | Any other code, a timeout, or a program that cannot start | A hook error. Umbra shows a notice with the first line of stderr that names an error, and the session goes on unless `on_error = "block"` |
 
 When stdout is one JSON object, it is the hook's answer:

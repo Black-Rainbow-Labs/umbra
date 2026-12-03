@@ -1,6 +1,10 @@
 {%- for item in items %}
 {% if not loop.first %}
 {% endif -%}
+{% if item.exit_code == 2 -%}
+[The hook "{{ item.name }}" is a check this project runs after this call. The check failed with exit code 2, so the change does not meet the project's rules yet. Its output:]
+{%- else -%}
 [The hook "{{ item.name }}" ran after this call{% if item.exit_code is not none %} and exited with code {{ item.exit_code }}{% endif %}. Its output:]
+{%- endif %}
 {{ item.text }}
 {%- endfor %}

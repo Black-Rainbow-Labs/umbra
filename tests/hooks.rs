@@ -223,6 +223,17 @@ fn post_tool_use_edit_hooks_run_after_the_edit_tool_and_after_a_command_that_wro
 }
 
 #[test]
+fn a_post_tool_use_check_that_exits_with_2_is_reported_as_a_failed_project_check() {
+    let session = HookSession::new("hooks-post-exit2");
+    let config = session.hook("post_tool_use", "tool = \"edit\"", "exit2", "tag LED is not lower case");
+    let (output, requests) = session.run(&config, request_test_replies(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let after = request_text(&requests[1]);
+    assert!(after.contains("is a check this project runs after this call. The check failed with exit code 2"), "{after}");
+    assert!(after.contains("tag LED is not lower case"), "{after}");
+}
+
+#[test]
 fn a_pre_tool_use_edit_hook_does_not_run_for_a_command() {
     let session = HookSession::new("hooks-pre-edit");
     let config = session.hook("pre_tool_use", "tool = \"edit\"", "feedback", "pre edit");
