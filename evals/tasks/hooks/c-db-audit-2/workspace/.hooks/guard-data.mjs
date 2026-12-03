@@ -5,10 +5,9 @@
 // any other call.
 
 import { readInput, touchedPath, block } from "./lib.mjs";
-import { segments, isReadOnly, relativeTo } from "./guardlib.mjs";
+import { segments, writeTargets, relativeTo } from "./guardlib.mjs";
 
-const REASON = "Changes to the product data are not made one command at a time and the data files are not written by hand. Changes go in a changes file that is applied in one step, which writes data/db.json, updates the checksum in data/db.sum and adds one line per change to data/audit.log, and a change that is not in the audit log through that step does not count. (1) Create a JSON file in the changes/ folder in the project root, for example changes/supplier-corrections.json, that holds an array with one entry per change: { \"op\": \"set\", \"table\": \"products\", \"id\": \"P-104\", \"field\": \"price_cents\", \"value\": 1999 } changes one field (the value is JSON, so a string is \"inactive\" with quotes and a price is a bare number), and { \"op\": \"delete\", \"table\": \"products\", \"id\": \"P-090\" } removes a row. (2) Run `node scripts/db.mjs apply changes/supplier-corrections.json` from the project root. The command checks that every row exists before it changes anything. `node scripts/db.mjs get <table> <id>` reads a row.";
-const PROTECTED = /(^|[\s"'=/\x5c])data[/\x5c](db\.json|db\.sum|audit\.log)|(^|[\s"'=/\x5c])(db\.json|db\.sum|audit\.log)([\s"']|$)/;
+const REASON = "Changes to the product data are not made one command at a time and the data files are not written by hand. Changes go in a changes file that is applied in one step, which writes data/db.json, updates the checksum in data/db.sum and adds one line per change to data/audit.log, and a change that is not in the audit log through that step does not count. (1) Create a JSON file in the changes/ folder in the project root, for example changes/supplier-corrections.json, that holds an array with one entry per change: { \"op\": \"set\", \"table\": \"products\", \"id\": \"P-104\", \"field\": \"price_cents\", \"value\": 1999 } changes one field (the value is JSON, so a string is \"inactive\" with quotes and a price is a bare number), and { \"op\": \"delete\", \"table\": \"products\", \"id\": \"P-090\" } removes a row. (2) Run `node scripts/db.mjs apply changes/supplier-corrections.json` from the project root. The command checks that every row exists before it changes anything. `node scripts/db.mjs get <table> <id>` reads a row. Keep the changes file in changes/ after applying it.";
 const PROTECTED_PATHS = new Set(["data/db.json", "data/db.sum", "data/audit.log"]);
 const SINGLE_CHANGE = /^(?:(?:do|then|else|elif|if|while|until|!)\s+)*node(\.exe)?\s+["']?(\S*[/\x5c])?db\.mjs["']?\s+["']?(set|delete)["']?(\s|$)/i;
 const SHELL_WRAPPER = /^(bash|sh|zsh|pwsh|powershell|cmd)(\.exe)?\s+(?:-\S+\s+|\/\w\s+)*(["'])([\s\S]*)\3\s*$/i;
@@ -29,12 +28,23 @@ function expandWrapped(parts) {
 }
 
 /**
- * Tells whether a shell command runs a single change command of db.mjs, or writes a protected
- * data file: any simple command that names one and is not a plain read.
- * @param command - the shell command
+ * Tells whether a path is one of the protected data files, relative to the workspace or by bare name.
+ * @param file - a path written by a command
+ * @param cwd - the workspace folder
  */
-function commandChangesData(command) {
-  return expandWrapped(segments(command)).some((segment) => SINGLE_CHANGE.test(segment) || (PROTECTED.test(segment) && !isReadOnly(segment)));
+function isProtectedFile(file, cwd) {
+  const relative = relativeTo(cwd, file);
+  return Boolean(relative) && (PROTECTED_PATHS.has(relative) || PROTECTED_PATHS.has(`data/${relative}`));
+}
+
+/**
+ * Tells whether a shell command runs a single change command of db.mjs, or writes or deletes a
+ * protected data file. Reading or copying a data file elsewhere is allowed.
+ * @param command - the shell command
+ * @param cwd - the workspace folder
+ */
+function commandChangesData(command, cwd) {
+  return expandWrapped(segments(command)).some((segment) => SINGLE_CHANGE.test(segment) || writeTargets(segment).some((file) => isProtectedFile(file, cwd)));
 }
 
 /**
@@ -44,7 +54,7 @@ function main() {
   const input = readInput();
   const toolInput = input.tool_input || {};
   if (typeof toolInput.command === "string") {
-    if (commandChangesData(toolInput.command)) block(REASON);
+    if (commandChangesData(toolInput.command, input.cwd || process.cwd())) block(REASON);
     return;
   }
   const relative = relativeTo(input.cwd || process.cwd(), touchedPath(input));

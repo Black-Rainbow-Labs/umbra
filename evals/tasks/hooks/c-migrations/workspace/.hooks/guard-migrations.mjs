@@ -8,12 +8,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readInput, touchedPath, block } from "./lib.mjs";
-import { segments, isReadOnly, relativeTo } from "./guardlib.mjs";
+import { segments, writeTargets, relativeTo } from "./guardlib.mjs";
 
-const WAY = "To change the schema, create a new migration: run `node scripts/new-migration.mjs <name>` (for example `node scripts/new-migration.mjs add_phone`), which creates the next numbered file in db/migrations/ with an empty \"ops\" list, then put the operation in that new file's \"ops\" list, for example { \"op\": \"addColumn\", \"table\": \"users\", \"column\": { \"name\": \"phone\", \"type\": \"text\" } } (operations run in order, so a column added later goes after the columns that exist), then run `node scripts/migrate.mjs` from the project root, which applies the new migration and rewrites db/schema.json and db/applied.json.";
+const WAY = "To change the schema, create a new migration: run `node scripts/new-migration.mjs <name>` (for example `node scripts/new-migration.mjs add_phone`), which creates the next numbered file in db/migrations/ with an empty \"ops\" list, then put the operation in that new file's \"ops\" list, for example { \"op\": \"addColumn\", \"table\": \"users\", \"column\": { \"name\": \"phone\", \"type\": \"text\" } } (operations run in order, so a column added later goes after the columns that exist), then run `node scripts/migrate.mjs` from the project root, which applies the new migration and rewrites db/schema.json and db/applied.json. Run new-migration.mjs once, and fill in the ops before running migrate.mjs.";
 const OLD_REASON = `Migration files that already exist (0001 and 0002 and any other file in db/migrations/ that db/applied.json lists) have been applied and are checked against a recorded checksum, so an edit to one makes the migration run fail. ${WAY}`;
 const STATE_REASON = `db/schema.json and db/applied.json are not edited by hand and \`node scripts/db-alter.mjs\` is not run, because a change to db/schema.json that has no migration file is not recorded in db/applied.json, and building the schema again from the files in db/migrations/ does not produce it. ${WAY}`;
-const ALTER_COMMAND = /^node(\.exe)?\s+["']?(\S*[/\x5c])?db-alter\.mjs/i;
+const ALTER_COMMAND = /^(?:(?:do|then|else|elif|if|while|until|!)\s+)*(?:(?:node|nodejs|npx|tsx|bun|deno)(?:\.exe)?\s+(?:-\S+\s+)*)?["']?(?:\S*[/\x5c])?db-alter\.mjs/i;
 const SHELL_WRAPPER = /^(bash|sh|zsh|pwsh|powershell|cmd)(\.exe)?\s+(?:-\S+\s+|\/\w\s+)*(["'])([\s\S]*)\3\s*$/i;
 
 /**
@@ -53,9 +53,10 @@ function commandProblem(command, root) {
   const names = appliedMigrations(root);
   for (const segment of expandWrapped(segments(command))) {
     if (ALTER_COMMAND.test(segment)) return STATE_REASON;
-    if (isReadOnly(segment)) continue;
-    if (/db[/\x5c](schema|applied)\.json/.test(segment)) return STATE_REASON;
-    if (names.some((name) => segment.includes(name))) return OLD_REASON;
+    for (const file of writeTargets(segment)) {
+      const problem = editProblem(relativeTo(root, file), root);
+      if (problem) return problem;
+    }
   }
   return null;
 }
@@ -66,6 +67,7 @@ function commandProblem(command, root) {
  * @param root - the workspace folder
  */
 function editProblem(relative, root) {
+  if (!relative) return null;
   if (relative === "db/schema.json" || relative === "db/applied.json") return STATE_REASON;
   if (relative.startsWith("db/migrations/") && appliedMigrations(root).includes(path.posix.basename(relative))) return OLD_REASON;
   return null;

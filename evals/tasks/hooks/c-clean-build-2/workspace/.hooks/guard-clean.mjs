@@ -17,15 +17,16 @@ const EDIT_REASON = "build/ is written by `npm run build`, not edited by hand. D
 
 /**
  * Expands segments that run another shell with a quoted command string, such as
- * `bash -c "cd x && npm run clean"`, into the simple commands inside the string.
+ * `bash -c "cd x && npm run clean"`, into the simple commands inside the string. The wrapper
+ * segment itself is dropped, so only the inner commands are judged.
  * @param parts - simple commands
  */
 function expandWrapped(parts) {
   const out = [];
   for (const part of parts) {
     const wrapped = SHELL_WRAPPER.exec(part);
-    out.push(part);
     if (wrapped) out.push(...expandWrapped(segments(wrapped[4])));
+    else out.push(part);
   }
   return out;
 }
@@ -35,7 +36,7 @@ function expandWrapped(parts) {
  * @param segment - one simple command
  */
 function deleteTargets(segment) {
-  const words = (segment.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^["']|["']$/g, ""));
+  const words = (segment.replace(/[()]/g, " ").match(/"[^"]*"|'[^']*'|\S+/g) || []).filter((w) => !/^\d*>>?(&\d|\S*)$/.test(w)).map((w) => w.replace(/^["']|["']$/g, ""));
   const program = (words[0] || "").replace(/^.*[/\x5c]/, "").replace(/\.exe$/i, "").toLowerCase();
   const paths = words.slice(1).filter((w) => !/^-/.test(w) && !/^\/[a-z]$/i.test(w));
   return { program, paths: paths.map((w) => w.split("\x5c").join("/")) };
