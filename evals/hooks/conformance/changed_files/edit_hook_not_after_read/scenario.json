@@ -1,0 +1,45 @@
+{
+  "id": "edit_hook_not_after_read",
+  "group": "changed_files",
+  "title": "a command that changes no file does not run a post_tool_use edit hook",
+  "prompt": "Run the scripted task.",
+  "files": {
+    "a.txt": "one\n"
+  },
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "EDIT-HOOK-FIRED"
+      },
+      "matcher": {
+        "tool": "edit"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "cat a.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "completed"
+    }
+  ],
+  "paths_through_bash": true
+}

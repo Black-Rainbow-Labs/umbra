@@ -36,10 +36,13 @@ export function scriptKindOf(hook) {
  * @param form - umbra, claudecode or pi
  * @param selfFilter - true when the agent cannot match changed paths itself, so the hook program must
  * @param overrides - fields that replace the spec's own, for a helper hook that is not logged
+ * A hook with `spec_name` writes the spec of the hook it names, so the two run the same program.
  */
 export function writeSpec(cell, hook, form, selfFilter, overrides = {}) {
   fs.mkdirSync(path.join(cell.dir, "hooks"), { recursive: true });
-  const spec = { name: hook.name, event: hook.event, behavior: hook.behavior || {}, log: cell.hookLog, state: path.join(cell.stateDir, hook.name), form, ...overrides };
+  // `spec_name` makes a hook share another hook's spec file, so both start the same program.
+  const name = hook.spec_name || hook.name;
+  const spec = { name, event: hook.event, behavior: hook.behavior || {}, log: cell.hookLog, state: path.join(cell.stateDir, name), form, ...overrides };
   if (selfFilter && hook.matcher?.paths) spec.paths = hook.matcher.paths;
   if (selfFilter && hook.when_changed) spec.whenChanged = true;
   const file = path.join(cell.dir, "hooks", `${spec.name}.spec.json`);

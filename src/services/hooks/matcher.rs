@@ -22,6 +22,9 @@ pub struct MatchSubject<'a> {
     pub command: Option<&'a str>,
     /// The files changed, or about to change, relative to the project with forward slashes.
     pub paths: &'a [String],
+    /// True for a bash call that has run and changed files. A `tool` matcher that matches `edit`
+    /// also matches such a call, because in Umbra a command that writes a file is an edit too.
+    pub command_wrote: bool,
 }
 
 impl CompiledMatcher {
@@ -38,12 +41,14 @@ impl CompiledMatcher {
     }
 
     /// True when the event matches every matcher the hook has. A hook with no matcher matches
-    /// every event of its kind. `command` only matches bash calls, and `paths` matches when any
+    /// every event of its kind. `tool` matches the tool name, and also `edit` when the call is a
+    /// command that changed files. `command` only matches bash calls, and `paths` matches when any
     /// changed file matches any glob.
     /// @param subject - what the event offers
     pub fn matches(&self, subject: &MatchSubject) -> bool {
         if let Some(tool) = &self.tool {
-            if !subject.tool.is_some_and(|name| tool.is_match(name)) {
+            let named = subject.tool.is_some_and(|name| tool.is_match(name));
+            if !named && !(subject.command_wrote && tool.is_match("edit")) {
                 return false;
             }
         }

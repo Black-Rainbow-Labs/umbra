@@ -223,12 +223,12 @@ impl HookRunner {
     /// @param skip_unchanged - true when the turn changed no file
     fn run_stop_hooks(&mut self, extra: Value, changed: &[String], skip_unchanged: bool) -> Vec<Answered> {
         if !skip_unchanged {
-            return self.run_event(HookEvent::Stop, &MatchSubject { tool: None, command: None, paths: changed }, extra, changed);
+            return self.run_event(HookEvent::Stop, &MatchSubject { tool: None, command: None, paths: changed, command_wrote: false }, extra, changed);
         }
         let saved: Vec<bool> = self.hooks.iter().map(|h| h.spec.when_changed).collect();
         let hidden: Vec<usize> = saved.iter().enumerate().filter(|(_, w)| **w).map(|(i, _)| i).collect();
         let events: Vec<_> = hidden.iter().map(|&i| std::mem::replace(&mut self.hooks[i].spec.event, HookEvent::SessionEnd)).collect();
-        let answers = self.run_event(HookEvent::Stop, &MatchSubject { tool: None, command: None, paths: changed }, extra, changed);
+        let answers = self.run_event(HookEvent::Stop, &MatchSubject { tool: None, command: None, paths: changed, command_wrote: false }, extra, changed);
         for (&i, event) in hidden.iter().zip(events) {
             self.hooks[i].spec.event = event;
         }

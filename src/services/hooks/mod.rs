@@ -239,6 +239,7 @@ impl HookRunner {
     /// @param changed - the files the event concerns, for `UMBRA_CHANGED_FILES`
     pub fn run_event(&mut self, event: HookEvent, subject: &MatchSubject, extra: Value, changed: &[String]) -> Vec<Answered> {
         let matching: Vec<usize> = self.hooks.iter().enumerate().filter(|(_, h)| h.spec.event == event && h.matcher.matches(subject)).map(|(i, _)| i).collect();
+        let matching = first_of_each_run(&self.hooks, matching);
         if matching.is_empty() {
             return Vec::new();
         }
@@ -452,4 +453,18 @@ pub fn native(path: &Path) -> String {
 /// @param path - the path
 fn shell_quote(path: &str) -> String {
     if path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:\\".contains(c)) { path.to_string() } else { format!("'{}'", path.replace('\'', "'\\''")) }
+}
+
+/// Keeps the first of the matching hooks that run the same program, so two hooks with the same
+/// `run` that match one event start the program once.
+/// @param hooks - every hook of the session
+/// @param matching - the indexes of the hooks that match, in configuration order
+fn first_of_each_run(hooks: &[ActiveHook], matching: Vec<usize>) -> Vec<usize> {
+    let mut kept: Vec<usize> = Vec::new();
+    for index in matching {
+        if !kept.iter().any(|&k| hooks[k].spec.run == hooks[index].spec.run) {
+            kept.push(index);
+        }
+    }
+    kept
 }

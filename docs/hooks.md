@@ -65,7 +65,7 @@ Each hook is one `[[hooks.<event>]]` table. Hooks from every config file are joi
 |---|---|---|
 | `name` | the event and its place in the list | The name messages and records use |
 | `run` | required | A list such as `["node", "check.mjs"]` starts the program with no shell. A string runs in the bash tool's shell with no profile and no rc file |
-| `tool` | every tool | A regular expression for the tool name, matched case insensitively against the whole name: `bash`, `edit`, or `mcp__<server>__<tool>`. `bash\|edit` matches both |
+| `tool` | every tool | A regular expression for the tool name, matched case insensitively against the whole name: `bash`, `edit`, or `mcp__<server>__<tool>`. `bash\|edit` matches both. For `post_tool_use`, a bash command that changed files also counts as an `edit`, so `tool = "edit"` runs after a command that wrote a file |
 | `command` | every command | A regular expression searched for in the bash command |
 | `paths` | every file | Globs for the files the call concerns: the `edit` path, or the files a command changed. A glob with no `/` matches the file name in any folder |
 | `timeout` | `60` | Seconds before the hook is stopped. A hook that runs out of time is a hook error |
@@ -73,6 +73,14 @@ Each hook is one `[[hooks.<event>]]` table. Hooks from every config file are joi
 | `background` | `false` | Start the hook and do not wait for it. Its answer has no effect |
 | `persistent` | `false` | Keep one process for the session. See [Persistent hooks](#persistent-hooks) |
 | `when_changed` | `false` | For `stop`: run only when the turn changed a file |
+
+A `post_tool_use` hook with `tool = "edit"` can run after a bash command. Its input then has
+`tool_name` set to `bash` and `tool_input` set to the command, so the hook reads the files from
+`tool_response.changed_files` instead of a path in `tool_input`. A `pre_tool_use` hook runs before
+the command, when the changed files are not known, so a `pre_tool_use` hook that has to stop a write
+made by a command needs `tool = "bash"` with `command`.
+
+When two hooks of the same event match one call and have the same `run`, the program runs once.
 
 Three settings in `[hooks]` apply to every hook:
 

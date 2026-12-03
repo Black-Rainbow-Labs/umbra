@@ -1,0 +1,50 @@
+{
+  "id": "edit_hook_not_outside_paths",
+  "group": "changed_files",
+  "title": "a command that writes a file outside paths does not run a post_tool_use edit hook",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "EDIT-HOOK-FIRED"
+      },
+      "matcher": {
+        "tool": "edit",
+        "paths": [
+          "**/*.py"
+        ]
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "printf 'two\n' > c.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "c.txt",
+      "contains": "two"
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "completed"
+    }
+  ],
+  "paths_through_bash": true
+}

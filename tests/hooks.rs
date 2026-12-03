@@ -207,18 +207,30 @@ timeout = 1", "sleep", "30000");
 }
 
 #[test]
-fn post_tool_use_feedback_is_added_after_the_tool_result() {
+fn post_tool_use_edit_hooks_run_after_the_edit_tool_and_after_a_command_that_wrote_a_file() {
     let session = HookSession::new("hooks-post");
     let config = session.hook("post_tool_use", "tool = \"edit\"\npaths = [\"*.txt\"]", "feedback", "lint found nothing");
     let (output, requests) = session.run(&config, request_test_replies(), &[]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
-    let third = request_text(&requests[2]);
-    assert!(third.contains("lint found nothing"), "{third}");
-    assert!(!request_text(&requests[1]).contains("lint found nothing"), "feedback was added to the bash result");
+    assert!(!request_text(&requests[0]).contains("lint found nothing"), "feedback came before any tool ran");
+    assert!(request_text(&requests[1]).contains("lint found nothing"), "the edit hook did not run after the command that wrote a.txt");
     let inputs = session.inputs();
-    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs.len(), 2, "{inputs:?}");
+    assert_eq!(inputs[0]["input"]["tool_name"], "bash");
+    assert_eq!(inputs[0]["input"]["tool_response"]["changed_files"], json!(["a.txt"]));
+    assert_eq!(inputs[1]["input"]["tool_name"], "edit");
+    assert_eq!(inputs[1]["env"]["changed"], "a.txt");
+}
+
+#[test]
+fn a_pre_tool_use_edit_hook_does_not_run_for_a_command() {
+    let session = HookSession::new("hooks-pre-edit");
+    let config = session.hook("pre_tool_use", "tool = \"edit\"", "feedback", "pre edit");
+    let (output, _) = session.run(&config, request_test_replies(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let inputs = session.inputs();
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
     assert_eq!(inputs[0]["input"]["tool_name"], "edit");
-    assert_eq!(inputs[0]["env"]["changed"], "a.txt");
 }
 
 #[test]

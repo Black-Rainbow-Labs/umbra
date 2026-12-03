@@ -121,7 +121,8 @@ fn test_hooks(loaded: &LoadedHooks, root: &Path, extra_files: &[PathBuf], sample
     let launch = Launch { cwd: root.to_path_buf(), env: config.environment.env.clone(), shell: if config.environment.shell.is_empty() { crate::services::environment::local::find_default_shell() } else { config.environment.shell.clone() } };
     let mut runner = HookRunner::new(loaded.hooks.clone(), config.hooks.clone(), session, launch);
     let tool = tool.map(String::from).or_else(|| command.map(|_| "bash".to_string()));
-    let subject = MatchSubject { tool: tool.as_deref(), command, paths };
+    let command_wrote = event == HookEvent::PostToolUse && tool.as_deref() == Some("bash") && !paths.is_empty();
+    let subject = MatchSubject { tool: tool.as_deref(), command, paths, command_wrote };
     let extra = sample_input(event, tool.as_deref(), command, paths);
     println!("input fields for {}:\n{}", event.key(), serde_json::to_string_pretty(&extra)?);
     let answers = runner.run_event(event, &subject, extra, paths);

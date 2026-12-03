@@ -1,0 +1,55 @@
+{
+  "id": "edit_hook_after_command_write",
+  "group": "changed_files",
+  "title": "a command that writes a matching file runs a post_tool_use edit hook",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "EDIT-HOOK-FIRED"
+      },
+      "matcher": {
+        "tool": "edit",
+        "paths": [
+          "**/*.py"
+        ]
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "printf 'x = 1\n' > b.py"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "b.py",
+      "contains": "x = 1"
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "request_text",
+      "text": "EDIT-HOOK-FIRED",
+      "where": "last_main"
+    },
+    {
+      "type": "completed"
+    }
+  ],
+  "paths_through_bash": true
+}

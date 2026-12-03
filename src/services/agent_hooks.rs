@@ -128,7 +128,7 @@ impl Agent {
     fn pre_hook_for(&mut self, action: &Action) -> PreToolOutcome {
         let (tool, command, paths) = action_subject(action);
         let paths = relative_paths(&self.parts.cwd, &paths);
-        let subject = MatchSubject { tool: Some(&tool), command: command.as_deref(), paths: &paths };
+        let subject = MatchSubject { tool: Some(&tool), command: command.as_deref(), paths: &paths, command_wrote: false };
         self.parts.hooks.pre_tool_use(&subject, &action_input(action), action.tool_call_id().unwrap_or(""))
     }
 
@@ -181,7 +181,8 @@ impl Agent {
             paths = changed_paths(&observation.changed);
         }
         let paths = relative_paths(&self.parts.cwd, &paths);
-        let subject = MatchSubject { tool: Some(&tool), command: command.as_deref(), paths: &paths };
+        let command_wrote = matches!(action, Action::Bash { .. }) && !paths.is_empty();
+        let subject = MatchSubject { tool: Some(&tool), command: command.as_deref(), paths: &paths, command_wrote };
         let response = json!({ "output": observation.output, "returncode": observation.returncode, "duration_ms": observation.duration_ms, "changed_files": paths, "timed_out": observation.exception_info.contains("timed out") });
         let before = file_stamps(&self.parts.cwd, &paths);
         let outcome = self.parts.hooks.post_tool_use(&subject, &action_input(action), action.tool_call_id().unwrap_or(""), response);
