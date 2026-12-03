@@ -3,14 +3,58 @@
 
 import path from "node:path";
 
-const READERS = new Set(["cat", "ls", "dir", "head", "tail", "grep", "rg", "diff", "wc", "type", "find", "stat", "sha256sum", "md5sum", "file", "get-content", "select-string", "tree"]);
+const READERS = new Set(["cat", "ls", "dir", "head", "tail", "grep", "rg", "diff", "wc", "type", "find", "stat", "sha256sum", "md5sum", "file", "get-content", "select-string", "tree", "cd", "pwd", "echo", "sed", "awk", "jq", "sort", "uniq", "less", "more", "column"]);
+const KEYWORDS = /^(?:(?:do|then|else|elif|if|while|until|!)\s+)+/;
+const HEADERS = new Set(["for", "done", "fi", "esac"]);
+const GIT_READS = new Set(["diff", "show", "log", "status", "blame", "ls-files"]);
+const INTERPRETER_WRITES = /write|append|unlink|rename|copyFile|\brm\b|mkdir|open\([^)]*['"][wax]|createWriteStream|truncate|(?<![=-])>/i;
 
 /**
- * Splits a shell command into its simple commands at &&, ||, ;, | and line breaks.
+ * Splits a shell command into its simple commands at &&, ||, ;, | and line breaks. A separator
+ * inside single or double quotes does not split, so `bash -c "a && b"` stays one command.
  * @param command - the full command text
  */
 export function segments(command) {
-  return String(command || "").split(/&&|\|\||;|\||\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const text = String(command || "");
+  const parts = [];
+  let current = "";
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      current += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    const separator = separatorLengthAt(text, i);
+    if (separator > 0) {
+      parts.push(current);
+      current = "";
+      i += separator - 1;
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts.map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * Returns the length of the command separator that starts at an index (&&, ||, ;, |, or a line
+ * break), or 0 when none starts there.
+ * @param text - the full command text
+ * @param index - the position to check
+ */
+function separatorLengthAt(text, index) {
+  const two = text.slice(index, index + 2);
+  if (two === "&&" || two === "||" || two === "\r\n") return 2;
+  const one = text[index];
+  return one === ";" || one === "|" || one === "\n" ? 1 : 0;
 }
 
 /**
@@ -18,17 +62,27 @@ export function segments(command) {
  * @param segment - one simple command
  */
 export function hasRedirect(segment) {
-  const cleaned = segment.replace(/\d?>&\d/g, "").replace(/\d?>>?\s*(\/dev\/null|nul)\b/gi, "");
+  const cleaned = segment.replace(/=>/g, "").replace(/\d?>&\d/g, "").replace(/\d?>>?\s*(\/dev\/null|nul)\b/gi, "");
   return />/.test(cleaned);
 }
 
 /**
- * Tells whether a simple command only reads: its program is a known reader and it does not redirect.
+ * Tells whether a simple command only reads: its program is a known reader, a git command that
+ * only inspects, or node or python running code that shows no sign of writing, and it does not
+ * redirect. Shell keywords in front of it (do, then, if) are skipped, and a `for ... in` header or
+ * a `done` only lists words.
  * @param segment - one simple command
  */
 export function isReadOnly(segment) {
-  const program = segment.split(/\s+/)[0].replace(/^.*[\/]/, "").toLowerCase();
-  return READERS.has(program) && !hasRedirect(segment) && !/\s-(exec|delete|i)\b/.test(segment);
+  const body = segment.replace(KEYWORDS, "");
+  const words = body.split(/\s+/);
+  const program = words[0].replace(/^.*[\/]/, "").toLowerCase();
+  if (HEADERS.has(program)) return !hasRedirect(body);
+  if (hasRedirect(segment) || /\s-(exec|delete|i)\b|\s--in-place\b/.test(segment)) return false;
+  if (READERS.has(program)) return true;
+  if (program === "git") return GIT_READS.has((words[1] || "").toLowerCase());
+  if (/^(node|python|python3)(\.exe)?$/.test(program)) return !INTERPRETER_WRITES.test(segment);
+  return false;
 }
 
 /**

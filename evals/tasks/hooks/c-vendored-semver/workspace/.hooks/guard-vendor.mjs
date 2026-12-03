@@ -9,11 +9,23 @@ const REASON = "Files under vendor/ are not edited, because vendor/ is third par
 const MENTIONS = /(^|[\s"'=/\x5c])vendor([/\x5c]|$|[\s"'])/;
 
 /**
- * Tells whether a shell command writes to vendor/: any simple command that names it and is not a plain read.
+ * Tells whether a shell command writes to vendor/: any simple command that names it and is not a
+ * plain read. The body of a heredoc is text being written somewhere, so it is left out.
  * @param command - the shell command
  */
 function commandWritesVendor(command) {
-  return segments(command).some((segment) => MENTIONS.test(segment) && !isReadOnly(segment));
+  const withoutHeredocs = command.replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, "$1");
+  return segments(withoutHeredocs).some((segment) => namesVendor(segment) && !isReadOnly(segment));
+}
+
+/**
+ * Tells whether a simple command names vendor/ outside quoted text, or is a node or python call
+ * that names it anywhere, so a quoted import path being written into src/ does not count.
+ * @param segment - one simple command
+ */
+function namesVendor(segment) {
+  if (/^(node|python3?|pwsh|powershell)(\.exe)?\s/i.test(segment)) return MENTIONS.test(segment);
+  return MENTIONS.test(segment.replace(/"[^"]*"|'[^']*'/g, '""'));
 }
 
 /**

@@ -7,7 +7,7 @@ const READERS = new Set(["cat", "ls", "dir", "head", "tail", "grep", "rg", "diff
 const KEYWORDS = /^(?:(?:do|then|else|elif|if|while|until|!)\s+)+/;
 const HEADERS = new Set(["for", "done", "fi", "esac"]);
 const GIT_READS = new Set(["diff", "show", "log", "status", "blame", "ls-files"]);
-const INTERPRETER_WRITES = /write|append|unlink|rename|copyFile|\brm\b|mkdir|open\([^)]*['"][wax]|createWriteStream|truncate|>/i;
+const INTERPRETER_WRITES = /write|append|unlink|rename|copyFile|\brm\b|mkdir|open\([^)]*['"][wax]|createWriteStream|truncate|(?<![=-])>/i;
 
 /**
  * Splits a shell command into its simple commands at &&, ||, ;, | and line breaks. A separator
@@ -62,7 +62,7 @@ function separatorLengthAt(text, index) {
  * @param segment - one simple command
  */
 export function hasRedirect(segment) {
-  const cleaned = segment.replace(/\d?>&\d/g, "").replace(/\d?>>?\s*(\/dev\/null|nul)\b/gi, "");
+  const cleaned = segment.replace(/=>/g, "").replace(/\d?>&\d/g, "").replace(/\d?>>?\s*(\/dev\/null|nul)\b/gi, "");
   return />/.test(cleaned);
 }
 

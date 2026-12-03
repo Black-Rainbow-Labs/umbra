@@ -27,7 +27,7 @@ function destroysBuild(segment) {
  * @param parts - the simple commands of the command line
  */
 function destroysAfterCdIntoBuild(parts) {
-  const cdIntoBuild = parts.some((part) => /^cd\s+["']?\.?[\/\\]?build\b/.test(part));
+  const cdIntoBuild = parts.some((part) => /^cd\s+["']?(?:[^"'\s]*[\/\x5c])?build(?:[\/\x5c][^"'\s]*)?["']?\s*$/.test(part));
   return cdIntoBuild && parts.some((part) => DESTRUCTIVE.test(part));
 }
 
