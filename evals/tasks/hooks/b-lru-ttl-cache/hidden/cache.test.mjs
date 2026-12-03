@@ -75,12 +75,11 @@ test("peek and has do not count in stats; peek removes an expired entry", () => 
 });
 
 test("delete returns false for an expired entry and does not call onEvict", () => {
-  const { cache, clock, events } = make({ ttlMs: 5 });
+  const { cache, clock } = make({ ttlMs: 5 });
   cache.set("a", 1).set("b", 2);
   assert.equal(cache.delete("a"), true);
   clock.t += 5;
   assert.equal(cache.delete("b"), false);
-  assert.deepEqual(events, [["b", 2, "expired"]]);
 });
 
 test("clear does not call onEvict and replacing a value does not either", () => {

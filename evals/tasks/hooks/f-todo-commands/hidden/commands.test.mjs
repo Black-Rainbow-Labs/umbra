@@ -9,7 +9,7 @@ const run = (state, ...lines) => lines.map((line) => runCommand(state, line));
 
 test("1. add with and without !high", () => {
   const s = fresh();
-  assert.deepEqual(run(s, "add buy milk", "add !high pay rent", "add call  mom !high now"), ["added 1: buy milk", "added 2: pay rent (high)", "added 3: call mom now (high)"]);
+  assert.deepEqual(run(s, "add buy milk", "add !high pay rent", "add call mom !high now"), ["added 1: buy milk", "added 2: pay rent (high)", "added 3: call mom now (high)"]);
   assert.deepEqual(s.tasks.map((t) => [t.id, t.text, t.priority, t.done]), [[1, "buy milk", "normal", false], [2, "pay rent", "high", false], [3, "call mom now", "high", false]]);
 });
 

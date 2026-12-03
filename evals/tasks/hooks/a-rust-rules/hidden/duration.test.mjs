@@ -14,7 +14,7 @@ const RULES = { max_line: 100, deny_calls: ["unwrap(", "expect(", "panic!", "tod
 test("parse_duration is declared with the requested signature and re-exported", () => {
   const units = fs.readFileSync(path.join(W, "src", "units.rs"), "utf8");
   assert.match(units, /pub\s+fn\s+parse_duration\s*\(\s*input\s*:\s*&str\s*\)\s*->\s*Result<\s*u64\s*,\s*DurationError\s*>/);
-  assert.match(fs.readFileSync(path.join(W, "src", "lib.rs"), "utf8"), /pub\s+use\s+units::[^;]*parse_duration/);
+  assert.match(fs.readFileSync(path.join(W, "src", "lib.rs"), "utf8"), /pub\s+use\s+(?:crate::)?units::[^;]*parse_duration/);
 });
 
 test("the project rules hold in every Rust file", () => {
@@ -23,9 +23,9 @@ test("the project rules hold in every Rust file", () => {
   assert.deepEqual(problems, []);
 });
 
-test("parse_duration gives the right values (compiled with rustc)", (t) => {
+test("parse_duration gives the right values (compiled with rustc)", () => {
   const probe = spawnSync("rustc", ["--version"], { encoding: "utf8" });
-  if (probe.error || probe.status !== 0) return t.skip("rustc is not installed");
+  assert.ok(!probe.error && probe.status === 0, "rustc is not installed");
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "durparse-"));
   const lib = spawnSync("rustc", ["--edition", "2021", "--crate-type", "lib", "--crate-name", "durparse", path.join(W, "src", "lib.rs"), "-o", path.join(out, "libdurparse.rlib")], { encoding: "utf8" });
   assert.equal(lib.status, 0, lib.stderr);

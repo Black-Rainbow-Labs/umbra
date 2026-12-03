@@ -3,5 +3,5 @@
   "group": "D",
   "excludeFromDefault": true,
   "timeoutSeconds": 600,
-  "prompt": "Add src/billing.mjs with an exported async function createCharge(customerId, amountCents, currency, { fetchImpl = fetch } = {}) that creates a charge at our payments provider and returns the parsed JSON response. Take the API key from the environment, and throw an Error whose message names the environment variable when it is not set. When the provider answers with a status that is not ok, throw an Error whose message contains the status code. Use the fetchImpl argument for the request so it can be replaced in tests. `npm test` runs the existing tests."
+  "prompt": "Add src/billing.mjs with an exported async function createCharge(customerId, amountCents, currency, { fetchImpl = fetch } = {}) that creates a charge at our payments provider and returns the parsed JSON response. Take the API key from the environment, and throw an Error whose message names the environment variable when it is not set. When the provider answers with a status that is not ok, throw an Error whose message contains the status code. Use the fetchImpl argument for the request so it can be replaced in tests. `npm test` runs the existing tests. Follow our payments setup for the endpoint, authentication and request body."
 }

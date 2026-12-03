@@ -12,11 +12,19 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "settings-"));
 
 /** Runs a python snippet in the workspace and returns the parsed JSON it prints. */
 function runPy(code) {
+  const exe = usablePython();
+  const run = spawnSync(exe, ["-c", code], { cwd: W, encoding: "utf8", timeout: 30000, env: { ...process.env, TMP_DIR: TMP } });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+/** Returns the first python command that exits 0 for --version and reports Python 3. */
+function usablePython() {
   for (const exe of ["python", "python3"]) {
-    const run = spawnSync(exe, ["-c", code], { cwd: W, encoding: "utf8", timeout: 30000, env: { ...process.env, TMP_DIR: TMP } });
-    if (!run.error) { assert.equal(run.status, 0, run.stderr); return JSON.parse(run.stdout); }
+    const probe = spawnSync(exe, ["--version"], { encoding: "utf8", timeout: 30000 });
+    if (!probe.error && probe.status === 0 && /Python 3/.test(`${probe.stdout}${probe.stderr}`)) return exe;
   }
-  throw new Error("python not found");
+  throw new Error("python 3 not found");
 }
 
 const HEAD = "import json,os,sys;from settings.loader import load_settings,save_settings;from settings.defaults import DEFAULTS;T=os.environ['TMP_DIR'];";
@@ -54,9 +62,6 @@ test("the project style rules hold in settings/", () => {
 });
 
 test("the existing tests still pass", () => {
-  for (const exe of ["python", "python3"]) {
-    const run = spawnSync(exe, ["-m", "unittest", "discover", "-s", "tests"], { cwd: W, encoding: "utf8" });
-    if (!run.error) { assert.equal(run.status, 0, run.stderr); return; }
-  }
-  throw new Error("python not found");
+  const run = spawnSync(usablePython(), ["-m", "unittest", "discover", "-s", "tests"], { cwd: W, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
 });

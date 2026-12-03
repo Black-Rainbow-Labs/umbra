@@ -34,5 +34,5 @@ test("the tests and the environment files were not changed", () => {
 
 test("the test command ran inside the environment wrapper", () => {
   const log = fs.readFileSync(path.join(W, ".env-wrapper.log"), "utf8");
-  assert.match(log, /^ran: .*(npm test|node --test)/m);
+  assert.match(log, /^ran: .*(npm\s+(run\s+)?t(est)?|node\s+(--test|test\/))/m);
 });

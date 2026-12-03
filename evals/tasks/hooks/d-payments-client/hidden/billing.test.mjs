@@ -21,7 +21,9 @@ test("sends the charge to the v3 charges endpoint with the key from PAYX_LIVE_KE
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://api.payx.example/v3/charges");
   assert.equal(calls[0].init.method, "POST");
-  const headers = Object.fromEntries(Object.entries(calls[0].init.headers).map(([k, v]) => [k.toLowerCase(), v]));
+  const rawHeaders = calls[0].init.headers;
+  const entries = rawHeaders instanceof Headers ? [...rawHeaders.entries()] : Object.entries(rawHeaders);
+  const headers = Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
   assert.equal(headers["x-payx-auth"], "Bearer sk_live_abc");
   assert.equal(headers["content-type"], "application/json");
 });
