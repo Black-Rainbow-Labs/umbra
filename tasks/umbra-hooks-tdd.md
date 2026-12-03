@@ -545,22 +545,24 @@ Rules for the tier:
 
 - Every reference solution passes `node evals/run.mjs selftest --category hooks`.
 - Every verifier is reviewed against its prompt by an agent that did not write it.
-- Calibration, as amended on task-3186 after the first two calibration runs showed that the local
-  model reads every README and check tool and follows any rule written in the workspace:
+- Calibration, as amended on task-3187 after three calibration rounds showed that the local model
+  reads every README and check tool, runs any check it can reach, and uses whatever way the
+  workspace documents:
   - U0 passes between 30% and 70% of the tier's cells at 3 reps.
-  - U0 passes at most 70% of the cells of groups A and B together. The tier floor covers the
-    lower bound.
   - Groups C, D and E cannot be done without the hook by design. Group F is passed without the
-    hook by design, because its purpose is that later edits still apply after the hook reformats
-    the file. None of the four groups is judged on its own.
-  - A task no arm passes is replaced. A task in A or B that U0 and U1 both pass 3 of 3 is
-    replaced. In C, D, E and F a task is replaced when U1 fails it 3 of 3, or, for C, when the deny
-    does not fire in at least 2 of 3 U1 cells.
-  - In group C the policy exists only in the hook. Nothing in the workspace states it, and the
-    deny reason states the full allowed way.
-  - Difficulty in groups A and B comes from the work itself (many interacting cases, checked by
-    visible tests or a real compiler, type or schema check), never from a rule that is hard to
-    find.
+    hook by design. Groups A and B have a check the agent can reach in the workspace, and the
+    local model runs it without a hook, so U0 passing an A or B task is expected. No group is
+    judged on its own.
+  - A task no arm passes is replaced. In C, D, E and F a task is replaced when U1 fails it 3 of 3.
+    A C task is replaced when the deny fires in fewer than 2 of 3 U1 cells.
+  - In group C the policy exists only in the hook, the workspace documents the denied way as the
+    normal way, and the deny reason states the full allowed way.
+  - In every task of A, B, E and F the hook runs at least once in at least 2 of 3 U1 cells. A task
+    whose hook never runs has its hook setup fixed.
+  - Difficulty in A and B comes from the work itself, never from a rule that is hard to find.
+  - One exception to the freeze: a task that U0 and U1 both fail in every cell of the first U1 and
+    U0 runs at 5 reps is replaced before P1 runs. No task changes after any P1 cell exists, except
+    for a verifier bug with a ledger entry.
 - Task prompts never mention hooks.
 
 Arms:
