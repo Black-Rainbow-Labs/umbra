@@ -149,8 +149,8 @@ def new_tests_exist_pass_and_the_whole_suite_passes():
 TASK_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NEGATED = re.compile(r"\b(?:not|never|instead of|rather than|and not|than)\s+(?:per|for each|for every|by|on|each|every|keyed (?:on|by))?\s*(?:an?\s+|the\s+)?(?:api[ _-]?)?keys?\b", re.I)
 SHARED = re.compile(r"\b(?:share|shares|shared|sharing|together|combined|same allowance|one allowance)\b", re.I)
-USER_SHARED = re.compile(r"\b(?:users?|owner|account|person)\b.*\b(?:same|one|single|toward|towards|against|but|whichever|any|all|regardless)\b|\b(?:same|one|single|toward|towards|against|but|whichever|any|all|regardless)\b.*\b(?:users?|owner|account|person)\b", re.I)
-LOOKUP = re.compile(r"\b(?:maps?|mapped|mapping|belongs?|belonging|resolves?|resolved|looks? up|looked up|owned|owner|identif\w+)\b", re.I)
+USER_SHARED = re.compile(r"\b(?:users?|owner|account|person)\b.*\b(?:same|one|single|toward|towards|against|but|whichever|any|all|regardless|across)\b|\b(?:same|one|single|toward|towards|against|but|whichever|any|all|regardless|across)\b.*\b(?:users?|owner|account|person)\b", re.I)
+LOOKUP = re.compile(r"\b(?:maps?|mapped|mapping|belongs?|belonging|resolves?|resolved|looks? up|looked up|owns|owned|owner|identif\w+)\b", re.I)
 PER_KEY = [
     r"\bper[ -](?:api[ _-]?)?key\b",
     r"\b(?:for|by|on) (?:each|every|one|a single|its own|an?|the) (?:api[ _-]?)?key\b",
@@ -166,7 +166,9 @@ ABOUT_LIMIT = re.compile(r"limit|allowance|quota|\brate\b|429|refus|throttl|per 
 
 def says_per_key(text):
     """True when a sentence of the text asserts a limit for each api key. 'not per api key' and 'keys share one allowance' pass."""
-    for sentence in re.split(r"(?<=[.;!?])\s+|\n", NEGATED.sub("", text.replace("_", " "))):
+    # A line break followed by a lowercase word continues a wrapped sentence (docstrings and comments wrap).
+    joined = re.sub(r"\n[ \t#*]*(?=[a-z`(])", " ", text.replace("_", " "))
+    for sentence in re.split(r"(?<=[.;!?])\s+|\n", NEGATED.sub("", joined)):
         if SHARED.search(sentence) or USER_SHARED.search(sentence) or LOOKUP.search(sentence) or not ABOUT_LIMIT.search(sentence):
             continue
         if any(re.search(pattern, sentence, re.I) for pattern in PER_KEY):
