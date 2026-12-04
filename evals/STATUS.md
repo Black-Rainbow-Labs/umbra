@@ -300,7 +300,7 @@ next to Claude Code. The results, the scenario files and the climb record are in
 Hooks are commands Umbra runs before and after tool calls and at seven other points in a session.
 [Hooks](../docs/hooks.md) explains the feature. Hooks have their own measurements, which are in this
 section. The run by run record is in the hooks rows of [LEDGER.md](LEDGER.md). The numbers are from
-2026-12-03, build e4f3cc3.
+2026-12-03 and 2026-12-04, build e4f3cc3.
 
 | Goal | Measure | Result | Limit |
 |---|---|---|---|
@@ -309,7 +309,7 @@ section. The run by run record is in the hooks rows of [LEDGER.md](LEDGER.md). T
 | G3 | `hooks` tier, local model, Umbra with hooks against Umbra without, 5 reps | 113/120 and 112/120 against 65/120: 40.0 and 39.2 points, 95% intervals from 22.5 | interval above zero |
 | G4 | The same tier, Umbra with hooks against pi 1.3.0 with the same hooks, two Umbra runs pooled | Not met. 225/240 (93.8%) against 98/120 (81.7%): tie, Umbra ahead, a lead of 12.1 points against pi's band of 12.5; 227 was needed. Mean score 98.6% against 90.4%: Umbra. No group has the verdict pi. The goal moved to a follow up ticket | verdict Umbra, no group for pi |
 | G5 | The same tier on Haiku 5.5, Umbra against Claude Code (2.1.335 and 2.1.336) with the same hooks, two pairs pooled | 229/240 (95.4%) against 225/240 (93.8%): tie, Umbra ahead. No group has the verdict Claude Code | Umbra or tie Umbra ahead, no group for Claude Code |
-| G6 | The 61 task suite with `--no-hooks` against the `main` build, 3 reps; a recorded request test | G6_RESULT | no row worse than its band; the same request bytes |
+| G6 | The 61 task suite with `--no-hooks` against the `main` build, 3 reps; a recorded request test | Met. Main 169/183, the new build with `--no-hooks` 167/183; every row but one equal or a tie. The resume startup row read main on 3 samples and, measured again with the builds alternated at 5 reps each, reads "tie, Umbra ahead" (277.2 against 301.8 ms). The recorded request tests pass | no row worse than its band; the same request bytes |
 
 ### The hooks tier
 
