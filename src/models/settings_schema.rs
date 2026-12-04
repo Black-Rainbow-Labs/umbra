@@ -276,6 +276,14 @@ const MEMORY: &[SettingSpec] = &[
     s!("memory.remember_tool", Behavior, "Remember tool", "Offer the remember tool, which saves a note.", Toggle, Next),
 ];
 
+/// Plan mode. Planning itself starts with /plan or --plan; these settings say how it behaves.
+const PLAN: &[SettingSpec] = &[
+    s!("plan.guard", Behavior, "Plan guard", "enforce refuses edits and commands that write while planning and reports files changed anyway; prompt only asks the model.", Choice(crate::models::plan::PLAN_GUARDS), Next),
+    s!("plan.tracking", Behavior, "Plan tracking", "off, tool (the model keeps a step list with the plan tool) or checklist (the saved plan is sent again). Both send the plan again on schedule.", Choice(crate::models::plan::PLAN_TRACKING), Next),
+    s!("plan.remind_every", Behavior, "Plan reminder", "Requests. With tracking on, the plan is sent again this often.", Integer { min: 1, max: 1000 }, Next),
+    s!("plan.approve", Behavior, "Plan approval", "keep continues the conversation after approval; clear starts a new one with the request and the plan.", Choice(crate::models::plan::PLAN_APPROVALS), Next),
+];
+
 const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[
     s!("images.max_long_edge", Images, "Long edge", "Pixels. Larger images are scaled down. 0 never scales.", Integer { min: 0, max: 100_000 }, Now),
     s!("images.max_bytes", Images, "Largest image", "Bytes of base64 text. Larger images are refused.", Integer { min: 0, max: 2_000_000_000 }, Now),
@@ -286,7 +294,7 @@ const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[
 /// Every editable setting, in the order the modal lists them.
 pub fn settings() -> &'static [SettingSpec] {
     static ALL: std::sync::OnceLock<Vec<SettingSpec>> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| [MODELS_AND_PROVIDERS, COMPACTION_AND_MCP, BEHAVIOR_AND_DISPLAY, MEMORY, ENVIRONMENT_AND_DISCOVERY, IMAGES_AND_TEMPLATES].concat())
+    ALL.get_or_init(|| [MODELS_AND_PROVIDERS, COMPACTION_AND_MCP, BEHAVIOR_AND_DISPLAY, MEMORY, PLAN, ENVIRONMENT_AND_DISCOVERY, IMAGES_AND_TEMPLATES].concat())
 }
 
 /// Returns true when a spec path, which may contain `*` segments, matches a concrete path.

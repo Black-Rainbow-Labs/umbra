@@ -20,7 +20,9 @@ use super::context_service::RunContext;
 use super::session_title_service::{initial_title, request_title, summary_from_compaction};
 use super::{usage_service, work_clock};
 use super::compaction_service::{apply_mask, budget_for, mark_kept_first, Budget, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
-use super::change_summary_service::non_ascii_runs;
+use super::change_summary_service::{non_ascii_runs, Snapshot};
+use super::plan_guard_service;
+use super::plan_service::{self, is_plan, plan_spec, plan_tool, run_plan_tool, PLAN_MESSAGE_TYPE};
 use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
 use super::environment::{submission_from, Environment};
 use super::finish_check_service::{is_code_path, FinishCheck};
@@ -42,6 +44,7 @@ use crate::models::config::{ActionFormat, Finish, Mode, UmbraConfig};
 use crate::models::context::McpTool;
 use crate::models::image::ImageData;
 use crate::models::message::{Message, Role};
+use crate::models::plan::{PlanPhase, PlanStart};
 use crate::models::model_response::ModelResponse;
 use crate::models::session::{SessionIndexEntry, SessionInfo};
 use crate::models::trajectory::{ModelStats, Trajectory, TrajectoryInfo};
@@ -199,6 +202,11 @@ pub struct Agent {
     after_check: AfterCheck,
     /// Memory between sessions, when `[memory] enabled` is on and the store opened.
     memory: Option<MemorySession>,
+    /// While planning with the guard on: the working directory as the last command left it, for
+    /// the changed files check.
+    plan_snapshot: Option<Snapshot>,
+    /// Model requests since the plan was approved or last sent again, for `plan.remind_every`.
+    plan_requests: u32,
 }
 
 /// What the agent tracks for compaction.
@@ -247,7 +255,7 @@ impl Agent {
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, plan_snapshot: None, plan_requests: 0 };
         agent.rebuild_tools();
         agent
     }
@@ -271,11 +279,19 @@ impl Agent {
         if let Some(memory) = self.memory.as_ref().filter(|_| self.parts.config.action_format == ActionFormat::Tools) {
             self.tools.extend(memory_tool_specs(&memory.config));
         }
+        if self.plan_tool_on() {
+            self.tools.push(plan_spec());
+        }
         let claude_reply = self.parts.provider.describe()["provider"] == "anthropic" && self.parts.config.finish == Finish::Reply;
         if let Some(bash) = self.tools.first_mut().filter(|t| t.name == "bash" && claude_reply) {
             bash.description = claude_bash_description(self.parts.environment.describe()["persistent_shell"].as_bool().unwrap_or(false));
         }
         self.compaction.tools_tokens = estimate_tools_tokens(&self.tools);
+    }
+
+    /// Returns true when the `plan` tool is offered: tool mode and `plan.tracking = "tool"`.
+    fn plan_tool_on(&self) -> bool {
+        self.parts.config.plan.tracking == "tool" && self.parts.config.action_format == ActionFormat::Tools
     }
 
     /// Returns true when the `edit` tool is offered: tool mode, the local environment, and the
@@ -470,6 +486,9 @@ impl Agent {
         if let Some(memory) = &self.memory {
             tools.extend(memory_tool_specs(&memory.config).into_iter().map(|spec| McpTool { server: BUILTIN_SERVER.into(), name: spec.name, description: String::new(), input_schema: json!({}) }));
         }
+        if self.plan_tool_on() {
+            tools.push(plan_tool());
+        }
         tools
     }
 
@@ -507,10 +526,13 @@ impl Agent {
     /// @param opening - a new task, or a saved session and the next task
     pub fn run(&mut self, opening: Opening) -> Result<RunResult> {
         match opening {
-            Opening::New { task, typed, images } => self.open_new_typed(&task, &typed, images)?,
+            Opening::New { task, typed, images } => {
+                self.open_new_typed(&task, &typed, images)?;
+                self.plan_if_asked(&typed);
+            }
             Opening::Resume { session, task, typed, images } => {
                 self.open_resumed(*session);
-                self.add_task_typed(&task, &typed, images);
+                self.add_resumed_task(&task, &typed, images);
             }
         }
         self.save();
@@ -530,6 +552,9 @@ impl Agent {
             work_clock::stop();
             self.after_turn(&end);
             self.show_turn_end(&end);
+            if is_success(&end.status) && self.approve_headless_plan() {
+                continue;
+            }
             if is_success(&end.status) && self.follow_up() {
                 continue;
             }
@@ -849,6 +874,7 @@ impl Agent {
             return Ok(exit);
         }
         self.compact_if_needed();
+        self.add_plan_reminder();
         if interrupt::take() {
             return self.interrupted();
         }
@@ -1179,6 +1205,9 @@ impl Agent {
         };
         self.record_usage(&outcome.response);
         self.messages = outcome.history.clone();
+        if let Some(plan) = plan_service::after_compaction(&self.parts.session.plan) {
+            self.push_plan_message(plan);
+        }
         self.compaction.reported = None;
         let after = self.request_estimate();
         self.parts.session.summary = summary_from_compaction(&outcome.summary);
@@ -1284,12 +1313,129 @@ impl Agent {
         self.messages.push(assistant_message(response, &[]));
         show_assistant(self.stats.api_calls, self.stats.instance_cost, &response.content, &[]);
         self.parts.events.reply(&response.content, &[]);
+        if self.parts.session.plan.phase == PlanPhase::Planning {
+            return self.save_plan(response);
+        }
         if self.finish_check.should_ask() {
             self.messages.push(Message::user(self.finish_check.message()).with_extra(json!({ "interrupt_type": "FinishCheck" })));
             self.after_check = after_check_mode(&self.parts.config.requirement_check, &self.parts.config.requirement_check_thinking);
             return Step::Continue;
         }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
+    }
+
+    /// Ends planning: the reply is saved as the plan, the finish check is skipped, and the turn
+    /// ends with the plan as its output.
+    /// @param response - the reply that ended planning
+    fn save_plan(&mut self, response: &ModelResponse) -> Step {
+        plan_service::save_plan(&mut self.parts.session.plan, &response.content, &self.parts.trajectory_path);
+        self.plan_snapshot = None;
+        let file = self.parts.session.plan.file.clone();
+        show_event(Tone::Info, "✓", &if file.is_empty() { "plan saved".to_string() } else { format!("plan saved to {file}") });
+        Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
+    }
+
+    /// Adds a message from plan mode to the conversation.
+    /// @param text - the message
+    fn push_plan_message(&mut self, text: String) {
+        self.messages.push(Message::user(text).with_extra(json!({ "interrupt_type": PLAN_MESSAGE_TYPE })));
+    }
+
+    /// Starts planning when the run was started with `--plan` or `--plan-only`: the planning
+    /// message follows the request, and the guard takes its snapshot.
+    /// @param typed - the request as the person typed it
+    fn plan_if_asked(&mut self, typed: &str) {
+        if self.parts.config.plan.start == PlanStart::None {
+            return;
+        }
+        let message = plan_service::enter_planning(&mut self.parts.session.plan, typed, &self.parts.config.plan);
+        self.push_plan_message(message);
+        if self.parts.config.plan.guard == "enforce" && self.parts.environment.is_local() {
+            self.plan_snapshot = plan_guard_service::snapshot(&self.parts.cwd);
+        }
+    }
+
+    /// Gives a resumed session its next task. A session whose plan is ready takes the task as the
+    /// approval, unless this run was started with `--plan` or `--plan-only`, which plans again
+    /// with the task as the correction.
+    /// @param task - the task text the model gets
+    /// @param typed - what the person typed
+    /// @param images - the images attached to it
+    fn add_resumed_task(&mut self, task: &str, typed: &str, images: Vec<ImageData>) {
+        let ready = self.parts.session.plan.phase == PlanPhase::Ready;
+        if ready && self.parts.config.plan.start == PlanStart::None {
+            self.approve_plan(task, typed, images);
+            return;
+        }
+        self.add_task_typed(task, typed, images);
+        self.plan_if_asked(typed);
+    }
+
+    /// Approves the ready plan. With `plan.approve = "clear"` the conversation is cut back to the
+    /// system prompt and the request, and the approval message carries the plan.
+    /// @param task - what the person sent with the approval, or "" for the plain approval
+    /// @param typed - what the person typed
+    /// @param images - the images attached to it
+    fn approve_plan(&mut self, task: &str, typed: &str, images: Vec<ImageData>) {
+        let clear = self.parts.config.plan.approve == "clear";
+        let message = plan_service::approve(&mut self.parts.session.plan, task, clear);
+        self.plan_requests = 0;
+        if clear {
+            if let Some(first_user) = self.messages.iter().position(|m| m.role == Role::User) {
+                self.messages.truncate(first_user + 1);
+            }
+        }
+        self.add_task_typed(&message, typed, images);
+    }
+
+    /// After a turn that ended planning in a run with no terminal: `--plan` approves the plan and
+    /// carries on, and `--plan-only` ends the run. Returns true when the run goes on.
+    fn approve_headless_plan(&mut self) -> bool {
+        let plan = &self.parts.session.plan;
+        if plan.phase != PlanPhase::Ready || self.parts.interaction.interactive || self.parts.config.plan.start != PlanStart::Plan {
+            return false;
+        }
+        self.approve_plan("", "", Vec::new());
+        true
+    }
+
+    /// Sends the plan again before a model call when tracking is on and `plan.remind_every`
+    /// requests have passed, then counts this request.
+    fn add_plan_reminder(&mut self) {
+        if let Some(text) = plan_service::reminder(&self.parts.session.plan, &self.parts.config.plan, self.plan_requests) {
+            self.push_plan_message(text);
+            self.plan_requests = 0;
+        }
+        self.plan_requests += 1;
+    }
+
+    /// The plan guard's refusal for an action while planning with `plan.guard = "enforce"`: the
+    /// `edit` tool and bash commands that write. None when the action may run.
+    /// @param action - the action
+    fn plan_refusal(&self, action: &Action) -> Option<Observation> {
+        if self.parts.session.plan.phase != PlanPhase::Planning || self.parts.config.plan.guard != "enforce" {
+            return None;
+        }
+        match action {
+            Action::Bash { command, .. } => plan_guard_service::bash_refusal(command),
+            Action::Mcp { server, tool, .. } if is_edit(server, tool) => Some(plan_guard_service::edit_refusal()),
+            _ => None,
+        }
+    }
+
+    /// While planning with the guard on, reports in the command's output the files the command
+    /// changed. They are recorded in the plan state and never restored.
+    /// @param observation - the command's result
+    fn note_plan_changes(&mut self, observation: &mut Observation) {
+        if self.parts.session.plan.phase != PlanPhase::Planning || self.plan_snapshot.is_none() {
+            return;
+        }
+        let changed = plan_guard_service::changed_since(&self.parts.cwd, &mut self.plan_snapshot);
+        if changed.is_empty() {
+            return;
+        }
+        observation.output.push_str(&plan_guard_service::changed_note(&changed));
+        self.parts.session.plan.changed_while_planning.extend(changed);
     }
 
     /// A reply cut at the provider's reply limit (task-2712, E29): it is kept in the history with
@@ -1389,10 +1535,14 @@ impl Agent {
     /// Runs one action without timing it.
     /// @param action - the action
     fn execute_untimed(&mut self, action: &Action) -> Observation {
+        if let Some(refusal) = self.plan_refusal(action) {
+            return refusal;
+        }
         match action {
             Action::Bash { command, timeout, .. } => {
                 let before = self.shell_cwd();
                 let mut observation = self.run_guarded(command, *timeout);
+                self.note_plan_changes(&mut observation);
                 observation.cwd = self.shell_cwd();
                 if observation.cwd != before && self.on_claude() {
                     observation.output.push_str(&self.moved_note(observation.cwd.is_some()));
@@ -1401,6 +1551,7 @@ impl Agent {
             }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
+            Action::Mcp { server, tool, arguments, .. } if is_plan(server, tool) => run_plan_tool(&mut self.parts.session.plan, arguments),
             Action::Mcp { server, tool, arguments, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => self.run_memory_tool(tool, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
                 let observation = self.parts.mcp.call(server, tool, arguments.clone());

@@ -20,6 +20,8 @@ pub mod mcp;
 pub mod mcp_settings_service;
 pub mod memory;
 pub mod output_spill_service;
+pub mod plan_guard_service;
+pub mod plan_service;
 pub mod prompt_service;
 pub mod providers;
 pub mod run_service;

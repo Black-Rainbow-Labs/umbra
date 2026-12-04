@@ -23,6 +23,7 @@ use super::{usage_service, work_clock};
 use crate::cli::{CommonArgs, PromptArgs, RunArgs};
 use crate::models::config::{ActionFormat, ImagesConfig, Mode, UmbraConfig};
 use crate::models::image::ImageData;
+use crate::models::plan::PlanStart;
 use crate::models::session::{ResumeRecord, SessionInfo};
 use crate::repositories::config_repository::{load_config, merge_values};
 use crate::repositories::session_repository::{find_session, new_session_id};
@@ -115,6 +116,9 @@ fn apply_run_args(config: &mut UmbraConfig, args: &RunArgs) -> Result<()> {
     }
     if args.yolo {
         config.mode = Mode::Yolo;
+    }
+    if args.plan || args.plan_only {
+        config.plan.start = if args.plan_only { PlanStart::PlanOnly } else { PlanStart::Plan };
     }
     if let Some(limit) = args.cost_limit {
         config.cost_limit = limit;

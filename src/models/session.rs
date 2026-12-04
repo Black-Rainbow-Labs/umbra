@@ -31,6 +31,9 @@ pub struct SessionInfo {
     /// has memory off and is never stored in memory, because its messages were written by a model.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub started_inside: String,
+    /// Plan mode: where the session is, the request and the saved plan. Written only when used.
+    #[serde(skip_serializing_if = "crate::models::plan::PlanInfo::is_unused")]
+    pub plan: crate::models::plan::PlanInfo,
 }
 
 /// One resume of a session.

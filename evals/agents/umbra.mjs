@@ -11,7 +11,7 @@ export const name = "umbra";
 const PROVIDER = "evalproxy";
 export const UMBRA_BIN = process.env.UMBRA_BIN || "umbra";
 // The start of the tool result Umbra's plan guard sends when it refuses a command while planning.
-const PLAN_GUARD_PATTERN = /^Refused while planning/;
+const PLAN_GUARD_PATTERN = /Refused while planning\./;
 const FORMAT_ERROR_PATTERNS = [/Error parsing tool call arguments/, /Missing 'command' argument/, /Unknown tool '/];
 
 /**

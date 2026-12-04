@@ -9,6 +9,7 @@ pub mod memory;
 pub mod message;
 pub mod model_catalog;
 pub mod model_response;
+pub mod plan;
 pub mod session;
 pub mod settings_schema;
 pub mod trajectory;

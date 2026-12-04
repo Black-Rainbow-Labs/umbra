@@ -199,6 +199,14 @@ pub struct RunArgs {
     /// confirm, yolo or human.
     #[arg(long)]
     pub mode: Option<String>,
+    /// Plan first: investigate without changing files, end with a plan, and wait for approval.
+    /// Without a terminal the plan approves itself and the work goes on.
+    #[arg(long)]
+    pub plan: bool,
+    /// Plan, save the plan beside the session file, print it and exit. Resuming the session with
+    /// a message approves the plan.
+    #[arg(long, conflicts_with = "plan")]
+    pub plan_only: bool,
     /// Stop once the run has cost this many dollars. 0 means no limit.
     #[arg(short = 'l', long)]
     pub cost_limit: Option<f64>,
