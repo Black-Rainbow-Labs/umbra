@@ -50,13 +50,30 @@ fn recorded_session(name: &str, config: &str) -> Vec<String> {
 
 /// A request as JSON text with the scratch folder replaced by `<ROOT>`. The path appears with
 /// backslashes escaped once or twice, so every run of backslashes becomes one `/` first; both
-/// sides of a comparison are changed the same way.
+/// sides of a comparison are changed the same way. The folder is replaced both as the test made it
+/// and in its canonical form, because Umbra may report the canonical one: the long name of a
+/// Windows 8.3 short name, or `/private/var` for `/var` on macOS.
 /// @param request - one recorded request
 /// @param root - the scratch folder
 fn normalized(request: &Value, root: &Path) -> String {
     let slashed = regex::Regex::new(r"\\+").unwrap().replace_all(&request.to_string(), "/").to_string();
-    let root_text = regex::Regex::new(r"/+").unwrap().replace_all(&slash(root), "/").to_string();
-    comparable(&slashed.replace(&root_text, "<ROOT>"))
+    let replaced = root_forms(root).iter().fold(slashed, |text, form| text.replace(form.as_str(), "<ROOT>"));
+    comparable(&replaced)
+}
+
+/// The scratch folder as the test made it and in its canonical form, with every run of slashes or
+/// backslashes as one `/` and without the `//?/` prefix Windows puts on a canonical path. The
+/// longer form comes first, so a form that ends the other is not replaced in part.
+/// @param root - the scratch folder
+fn root_forms(root: &Path) -> Vec<String> {
+    let as_text = |path: &Path| regex::Regex::new(r"[/\\]+").unwrap().replace_all(&path.to_string_lossy(), "/").trim_start_matches("/?/").to_string();
+    let mut forms = vec![as_text(root)];
+    if let Ok(canonical) = std::fs::canonicalize(root) {
+        forms.push(as_text(&canonical));
+    }
+    forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
+    forms.dedup();
+    forms
 }
 
 /// Makes a normalized request comparable across builds and checkouts: the path of the Umbra binary
