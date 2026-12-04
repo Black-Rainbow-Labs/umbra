@@ -152,7 +152,7 @@ as little as it can, so the cache keeps matching:
 
 ## Where to go next
 
-- [Hooks](hooks.md): commands that run before and after tool calls and at seven other points.
+- [Hooks](hooks.md): commands that run before and after tool calls, when the model ends its turn, and at six other points.
 - [Modes](modes.md): confirm, yolo and human mode, refusing a command, and Docker.
 - [The terminal view](terminal.md): what each part of the screen shows.
 - [Architecture](architecture.md): the code behind each step.

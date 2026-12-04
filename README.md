@@ -110,7 +110,7 @@ Any other OpenAI compatible server is one entry in the config. See [Models](docs
 
 ## What it leaves out
 
-Subagents, hooks, plan mode, a todo list tool, web search and dedicated file editing tools are not
+Subagents, plan mode, a todo list tool, web search and dedicated file editing tools are not
 in this version, to keep the loop as small and easy to follow as mini-swe-agent's. An MCP server can
 supply several of them. [Feature comparison](docs/feature-comparison.md) has the full table against
 mini-swe-agent, Claude Code, Codex CLI and opencode.

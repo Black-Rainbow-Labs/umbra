@@ -37,7 +37,7 @@ bans.
 | 12 | [Configuration](configuration.md) | Every setting, a complete example, editing settings from the command line and in the terminal, and the templates |
 | 13 | [Command line](command-line.md) | Every command and option, `umbra config`, `umbra session`, `umbra update`, the environment variables and the exit codes |
 | 14 | [Memory](memory.md) | Memory between sessions: turning it off, what a session sees, `/remember` and `/forget`, `umbra memory`, the settings and where it is kept |
-| 15 | [Hooks](hooks.md) | Commands Umbra runs before and after tool calls and at seven other points: the events, the configuration, what a hook receives and answers, approval of project hooks, and `umbra hooks` |
+| 15 | [Hooks](hooks.md) | Commands Umbra runs before and after tool calls, when the model ends its turn, and at six other points: the events, the configuration, what a hook receives and answers, approval of project hooks, and `umbra hooks` |
 | 16 | [Usage statistics and privacy](privacy.md) | The anonymous usage statistics: every event that is sent, what is never sent, and how to turn them off |
 
 ## Measurements
