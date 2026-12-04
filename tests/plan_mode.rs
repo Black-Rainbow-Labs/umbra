@@ -85,7 +85,9 @@ fn resuming_a_ready_plan_approves_it_and_the_work_runs() {
     assert_eq!(read_trajectory(&traj)["info"]["session"]["plan"]["phase"], "executing");
     let requests = recorded_requests(&scratch.path("requests.jsonl"));
     let after = user_texts(&requests[1]);
-    assert_eq!(after.last().unwrap(), "The plan is approved. Carry it out.");
+    assert!(after.last().unwrap().starts_with("The plan is approved. Carry it out.
+
+Where this message differs from your plan"));
     assert!(after.iter().any(|t| t.starts_with("Plan this request")), "the planning conversation is kept");
 }
 
@@ -105,7 +107,7 @@ fn an_approval_that_clears_the_context_keeps_only_the_request_and_the_plan() {
     assert_eq!(roles, vec!["system", "user", "user"]);
     let users = user_texts(&requests[2]);
     assert_eq!(users[0], "write a file");
-    assert!(users[1].contains("The plan: write done.txt.") && users[1].ends_with("Yes, and name it done.txt. The plan is approved."), "{}", users[1]);
+    assert!(users[1].contains("The plan: write done.txt.") && users[1].contains("Yes, and name it done.txt. The plan is approved.") && users[1].ends_with("helper files in the project."), "{}", users[1]);
 }
 
 #[test]
@@ -118,7 +120,7 @@ fn plan_without_a_terminal_approves_itself_and_carries_on() {
     assert!(scratch.path("work/done.txt").exists());
     let trajectory = read_trajectory(&traj);
     assert_eq!(trajectory["info"]["submission"], "Finished.");
-    assert!(trajectory["messages"].as_array().unwrap().iter().any(|m| m["content"] == "The plan is approved. Carry it out."));
+    assert!(trajectory["messages"].as_array().unwrap().iter().any(|m| m["content"].as_str().is_some_and(|c| c.starts_with("The plan is approved. Carry it out."))));
 }
 
 #[test]
@@ -232,7 +234,7 @@ fn at_a_terminal_a_correction_revises_the_plan_and_plan_approve_carries_it_out()
     let tools: Vec<&Value> = requests[2]["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").collect();
     assert!(tools[0]["content"].as_str().unwrap().contains("Refused while planning."), "the revision plans with the guard on");
     assert!(user_texts(&requests[1]).iter().any(|t| t.starts_with("You are still planning")));
-    assert_eq!(user_texts(&requests[3]).last().unwrap(), "The plan is approved. Carry it out.");
+    assert!(user_texts(&requests[3]).last().unwrap().starts_with("The plan is approved. Carry it out."));
     assert_eq!(std::fs::read_to_string(scratch.path("work/b.txt")).unwrap().trim(), "b", "the work runs after approval");
     let shown = text(&output);
     assert!(shown.contains("The plan is ready."), "{shown}");

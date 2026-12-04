@@ -148,6 +148,10 @@ The plan is ready. /plan approve carries it out. /plan approve clear carries it 
 | `/plan edit` | Umbra names the plan file. When you change that file, the edited text is the plan that gets approved |
 | `/plan` | Umbra shows the saved plan |
 
+Every approval sends the model this note after the approving message: "Where this message differs
+from your plan, follow this message. Before you change a file, read again the code and documents
+the step depends on. When you finish, leave no backup copies or helper files in the project."
+
 While Umbra is planning, the header shows `planning` after the mode, for example `confirm · planning`.
 While the agent is working, `/plan` alone shows the plan, and the other forms of `/plan` say to wait.
 See [The terminal view](terminal.md#commands-that-start-with-).

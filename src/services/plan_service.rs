@@ -91,11 +91,15 @@ pub fn approve(info: &mut PlanInfo, text: &str, clear: bool) -> String {
     info.phase = PlanPhase::Executing;
     let text = if text.trim().is_empty() { APPROVAL_TEXT } else { text };
     if clear {
-        format!("This is the plan you wrote for the request, after reading the code:\n\n{}\n\n{text}", info.text)
+        format!("This is the plan you wrote for the request, after reading the code:\n\n{}\n\n{text}\n\n{APPROVAL_NOTE}", info.text)
     } else {
-        text.to_string()
+        format!("{text}\n\n{APPROVAL_NOTE}")
     }
 }
+
+/// What every approval adds after the person's message: their message outranks the plan, the
+/// files a step depends on are read again, and nothing made for the work stays in the project.
+pub const APPROVAL_NOTE: &str = "Where this message differs from your plan, follow this message. Before you change a file, read again the code and documents the step depends on. When you finish, leave no backup copies or helper files in the project.";
 
 /// Returns true when tracking sends the plan again during the work.
 /// @param config - the `[plan]` settings
@@ -218,7 +222,7 @@ mod tests {
     fn clear_approval_carries_the_plan() {
         let mut info = PlanInfo { phase: PlanPhase::Ready, text: "the plan".into(), ..Default::default() };
         let message = approve(&mut info, "", true);
-        assert!(message.contains("the plan") && message.ends_with(APPROVAL_TEXT));
+        assert!(message.contains("the plan") && message.contains(APPROVAL_TEXT) && message.ends_with(APPROVAL_NOTE));
         assert_eq!(info.phase, PlanPhase::Executing);
     }
 }
