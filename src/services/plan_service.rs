@@ -42,7 +42,7 @@ pub fn enter_planning(info: &mut PlanInfo, request: &str, config: &PlanConfig) -
 pub fn planning_message(config: &PlanConfig) -> String {
     let guard = if config.guard == "prompt" { "" } else { " Umbra refuses edits and commands that write while you plan." };
     let steps = if config.tracking == "checklist" { "the steps in order, as a checklist with one line per step starting with `- [ ]`" } else { "the steps in order" };
-    format!("Plan this request before doing it. While you plan, no file may change: read files, search, and run tests or builds as you need, but do not edit, create, move or delete anything.{guard} When you know enough, reply with the plan and no command. That reply ends planning, and the plan waits for approval. For this request, this replaces the instruction not to stop and describe a plan.\n\nThe plan says: how you read the request, and if the request or the code can be read more than one way, each reading and the question that decides between them, instead of choosing one yourself; the files you will change; {steps}; and how you will check each step.")
+    format!("Plan this request before doing it. While you plan, no file may change: read files, search, and run tests or builds as you need, but do not edit, create, move or delete anything.{guard} When you know enough, reply with the plan and no command. That reply ends planning, and the plan waits for approval. For this request, this replaces the instruction not to stop and describe a plan.\n\nThe plan says: how you read the request, and if the request or the code can be read more than one way, each reading and the question that decides between them, instead of choosing one yourself (when the request's own words answer a question, follow them and do not ask it); every requirement the request states, each with its own check; the files you will change; {steps}; and how you will check each step.")
 }
 
 /// Saves the reply that ended planning as the plan, in the session state and in the plan file
@@ -99,7 +99,7 @@ pub fn approve(info: &mut PlanInfo, text: &str, clear: bool) -> String {
 
 /// What every approval adds after the person's message: their message outranks the plan, the
 /// files a step depends on are read again, and nothing made for the work stays in the project.
-pub const APPROVAL_NOTE: &str = "Where this message or the project's documents differ from your plan, follow them, not the plan. Before you change a file, read again the code and documents the step depends on. When you finish, leave no backup copies or helper files in the project.";
+pub const APPROVAL_NOTE: &str = "Where this message or the project's documents differ from your plan, follow them, not the plan. This approval settles every question the plan left open: where this message does not answer one, follow the request's wording, or else your plan's default, and do the work. Before you change a file, read again the code and documents the step depends on. When you finish, leave no backup copies or helper files in the project.";
 
 /// Returns true when tracking sends the plan again during the work.
 /// @param config - the `[plan]` settings
