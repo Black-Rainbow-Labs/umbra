@@ -4,6 +4,8 @@
 //! works, so a custom command works on every prompt.
 
 use super::context_service::{expand_slash_command, RunContext};
+use super::telemetry::{self, features};
+use crate::models::telemetry::Category;
 use crate::ui::live::CommandEntry;
 
 /// One built in command.
@@ -89,10 +91,29 @@ pub fn parse_builtin(line: &str) -> Option<BuiltinCommand> {
 /// @param line - what the person typed
 /// @param context - the loaded commands and skills
 pub fn handle_line(line: &str, context: &RunContext) -> LineAction {
+    count_slash_command(line, context);
     match parse_builtin(line) {
         Some(command) => LineAction::Builtin(command),
         None => LineAction::SendToModel(expand_slash_command(line, context)),
     }
+}
+
+/// Counts a typed slash command for the usage statistics: a built in command by its name, and a
+/// custom command or a skill only as `/custom` or `/skill`, never by the name it was given.
+/// @param line - what the person typed
+/// @param context - the loaded commands and skills
+fn count_slash_command(line: &str, context: &RunContext) {
+    let Some(rest) = line.trim().strip_prefix('/') else { return };
+    let name = rest.split_whitespace().next().unwrap_or_default();
+    let builtin = parse_builtin(line).is_some().then_some(name);
+    let is_command = context.commands.iter().any(|c| c.name == name);
+    let is_skill = !is_command && context.skills.iter().any(|s| s.name == name);
+    if builtin.is_none() && !is_command && !is_skill {
+        return;
+    }
+    let feature = features::slash_command(builtin, is_skill);
+    telemetry::started(Category::Command, feature);
+    telemetry::used(Category::Command, feature, None);
 }
 
 /// The custom commands and skills, for the popup and for an editor's command list. A skill with

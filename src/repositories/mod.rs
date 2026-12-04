@@ -10,6 +10,7 @@ pub mod mcp_config_repository;
 pub mod memory_repository;
 pub mod session_repository;
 pub mod skill_repository;
+pub mod telemetry_repository;
 pub mod trajectory_repository;
 
 use std::path::PathBuf;

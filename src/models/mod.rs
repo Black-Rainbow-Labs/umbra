@@ -12,4 +12,5 @@ pub mod model_catalog;
 pub mod model_response;
 pub mod session;
 pub mod settings_schema;
+pub mod telemetry;
 pub mod trajectory;

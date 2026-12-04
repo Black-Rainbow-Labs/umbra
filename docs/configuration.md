@@ -66,6 +66,9 @@ auto_title = true                      # one small request after the first turn 
 [usage]
 enabled = true                         # the weekly usage bar, for a Claude login
 
+[telemetry]
+enabled = true                         # anonymous usage statistics; see Usage statistics and privacy
+
 [providers.local]
 kind = "openai"
 base_url = "http://localhost:8080/v1"
@@ -192,6 +195,7 @@ detect_paths = true                    # attach image files named in a task or a
 | `updates.interval_hours` | 24 | Hours between two update checks. |
 | `sessions.auto_title` | true | After the first turn, in a terminal, Umbra sends one small request to the session's model for a title of at most 6 words and a one sentence summary, and saves both in the session list. Until then the title is the first line of the first prompt. A compaction summary replaces the summary. `sessions.auto_title = false` turns the request off. |
 | `usage.enabled` | true | Show the weekly usage bar in the status bar when the active provider uses a Claude login. Umbra polls `https://api.anthropic.com/api/oauth/usage` with the Claude Code login token at most every 180 seconds and waits longer after an HTTP 429. `usage.enabled = false` turns the polling and the bar off. |
+| `telemetry.enabled` | true | Send anonymous usage statistics: which commands and tools are used and how often they fail. Never a prompt, code, a path or a file name. `UMBRA_TELEMETRY=off` turns them off for a run. [Usage statistics and privacy](privacy.md) lists every event. |
 | `mcp.defer_tools` | `auto` | `auto` sends MCP tools by name only, with a `tool_search` tool that loads their definitions, when the definitions would take more than `mcp.defer_ratio` of the context window. `always` and `never` force it. Loaded tools are sent with every later request and loaded again on `--resume`. |
 | `hooks.enabled` | true | Run the hooks in the config files. `false` turns every hook off. `--no-hooks` does the same for one run. |
 | `hooks.max_stop_blocks` | 3 | How many times in a row `stop` hooks may keep one turn open. |

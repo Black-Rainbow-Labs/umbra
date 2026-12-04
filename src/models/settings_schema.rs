@@ -221,6 +221,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("updates.interval_hours", Display, "Update check interval", "Hours between two checks for a newer release.", Integer { min: 1, max: 8760 }, Next),
     s!("sessions.auto_title", Display, "Automatic titles", "Ask the model for a session title and summary after the first turn.", Toggle, Now),
     s!("usage.enabled", Display, "Usage bar", "Show the weekly usage bar for a Claude login.", Toggle, Now),
+    s!("telemetry.enabled", Display, "Usage statistics", "Send anonymous usage statistics: which commands and tools are used and how often they fail. Never prompts, code or paths.", Toggle, Next),
 ];
 
 const ENVIRONMENT_AND_DISCOVERY: &[SettingSpec] = &[

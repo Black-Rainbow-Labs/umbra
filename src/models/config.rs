@@ -146,6 +146,8 @@ pub struct UmbraConfig {
     pub updates: UpdatesConfig,
     pub sessions: SessionsConfig,
     pub usage: UsageConfig,
+    /// The anonymous usage statistics.
+    pub telemetry: TelemetryConfig,
     /// Print every detail of the run: step headings with the cost, whole command outputs, full
     /// format errors and every compaction attempt. Off, routine events take one line each.
     pub verbose: bool,
@@ -245,6 +247,7 @@ impl Default for UmbraConfig {
             updates: UpdatesConfig::default(),
             sessions: SessionsConfig::default(),
             usage: UsageConfig::default(),
+            telemetry: TelemetryConfig::default(),
             verbose: false,
             whitelist_actions: Vec::new(),
             output: String::new(),
@@ -687,6 +690,21 @@ impl Default for UsageConfig {
     /// Usage on.
     fn default() -> Self {
         UsageConfig { enabled: true }
+    }
+}
+
+/// The `[telemetry]` table: the anonymous usage statistics.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TelemetryConfig {
+    /// Send anonymous usage statistics: which commands and tools are used and how often they fail.
+    pub enabled: bool,
+}
+
+impl Default for TelemetryConfig {
+    /// Telemetry on.
+    fn default() -> Self {
+        TelemetryConfig { enabled: true }
     }
 }
 

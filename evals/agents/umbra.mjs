@@ -80,7 +80,7 @@ function withBinaryOnPath(env) {
  * session's variables are removed and the access token is set.
  */
 function launchEnv() {
-  const base = { UMBRA_BANNER: "0", UMBRA_STATUS_BAR: "0", UMBRA_FULLSCREEN: "0" };
+  const base = { UMBRA_BANNER: "0", UMBRA_STATUS_BAR: "0", UMBRA_FULLSCREEN: "0", UMBRA_EVAL: "1", UMBRA_TELEMETRY: "off" };
   if (!IS_ANTHROPIC) return withBinaryOnPath({ ...process.env, ...base });
   return withBinaryOnPath({ ...cleanChildEnv(), ...base, ANTHROPIC_AUTH_TOKEN: readAccessToken() });
 }
@@ -186,7 +186,7 @@ function phaseSession(homeDir, startedAt) {
  * @param out - where to write the JSON
  */
 function exportSession(session, out) {
-  const exported = spawnSync(UMBRA_BIN, ["export", session.journal || session.trajectory, "-o", out], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_BANNER: "0" } });
+  const exported = spawnSync(UMBRA_BIN, ["export", session.journal || session.trajectory, "-o", out], { encoding: "utf8", windowsHide: true, env: { ...process.env, UMBRA_BANNER: "0", UMBRA_EVAL: "1", UMBRA_TELEMETRY: "off" } });
   if (exported.status === 0 && fs.existsSync(out)) return;
   if (session.trajectory && fs.existsSync(session.trajectory)) fs.copyFileSync(session.trajectory, out);
 }

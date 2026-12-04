@@ -72,6 +72,7 @@ model.
 | `tests/cli.rs` | `umbra config`, `umbra mcp enable` and `disable`, `umbra models` and `umbra session` |
 | `tests/update.rs` | `umbra update` and the fullscreen update prompt against a fake release on 127.0.0.1. Unix only |
 | `tests/hooks.rs` | The real binary with small Node hook programs and a scripted model: a session with no hooks sends the same requests as an Umbra without hooks (compared with the files in `tests/golden/hooks/`), a `pre_tool_use` deny stops only the matching call, `post_tool_use` and `stop` feedback, an `edit` hook that also runs after a command that wrote a file, the limit on stop blocks, project hooks that do not run without approval, `--no-hooks`, a hook that rewrites a file the call wrote, a hook that runs past its timeout and is stopped, and a project hook in the terminal that runs only after the person answers yes |
+| `tests/telemetry.rs` | The usage statistics against a collector on 127.0.0.1: every request checked against `docs/telemetry-contract-v2.json`, `app_crash` on the start after a panic, `errors` and `feature_error` for a failed edit and a command past its timeout, nothing sent when telemetry is off, `CI` is set, the evals run it or cargo started it, and the first run notice |
 | `tests/documentation.rs` | Every page in `docs/` is in the index, every relative link works, and no page uses a phrase [the writing style](writing-style.md) bans |
 
 Two more sets are left out of a plain `cargo test` and run with `--ignored`:
@@ -83,6 +84,16 @@ cargo test --test console_windows -- --ignored --test-threads 1  # a real Ctrl+C
 
 `UMBRA_LIVE_MODEL` picks the model for the live tests, and `UMBRA_LIVE_EVIDENCE=<folder>` keeps
 their trajectories.
+
+`packaging/telemetry-validate.mjs` has the built binary send one request for each usage statistics
+event to a collector on 127.0.0.1, then posts each request to GA4's validation endpoint
+(`https://www.google-analytics.com/debug/mp/collect`), which checks a request and stores nothing. It
+exits 1 when GA4 reports a validation message or an event is missing. It needs the network, so
+`cargo test` does not run it:
+
+```bash
+node packaging/telemetry-validate.mjs target/debug/umbra
+```
 
 GitHub Actions runs `cargo build --locked` and `cargo test --locked` on Linux, macOS and Windows for
 every push to `main` and every pull request.

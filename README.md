@@ -115,6 +115,15 @@ in this version, to keep the loop as small and easy to follow as mini-swe-agent'
 supply several of them. [Feature comparison](docs/feature-comparison.md) has the full table against
 mini-swe-agent, Claude Code, Codex CLI and opencode.
 
+## Usage statistics
+
+Umbra sends anonymous usage statistics: the events `app_open`, `feature`, `feature_error`,
+`app_crash` and `app_close`, which say which commands and tools are used and how often they fail.
+They never hold a prompt, a reply, code, a file name, a path or an error message. The first run
+prints one line about them. `telemetry.enabled = false` in `~/.umbra/config.toml`, the **Usage
+statistics** toggle in `/config`, or `UMBRA_TELEMETRY=off` turns them off. They are never sent when
+`CI` is set. [Usage statistics and privacy](docs/privacy.md) lists every event and value.
+
 ## Working on Umbra
 
 ```bash

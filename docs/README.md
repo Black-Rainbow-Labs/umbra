@@ -38,22 +38,23 @@ bans.
 | 13 | [Command line](command-line.md) | Every command and option, `umbra config`, `umbra session`, `umbra update`, the environment variables and the exit codes |
 | 14 | [Memory](memory.md) | Memory between sessions: turning it off, what a session sees, `/remember` and `/forget`, `umbra memory`, the settings and where it is kept |
 | 15 | [Hooks](hooks.md) | Commands Umbra runs before and after tool calls and at seven other points: the events, the configuration, what a hook receives and answers, approval of project hooks, and `umbra hooks` |
+| 16 | [Usage statistics and privacy](privacy.md) | The anonymous usage statistics: every event that is sent, what is never sent, and how to turn them off |
 
 ## Measurements
 
 | | Page | What it covers |
 |---|---|---|
-| 16 | [Feature comparison](feature-comparison.md) | Umbra against mini-swe-agent, Claude Code, Codex CLI and opencode, feature by feature, and why some features are left out |
-| 17 | [Eval status](../evals/STATUS.md) | Umbra against pi on 61 graded tasks: the metrics where Umbra is ahead and the ones where it is not yet |
+| 17 | [Feature comparison](feature-comparison.md) | Umbra against mini-swe-agent, Claude Code, Codex CLI and opencode, feature by feature, and why some features are left out |
+| 18 | [Eval status](../evals/STATUS.md) | Umbra against pi on 61 graded tasks: the metrics where Umbra is ahead and the ones where it is not yet |
 
 ## Working on it
 
 | | Page | What it covers |
 |---|---|---|
-| 18 | [Architecture](architecture.md) | The layers, one run from start to finish, the fullscreen view, compaction, commands, Ctrl+C, sessions and the trajectory file |
-| 19 | [Repository and building](repository.md) | What is where, building, and what each set of tests checks |
-| 20 | [Releasing](releasing.md) | How a tag becomes a GitHub release, a Homebrew formula and an ACP registry entry |
-| 21 | [Writing style](writing-style.md) | How to write and check a page in this folder or a chapter on umbra.ing |
+| 19 | [Architecture](architecture.md) | The layers, one run from start to finish, the fullscreen view, compaction, commands, Ctrl+C, sessions and the trajectory file |
+| 20 | [Repository and building](repository.md) | What is where, building, and what each set of tests checks |
+| 21 | [Releasing](releasing.md) | How a tag becomes a GitHub release, a Homebrew formula and an ACP registry entry |
+| 22 | [Writing style](writing-style.md) | How to write and check a page in this folder or a chapter on umbra.ing |
 | | [`AGENTS.md`](../AGENTS.md) | The starting page for an AI agent that changes this repository |
 
 ## Design documents
@@ -79,3 +80,4 @@ now.
 | File | What it holds |
 |---|---|
 | [`style-rules.txt`](style-rules.txt) | The phrases a page may not use. `tests/documentation.rs` reads it |
+| [`telemetry-contract-v2.json`](telemetry-contract-v2.json) | The events and values the usage statistics may send. `tests/telemetry.rs` checks every request against it |

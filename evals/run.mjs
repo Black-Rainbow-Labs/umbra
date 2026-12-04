@@ -19,6 +19,10 @@ import { rescoreRun } from "./src/services/memoryRescore.mjs";
 import { runConformance } from "./src/services/conformanceService.mjs";
 import { runHookbench, AGENTS as HOOKBENCH_AGENTS, ARMS as HOOKBENCH_ARMS } from "./src/services/hookbenchService.mjs";
 
+// Every Umbra the evals start inherits these, so no eval run sends usage statistics.
+process.env.UMBRA_EVAL = "1";
+process.env.UMBRA_TELEMETRY = "off";
+
 const USAGE = `usage:
   node evals/run.mjs run --agents umbra,pi --reps 1 [--tasks id,id] [--category x] [--run-id name] [--hooks on|off]
   node evals/run.mjs selftest [--tasks id,id] [--category x]

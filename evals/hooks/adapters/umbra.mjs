@@ -127,7 +127,7 @@ export function writeLateHookScript(cell, hook) {
  * @param cell - the cell
  */
 function launchEnv(cell) {
-  return { ...process.env, UMBRA_HOME_OVERRIDE: cell.home, UMBRA_BANNER: "0", UMBRA_STATUS_BAR: "0", UMBRA_FULLSCREEN: "0", CONFORMANCE_PHASE: String(cell.phase || 1) };
+  return { ...process.env, UMBRA_HOME_OVERRIDE: cell.home, UMBRA_BANNER: "0", UMBRA_STATUS_BAR: "0", UMBRA_FULLSCREEN: "0", UMBRA_EVAL: "1", UMBRA_TELEMETRY: "off", CONFORMANCE_PHASE: String(cell.phase || 1) };
 }
 
 /**

@@ -153,6 +153,12 @@ element, or to the input line.
   a key of the default config has no entry. Saving uses `toml_edit`, so comments and key order stay.
 - **Usage and titles.** `usage_service` polls the Claude usage endpoint on its own thread.
   `session_title_service` makes the one small request that names a session.
+- **Usage statistics.** `services/telemetry` decides from `UMBRA_TELEMETRY`, `CI`, the evals, cargo
+  and `telemetry.enabled` whether the process sends. `main` starts it and finishes it, the agent
+  counts each tool call and model request, and `handle_line` counts slash commands. A thread posts
+  the requests from spool files in `~/.umbra/telemetry/`, so a request that fails is sent by the next
+  start. A panic hook leaves `crash.txt` for `app_crash`. [Usage statistics and privacy](privacy.md)
+  lists the events.
 
 The inline view and the quiet mode do not use `src/ui`. They print through `interaction_service`.
 

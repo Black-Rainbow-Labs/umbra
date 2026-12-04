@@ -31,6 +31,7 @@ use super::session_service::ResumedSession;
 use super::workspace_guard_service::{GuardMode, GuardState, WorkspaceGuard};
 use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool, BUILTIN_SERVER};
 use super::mcp::McpManager;
+use super::telemetry;
 use super::memory::note_service::Origin;
 use super::memory::session::{memory_tool_specs, MemorySession};
 use super::prompt_service::{render, render_format_error, render_observation, Templates};
@@ -44,6 +45,7 @@ use crate::models::image::ImageData;
 use crate::models::message::{Message, Role};
 use crate::models::model_response::ModelResponse;
 use crate::models::session::{SessionIndexEntry, SessionInfo};
+use crate::models::telemetry::Category;
 use crate::models::trajectory::{ModelStats, Trajectory, TrajectoryInfo};
 use crate::repositories::session_repository::save_index;
 use crate::repositories::journal_repository::{continue_journal, journal_is_newest, journal_path, JournalWriter};
@@ -1055,15 +1057,25 @@ impl Agent {
     /// Calls the model with the history. When the provider says the request is longer than the
     /// context window, the history is compacted with a summary and the call is made once more.
     fn call_model(&mut self) -> Result<ModelResponse> {
+        let kind = telemetry::features::provider_kind(&self.parts.config, &self.parts.config.model);
+        telemetry::started(Category::ProviderKind, kind);
+        let result = self.call_model_compacting();
+        telemetry::used(Category::ProviderKind, kind, result.as_ref().err().and_then(telemetry::features::model_error));
+        result.map_err(|e| anyhow::anyhow!("model call failed: {}", e.message))
+    }
+
+    /// Calls the model, and when the provider says the request is longer than the context window,
+    /// compacts the history with a summary and calls once more.
+    fn call_model_compacting(&mut self) -> Result<ModelResponse, ProviderError> {
         match self.call_model_once() {
             Err(error) if error.context_overflow && !error.interrupted && self.parts.config.compaction.enabled => {
                 self.notice(Tone::Warning, "compaction", &format!("The model refused the request as too long ({}), so the session is being summarized and the call sent again.", error.message.lines().next().unwrap_or("")));
                 if !self.compact_by_summary(CompactionReason::Overflow, "") {
-                    return Err(anyhow::anyhow!("model call failed: {}", error.message));
+                    return Err(error);
                 }
-                self.call_model_once().map_err(|e| anyhow::anyhow!("model call failed: {}", e.message))
+                self.call_model_once()
             }
-            other => other.map_err(|e| anyhow::anyhow!("model call failed: {}", e.message)),
+            other => other,
         }
     }
 
@@ -1476,7 +1488,10 @@ impl Agent {
     fn execute(&mut self, action: &Action) -> Observation {
         let started_at = now_seconds();
         let clock = Instant::now();
+        let tool = telemetry::features::tool(action);
+        telemetry::started(Category::Tool, tool);
         let mut observation = self.execute_untimed(action);
+        telemetry::used(Category::Tool, tool, telemetry::features::tool_error(action, &observation));
         observation.started_at = Some(started_at);
         observation.duration_ms = Some(clock.elapsed().as_millis() as u64);
         observation
