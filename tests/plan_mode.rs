@@ -85,9 +85,7 @@ fn resuming_a_ready_plan_approves_it_and_the_work_runs() {
     assert_eq!(read_trajectory(&traj)["info"]["session"]["plan"]["phase"], "executing");
     let requests = recorded_requests(&scratch.path("requests.jsonl"));
     let after = user_texts(&requests[1]);
-    assert!(after.last().unwrap().starts_with("The plan is approved. Carry it out.
-
-Where this message differs from your plan"));
+    assert!(after.last().unwrap().starts_with("The plan is approved. Carry it out.\n\nWhere this message or the project's documents differ from your plan"));
     assert!(after.iter().any(|t| t.starts_with("Plan this request")), "the planning conversation is kept");
 }
 
