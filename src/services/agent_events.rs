@@ -42,6 +42,10 @@ pub trait AgentEvents {
     /// @param _cost - the session's cost so far in dollars
     fn usage(&mut self, _used: u64, _window: u64, _cost: f64) {}
 
+    /// The plan's step list changed: the `plan` tool ran, or a checklist plan was saved.
+    /// @param _steps - the whole list
+    fn plan(&mut self, _steps: &[crate::models::plan::PlanStep]) {}
+
     /// Decides whether actions run. None hands the decision to the terminal's confirm prompt.
     /// @param _actions - the actions the model asked for
     fn confirm(&mut self, _actions: &[Action]) -> Option<Decision> {

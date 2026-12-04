@@ -143,6 +143,12 @@ keep_first_ratio = 0.0                 # the first part worth this is never mask
 keep_first_max = 60000                 # ...and the kept first part is never more than this many tokens
 mask_min_chars = 400                   # shorter outputs are never masked
 
+[plan]                                 # only used when a plan is started with --plan, --plan-only or /plan
+guard = "enforce"                      # enforce or prompt: refuse writes while planning, or only ask
+tracking = "off"                       # off, tool or checklist: keep the step list in view while working
+remind_every = 8                       # model requests between two reminders of the plan
+approve = "keep"                       # keep or clear: what a plain approval does
+
 [images]
 max_long_edge = 1568                   # scale bigger images down to this; 0 never scales
 max_bytes = 10485760                   # refuse an image whose base64 is bigger
@@ -210,6 +216,10 @@ detect_paths = true                    # attach image files named in a task or a
 | `compaction.*` | see above | When to compact and how much to keep. See [compaction](architecture.md#compaction). |
 | `memory.enabled` | true | Keep earlier sessions in a searchable store and add what matches each message to it. `--no-memory` turns it off for one run. |
 | `memory.*` | see [memory](memory.md#settings) | When a block is added, how much it holds, the notes pass and the search. |
+| `plan.guard` | `enforce` | What Umbra does while a session is planning. `enforce` refuses the `edit` tool and every command that writes files, with a result that starts with `Refused while planning.` `prompt` only asks the model in its message not to change files. See [Plan mode](modes.md#plan-mode). |
+| `plan.tracking` | `off` | How Umbra keeps the plan in view while the work runs. `off` adds nothing. `tool` gives the model a `plan` tool that keeps a step list, each step `pending`, `doing` or `done`, and Umbra sends the list back every `plan.remind_every` model requests. `checklist` asks for the plan as a `- [ ]` checklist and sends the approved plan again every `plan.remind_every` model requests while the work runs. After a compaction, Umbra sends the plan or the step list again so the shorter context keeps it. |
+| `plan.remind_every` | 8 | The number of model requests between two reminders when `plan.tracking` is `tool` or `checklist`. |
+| `plan.approve` | `keep` | What a plain approval does: `--plan` without a terminal, a resumed `--plan-only` session, and the editor's plain approve option. `keep` carries out the plan in the same conversation. `clear` carries it out in a new context that holds only the system prompt, the request and the plan. `/plan approve clear` always clears. |
 | `images.max_long_edge` | 1568 | Images whose long edge is bigger are scaled down to it. 0 never scales. |
 | `images.max_bytes` | 10485760 | Images whose base64 text is bigger are refused. |
 | `images.detect_paths` | true | Attach PNG, JPEG, GIF and WebP files whose paths are typed in a task, a follow up task or a comment. |

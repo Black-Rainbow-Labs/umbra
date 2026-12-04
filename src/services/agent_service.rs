@@ -758,6 +758,15 @@ impl Agent {
         while let Some(line) = self.parts.interaction.follow_up_task() {
             self.apply_ui_requests();
             let task = match handle_line(&line, &self.parts.context) {
+                LineAction::Builtin(BuiltinCommand::Plan(argument)) => match self.plan_command(&argument) {
+                    true => return true,
+                    false => continue,
+                },
+                LineAction::SendToModel(task) if self.parts.session.plan.phase == PlanPhase::Ready => {
+                    let images = self.typed_images(&line);
+                    self.revise_plan(&task, &line, images);
+                    return true;
+                }
                 LineAction::SendToModel(task) => task,
                 LineAction::Builtin(command) => match self.idle_command(command) {
                     Some(true) => return false,
@@ -839,6 +848,8 @@ impl Agent {
                 self.notice(Tone::Info, "update", "Umbra updates and restarts when this turn ends");
             }
             BuiltinCommand::Clear | BuiltinCommand::Resume(_) => self.notice(Tone::Warning, "command", "wait for the agent to finish, or press Ctrl+C, before starting another session"),
+            BuiltinCommand::Plan(argument) if argument.is_empty() => self.show_plan(),
+            BuiltinCommand::Plan(_) => self.notice(Tone::Warning, "plan", "wait for the agent to finish, or press Ctrl+C, before starting or answering a plan"),
             BuiltinCommand::Remember(text) => {
                 let said = self.memory_remember(&text);
                 self.notice(Tone::Info, "memory", &said);
@@ -1330,9 +1341,53 @@ impl Agent {
     fn save_plan(&mut self, response: &ModelResponse) -> Step {
         plan_service::save_plan(&mut self.parts.session.plan, &response.content, &self.parts.trajectory_path);
         self.plan_snapshot = None;
+        if self.parts.config.plan.tracking == "checklist" {
+            self.parts.events.plan(&plan_service::checklist_steps(&self.parts.session.plan.text));
+        }
         let file = self.parts.session.plan.file.clone();
         show_event(Tone::Info, "✓", &if file.is_empty() { "plan saved".to_string() } else { format!("plan saved to {file}") });
+        self.show_plan_header();
+        if self.parts.interaction.interactive {
+            self.notice(Tone::Info, "plan", plan_service::READY_HINT);
+        }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
+    }
+
+    /// Runs a `plan` tool call and tells the front end the new step list.
+    /// @param arguments - the call's arguments
+    fn run_plan(&mut self, arguments: &Value) -> Observation {
+        let observation = run_plan_tool(&mut self.parts.session.plan, arguments);
+        self.parts.events.plan(&self.parts.session.plan.steps);
+        observation
+    }
+
+    /// Where the session is in plan mode, for a front end.
+    pub fn plan_phase(&self) -> PlanPhase {
+        self.parts.session.plan.phase
+    }
+
+    /// The saved plan, or "".
+    pub fn plan_text(&self) -> &str {
+        &self.parts.session.plan.text
+    }
+
+    /// Starts planning for the task just added, for a front end such as ACP.
+    /// @param typed - the request as the person typed it
+    pub fn begin_planning(&mut self, typed: &str) {
+        self.start_planning(typed);
+    }
+
+    /// Sends a correction to the ready plan and plans again, for a front end such as ACP.
+    /// @param task - the correction
+    /// @param images - the images attached to it
+    pub fn correct_plan(&mut self, task: &str, images: Vec<ImageData>) {
+        self.revise_plan(task, task, images);
+    }
+
+    /// Approves the ready plan, for a front end such as ACP.
+    /// @param clear - true to start a new context that holds the request and the plan
+    pub fn approve_ready_plan(&mut self, clear: bool) {
+        self.approve_plan_as("", "", Vec::new(), clear);
     }
 
     /// Adds a message from plan mode to the conversation.
@@ -1348,11 +1403,82 @@ impl Agent {
         if self.parts.config.plan.start == PlanStart::None {
             return;
         }
+        self.start_planning(typed);
+    }
+
+    /// Enters planning for a request: the planning message, the guard's snapshot and the header.
+    /// @param typed - the request as the person typed it
+    fn start_planning(&mut self, typed: &str) {
         let message = plan_service::enter_planning(&mut self.parts.session.plan, typed, &self.parts.config.plan);
         self.push_plan_message(message);
+        self.take_plan_snapshot();
+        self.show_plan_header();
+    }
+
+    /// Takes the snapshot the changed files check compares with, when the guard is on and
+    /// commands run on this machine.
+    fn take_plan_snapshot(&mut self) {
         if self.parts.config.plan.guard == "enforce" && self.parts.environment.is_local() {
             self.plan_snapshot = plan_guard_service::snapshot(&self.parts.cwd);
         }
+    }
+
+    /// Shows `planning` after the mode in the header while the session plans.
+    fn show_plan_header(&self) {
+        let mode = crate::ui::overlay::pickers::mode_name(self.parts.interaction.mode);
+        let text = if self.parts.session.plan.phase == PlanPhase::Planning { format!("{mode} · planning") } else { mode.to_string() };
+        live::update_header(|h| h.mode = text.clone());
+    }
+
+    /// Runs `/plan` at the prompt between turns. Returns true when a turn starts: a request to
+    /// plan, an approval. Showing the plan, naming its file and cancelling return false.
+    /// @param argument - what followed `/plan`
+    fn plan_command(&mut self, argument: &str) -> bool {
+        let ready = self.parts.session.plan.phase == PlanPhase::Ready;
+        match argument {
+            "" => self.show_plan(),
+            "approve" | "approve clear" if ready => {
+                self.approve_plan_as("", argument, Vec::new(), argument == "approve clear");
+                return true;
+            }
+            "approve" | "approve clear" => self.notice(Tone::Warning, "plan", "there is no plan waiting for approval"),
+            "cancel" => {
+                self.parts.session.plan.phase = PlanPhase::Off;
+                self.show_plan_header();
+                self.notice(Tone::Info, "plan", "left plan mode; the next message is done without a plan");
+            }
+            "edit" => {
+                let file = self.parts.session.plan.file.clone();
+                let said = if file.is_empty() { "there is no plan file yet".to_string() } else { format!("edit {file}; /plan approve takes the edited plan") };
+                self.notice(Tone::Info, "plan", &said);
+            }
+            request => {
+                let task = super::context_service::expand_slash_command(request, &self.parts.context);
+                self.add_task_typed(&task, request, Vec::new());
+                self.start_planning(request);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Shows the saved plan, or says there is none.
+    fn show_plan(&mut self) {
+        let plan = &self.parts.session.plan;
+        let text = if plan.text.is_empty() { "there is no plan in this session".to_string() } else { format!("{}\n\n{}", plan.text, if plan.phase == PlanPhase::Ready { plan_service::READY_HINT } else { "" }).trim_end().to_string() };
+        self.notice(Tone::Info, "plan", &text);
+    }
+
+    /// Sends a correction to the ready plan and plans again.
+    /// @param task - the correction the model gets
+    /// @param typed - what the person typed
+    /// @param images - the images attached to it
+    fn revise_plan(&mut self, task: &str, typed: &str, images: Vec<ImageData>) {
+        let message = plan_service::revise(&mut self.parts.session.plan);
+        self.add_task_typed(task, typed, images);
+        self.push_plan_message(message);
+        self.take_plan_snapshot();
+        self.show_plan_header();
     }
 
     /// Gives a resumed session its next task. A session whose plan is ready takes the task as the
@@ -1371,14 +1497,26 @@ impl Agent {
         self.plan_if_asked(typed);
     }
 
-    /// Approves the ready plan. With `plan.approve = "clear"` the conversation is cut back to the
-    /// system prompt and the request, and the approval message carries the plan.
+    /// Approves the ready plan with the `plan.approve` setting.
     /// @param task - what the person sent with the approval, or "" for the plain approval
     /// @param typed - what the person typed
     /// @param images - the images attached to it
     fn approve_plan(&mut self, task: &str, typed: &str, images: Vec<ImageData>) {
         let clear = self.parts.config.plan.approve == "clear";
+        self.approve_plan_as(task, typed, images, clear);
+    }
+
+    /// Approves the ready plan, taking an edited plan file as the plan. With `clear` the
+    /// conversation is cut back to the system prompt and the request, and the approval message
+    /// carries the plan.
+    /// @param task - what the person sent with the approval, or "" for the plain approval
+    /// @param typed - what the person typed
+    /// @param images - the images attached to it
+    /// @param clear - true to start a new context
+    fn approve_plan_as(&mut self, task: &str, typed: &str, images: Vec<ImageData>, clear: bool) {
+        plan_service::reload_edited(&mut self.parts.session.plan);
         let message = plan_service::approve(&mut self.parts.session.plan, task, clear);
+        self.show_plan_header();
         self.plan_requests = 0;
         if clear {
             if let Some(first_user) = self.messages.iter().position(|m| m.role == Role::User) {
@@ -1551,7 +1689,7 @@ impl Agent {
             }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
-            Action::Mcp { server, tool, arguments, .. } if is_plan(server, tool) => run_plan_tool(&mut self.parts.session.plan, arguments),
+            Action::Mcp { server, tool, arguments, .. } if is_plan(server, tool) => self.run_plan(arguments),
             Action::Mcp { server, tool, arguments, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => self.run_memory_tool(tool, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
                 let observation = self.parts.mcp.call(server, tool, arguments.clone());
@@ -1972,6 +2110,7 @@ fn command_name(command: &BuiltinCommand) -> &'static str {
         BuiltinCommand::Mode(_) => "/mode",
         BuiltinCommand::Clear => "/clear",
         BuiltinCommand::Compact(_) => "/compact",
+        BuiltinCommand::Plan(_) => "/plan",
         BuiltinCommand::Resume(_) => "/resume",
         BuiltinCommand::Skills => "/skills",
         BuiltinCommand::Help => "/help",

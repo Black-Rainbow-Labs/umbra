@@ -36,8 +36,8 @@ what the suite in `evals/` measured, and says `not measured` for every other row
 | Context compaction | yes: mask old outputs, then summarize | no | yes | yes | yes | compaction tasks passed in 44.4% of runs |
 | Subagents | no | no | yes | yes | yes | not measured |
 | Hooks | no | no | yes | yes | yes | not measured |
-| Plan mode | no | no | yes | not documented | yes | not measured |
-| Todo list tool | no | no | yes | yes | yes | not measured |
+| Plan mode | yes (`--plan`, `/plan`, the ACP plan mode), with a write guard and an approval step | no | yes | not documented | yes | not measured |
+| Todo list tool | optional (`plan.tracking = "tool"`) | no | yes | yes | yes | not measured |
 | Web fetch and web search | no | no | yes | yes | yes | not measured |
 | Image input | yes (`-i`, typed paths, MCP images) | optional | yes | yes | yes | not measured |
 | Paste an image from the clipboard | no | no | yes | yes | yes | not measured |
@@ -58,7 +58,7 @@ browser.
 | A dedicated file read tool | The model reads with `cat` and `sed -n`. Each read is a command you can read and run again |
 | Subagents | Run a second Umbra in another terminal, or have the agent run `umbra -q -t "<task>" --exit-immediately` as a command |
 | Hooks | `whitelist_actions` for commands that may run without asking, and confirm mode for the rest |
-| Plan mode and a todo list tool | Ask for a plan in the task. The model writes it in its reply and the turn ends, so you can answer it |
+| A todo list tool by default | `plan.tracking = "tool"` gives the model a `plan` tool that keeps a step list. See [Configuration](configuration.md#settings) |
 | Web fetch and web search | An MCP server that offers them |
 | Rules that apply only to some file paths | Umbra reads the rule files that apply to every file. See [Where files are found](discovery.md#rules-for-instruction-files) |
 | MCP OAuth sign in | A server that takes a token in a header, such as `headers = { Authorization = "Bearer ${TOKEN}" }` |

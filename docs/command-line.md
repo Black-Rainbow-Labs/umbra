@@ -38,6 +38,8 @@ take `--json`.
 | `-m, --model provider/model` | Which model to use, or a name from `[models.<name>]` |
 | `-y, --yolo` | Run commands without asking |
 | `--mode confirm\|yolo\|human` | The mode to start in |
+| `--plan` | Plan the task first. Without a terminal, the plan approves itself once it is saved and the work follows in the same run. With `--resume`, the new message is added as a new request and Umbra plans again. See [Plan mode](modes.md#plan-mode) |
+| `--plan-only` | Plan the task and stop after the plan is saved. `umbra --resume <id> "<message>"` then approves the saved plan and carries it out, with the message as the approval. Conflicts with `--plan` |
 | `--text` | Text mode instead of tool calls |
 | `--finish reply\|submit` | How a turn ends: a reply with no command (the default), or the submit command |
 | `-l, --cost-limit <dollars>` | Stop once the run has cost this much. 0, the default, means no limit |

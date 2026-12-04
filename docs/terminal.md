@@ -47,7 +47,7 @@ version, and these rows:
 |---|---|
 | `model` | The model of this session. A click on the row, or `/model`, opens the model picker |
 | `folder` | The folder Umbra works in |
-| `mode` | `confirm`, `yolo` or `human` |
+| `mode` | `confirm`, `yolo` or `human`. While Umbra is planning, `planning` follows the mode, for example `confirm · planning` |
 | `skills` | How many skills were found |
 | `mcp` | `starting 2 of 5` with a spinner while the servers start, then `5 running`, `4 running · 1 failed`, `3 running · 2 off`, `none` or `off`. A click on the row, or `/mcp`, opens the MCP panel |
 
@@ -192,6 +192,11 @@ Matching is by the start of the name first, then by any part of the name.
 | `/model [name]` | Opens the model picker, or switches to the named model |
 | `/mcp` | Opens the MCP panel: the servers and their state, with a checkbox for each |
 | `/mode [confirm, yolo, human]` | Switches the mode, or opens a picker |
+| `/plan <request>` | Plans the request before doing it. See [Plan mode](modes.md#plan-mode) |
+| `/plan` | Shows the saved plan. Works while the agent works |
+| `/plan approve`, `/plan approve clear` | Carries out a plan that is ready, in the same conversation or in a new context that holds only the system prompt, the request and the plan |
+| `/plan edit` | Names the plan file. When you change that file, the edited text is the plan that gets approved |
+| `/plan cancel` | Leaves plan mode. The next message is done without a plan |
 | `/clear` | Saves this session and starts a new one with an empty history. The old session stays in the resume list |
 | `/compact [focus]` | Summarizes the history now, keeping what `focus` names |
 | `/resume` | Opens the session picker |
@@ -205,7 +210,8 @@ name wins when a slash command or a skill has the same name.
 
 A command works on the first prompt, on a follow up prompt, and while the agent works. A command
 that only changes the screen (`/config`, `/mcp`, `/model`, `/help`) runs at once while the agent
-works. A command that needs the agent to be idle is refused with a one line notice. The short
+works. A command that needs the agent to be idle is refused with a one line notice. While the agent works,
+`/plan` alone shows the plan, and the other forms of `/plan` say to wait. The short
 commands inside the confirm, human and Ctrl+C prompts (`/y`, `/u`, `/c`, `/q`, `/h`) keep working.
 
 ## Pickers

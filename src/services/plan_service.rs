@@ -13,7 +13,7 @@ use super::tool_search_service::BUILTIN_SERVER;
 use crate::models::action::Observation;
 use crate::models::context::McpTool;
 use crate::models::plan::{PlanConfig, PlanInfo, PlanPhase, PlanStep};
-use crate::repositories::plan_repository::{plan_path, write_plan};
+use crate::repositories::plan_repository::{plan_path, read_plan, write_plan};
 
 /// The approval Umbra sends when a plan approves itself, the same text the eval's approval phase sends.
 pub const APPROVAL_TEXT: &str = "The plan is approved. Carry it out.";
@@ -59,6 +59,28 @@ pub fn save_plan(info: &mut PlanInfo, reply: &str, trajectory: &Path) {
         info.file = path.to_string_lossy().replace('\\', "/");
     }
 }
+
+/// Takes the plan file's text as the plan when the person edited the file after it was saved.
+/// @param info - the session's plan state
+pub fn reload_edited(info: &mut PlanInfo) {
+    if info.file.is_empty() {
+        return;
+    }
+    if let Some(text) = read_plan(Path::new(&info.file)).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        info.text = text;
+    }
+}
+
+/// Returns to planning with a correction to the ready plan, and returns the message sent after the
+/// correction.
+/// @param info - the session's plan state
+pub fn revise(info: &mut PlanInfo) -> String {
+    info.phase = PlanPhase::Planning;
+    "You are still planning: no file may change. Revise the plan with this correction, then reply with the whole revised plan and no command.".to_string()
+}
+
+/// The line shown when a plan is ready at a terminal: how to answer it.
+pub const READY_HINT: &str = "The plan is ready. /plan approve carries it out. /plan approve clear carries it out in a new context that holds only the request and the plan. A message revises it. /plan cancel leaves plan mode. /plan edit names the plan file; an edited file is the plan that gets approved.";
 
 /// Approves the plan: sets `Executing` and returns the approval message. With `clear` the message
 /// carries the plan, because the conversation that wrote it is left behind.
@@ -106,6 +128,16 @@ pub fn after_compaction(info: &PlanInfo) -> Option<String> {
         _ if !info.steps.is_empty() => Some(format!("Your step list, kept through the compaction:\n{}", steps_text(&info.steps))),
         _ => None,
     }
+}
+
+/// Reads the `- [ ]` and `- [x]` lines of a checklist plan as steps.
+/// @param text - the plan
+pub fn checklist_steps(text: &str) -> Vec<PlanStep> {
+    text.lines().filter_map(|line| {
+        let line = line.trim_start();
+        let (status, rest) = if let Some(rest) = line.strip_prefix("- [ ]") { ("pending", rest) } else { ("done", line.strip_prefix("- [x]").or_else(|| line.strip_prefix("- [X]"))?) };
+        Some(PlanStep { step: rest.trim().to_string(), status: status.into() })
+    }).collect()
 }
 
 /// One line per step: number, status and text.

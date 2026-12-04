@@ -42,6 +42,7 @@ Umbra is one program with no runtime to install. The Windows x86_64 download for
 | Your setup | Umbra reads the instruction files, skills, slash commands and MCP servers you already set up for Claude Code, Codex, Gemini CLI, opencode, Cursor, Copilot, Windsurf and Cline |
 | Safety | Confirm mode shows each command and runs it when you press Enter. Every command runs in a new shell process that starts in the folder and with the variables the previous command left. `--docker <image>` runs every command in a new container |
 | The screen | A fullscreen view with a transcript, an input line that is always there, and a status bar with the context use, the agent time, the cost and the model |
+| Plans | `--plan` or `/plan` makes Umbra write a plan first, with no file changes allowed, and carry it out after you approve it. See [Modes](modes.md#plan-mode) |
 | Sessions | Saved after every step. Any session can be resumed, continued or copied, from the terminal or from an editor |
 | Editors | `umbra acp` runs Umbra in the agent panel of Zed, the JetBrains IDEs, Unluminous and any other editor that speaks ACP |
 
@@ -76,7 +77,8 @@ MCP, confirm mode, the fullscreen view, sessions, compaction, images and ACP.
 | Fullscreen terminal view | yes | no | yes | yes | yes |
 | Resume a session | yes | no | yes | yes | yes |
 | Agent Client Protocol | yes | no | through an adapter | through an adapter | yes |
-| Subagents, hooks and plan mode | no | no | yes | yes | yes |
+| Plan mode | yes | no | yes | not documented | yes |
+| Subagents and hooks | no | no | yes | yes | yes |
 
 The full table, with 39 rows and the source of each column, is in
 [Feature comparison](feature-comparison.md). How Umbra measures against pi on 61 graded tasks is in

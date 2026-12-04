@@ -441,3 +441,39 @@ fn images_mcp_servers_and_options_from_the_editor_reach_the_agent() {
     assert_eq!(closed["result"], json!({}));
     editor.finish();
 }
+
+#[test]
+fn plan_mode_plans_without_writing_asks_for_approval_and_then_does_the_work() {
+    let s = Scratch::new("acp-plan");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let record = s.path("requests.jsonl");
+    let plan_tool = json!({ "content": "", "tool_calls": [{ "name": "plan", "arguments": { "steps": [{ "step": "write a.txt", "status": "doing" }] } }] });
+    let model = replay_model(&s, "plan.json", &json!([run("", "printf x > a.txt"), "Plan A.", "Plan B.", plan_tool, run("", "printf a > a.txt"), submit("ok")]));
+    let config = s.path("plan.toml");
+    std::fs::write(&config, "[plan]\ntracking = \"tool\"\n").unwrap();
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "--yolo", "-c", &slash(&config)], &[("UMBRA_REPLAY_RECORD", &slash(&record))]);
+    editor.initialize();
+    let session = editor.new_session(&work);
+    let options = editor.call("session/set_config_option", json!({ "sessionId": session, "configId": "mode", "value": "plan" }));
+    assert_eq!(options["result"]["configOptions"][0]["currentValue"], "plan", "{options}");
+    let mut answers = vec!["reject", "approve"].into_iter();
+    let mut ask = |request: &Value| {
+        assert_eq!(request["params"]["toolCall"]["kind"], "switch_mode", "{request}");
+        json!({ "outcome": { "outcome": "selected", "optionId": answers.next().expect("asked too often") } })
+    };
+    let id = editor.ask("session/prompt", prompt(&session, "write a.txt"));
+    assert_eq!(editor.answer_of(id, &mut ask)["result"]["stopReason"], "end_turn");
+    assert!(!work.join("a.txt").exists(), "the guard refused the write while planning");
+    let id = editor.ask("session/prompt", prompt(&session, "say which file"));
+    assert_eq!(editor.answer_of(id, &mut ask)["result"]["stopReason"], "end_turn");
+    assert_eq!(std::fs::read_to_string(work.join("a.txt")).unwrap(), "a", "the work ran after approval");
+    assert_eq!(editor.asked.len(), 2);
+    assert_eq!(editor.updates_of("current_mode_update")[0]["currentModeId"], "yolo");
+    let plans = editor.updates_of("plan");
+    assert_eq!(plans[0]["entries"][0]["status"], "in_progress", "{plans:?}");
+    let requests = recorded_requests(&record);
+    let texts: Vec<String> = requests[2]["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect();
+    assert!(texts.iter().any(|t| t.starts_with("You are still planning")), "the second prompt revised the plan: {texts:?}");
+    editor.finish();
+}

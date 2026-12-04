@@ -18,5 +18,18 @@ pub fn write_plan(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
+    write_text(path, text)
+}
+
+/// Reads the plan file, or None when it is missing.
+/// @param path - the plan file
+pub fn read_plan(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+/// Writes the plan text with one newline at the end.
+/// @param path - the plan file
+/// @param text - the plan
+fn write_text(path: &Path, text: &str) -> Result<()> {
     std::fs::write(path, format!("{}\n", text.trim_end())).with_context(|| format!("writing {}", path.display()))
 }

@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 
 use super::content::{client_mcp_servers, history_updates, merge_mcp_servers, prompt_input, stop_reason, text_block};
 use super::events::{AcpEvents, ClientShows, SessionShared};
-use super::wire::{RpcError, Wire, AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS};
+use super::wire::{wait_for_answer, RpcError, Waited, Wire, AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS};
+use crate::models::plan::PlanPhase;
 use crate::cli::AcpArgs;
 use crate::models::config::{Mode, UmbraConfig};
 use crate::models::session::{ResumeRecord, SessionInfo};
@@ -169,7 +170,9 @@ impl Session {
         }
         let task = expand_slash_command(&input.text, &self.context);
         let images = self.all_images(&task, input.images);
-        if self.opened {
+        if self.shared.planning() && self.opened && self.agent.plan_phase() == PlanPhase::Ready {
+            self.agent.correct_plan(&task, images);
+        } else if self.opened {
             self.agent.add_task(&task, images);
         } else {
             self.agent.open_new(&task, images).map_err(|e| RpcError::new(INTERNAL_ERROR, format!("{e:#}")))?;
@@ -178,10 +181,60 @@ impl Session {
             let title: String = input.text.lines().next().unwrap_or("").chars().take(80).collect();
             self.server.wire.update(&self.shared.id, json!({ "sessionUpdate": "session_info_update", "title": title }));
         }
+        if self.shared.planning() && self.agent.plan_phase() != PlanPhase::Planning {
+            self.agent.begin_planning(&input.text);
+        }
+        let end = self.run_one_turn();
+        if self.shared.planning() && end.status == "Replied" && self.agent.plan_phase() == PlanPhase::Ready {
+            return self.answer_plan();
+        }
+        self.finish_turn(&end.status, &end.submission)
+    }
+
+    /// Runs one turn of the agent with fresh turn limits.
+    fn run_one_turn(&mut self) -> crate::services::agent_service::TurnEnd {
         self.agent.start_turn_limits();
         let end = self.agent.run_turn();
         self.agent.end_turn(&end);
+        end
+    }
+
+    /// Shows the ready plan and asks the editor to approve it. An approval leaves the `plan` mode
+    /// and runs the work as a second turn of the same prompt. A refusal ends the prompt, and the
+    /// next prompt revises the plan.
+    fn answer_plan(&mut self) -> Result<Value, RpcError> {
+        let text = self.agent.plan_text().to_string();
+        let clear = match self.ask_plan_approval(&text) {
+            Some(clear) => clear,
+            None => return Ok(json!({ "stopReason": "end_turn" })),
+        };
+        self.shared.plan.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.server.wire.update(&self.shared.id, json!({ "sessionUpdate": "current_mode_update", "currentModeId": mode_id(&self.shared) }));
+        self.server.wire.update(&self.shared.id, json!({ "sessionUpdate": "config_option_update", "configOptions": config_options(&self.shared) }));
+        self.agent.approve_ready_plan(clear);
+        let end = self.run_one_turn();
         self.finish_turn(&end.status, &end.submission)
+    }
+
+    /// Asks the editor to approve the plan with a `switch_mode` permission request. Returns
+    /// Some(false) to approve, Some(true) to approve in a new context, None to keep planning.
+    /// @param plan - the plan text
+    fn ask_plan_approval(&self, plan: &str) -> Option<bool> {
+        let call = json!({ "toolCallId": format!("umbra_plan_{}", now_seconds()), "title": "Ready to carry out the plan", "kind": "switch_mode", "status": "pending", "content": [{ "type": "content", "content": text_block(plan) }] });
+        let options = json!([
+            { "optionId": "approve", "name": "Approve the plan", "kind": "allow_once" },
+            { "optionId": "approve-clear", "name": "Approve, in a new context that holds the request and the plan", "kind": "allow_once" },
+            { "optionId": "reject", "name": "No, keep planning", "kind": "reject_once" },
+        ]);
+        let receiver = self.server.wire.request("session/request_permission", json!({ "sessionId": self.shared.id, "toolCall": call, "options": options }));
+        match wait_for_answer(&receiver) {
+            Waited::Answered(Ok(result)) if result["outcome"]["outcome"] == "selected" => match result["outcome"]["optionId"].as_str() {
+                Some("approve") => Some(false),
+                Some("approve-clear") => Some(true),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// Sends the turn's final answer and builds the prompt's result.
@@ -377,32 +430,47 @@ fn session_record(config: &UmbraConfig, id: &str, cwd: &Path, resumed: Option<&R
     (session, resumed.trajectory_path.clone())
 }
 
-/// Changes a session's mode.
+/// Changes a session's mode. `plan` keeps the confirm or yolo choice for the commands planning
+/// runs and for the work after approval.
 /// @param shared - the session's shared state
-/// @param mode - `confirm` or `yolo`
+/// @param mode - `confirm`, `yolo` or `plan`
 pub fn set_mode(shared: &SessionShared, mode: &str) -> Result<(), RpcError> {
     let mode = match mode {
         "confirm" => Mode::Confirm,
         "yolo" => Mode::Yolo,
-        other => return Err(RpcError::new(INVALID_PARAMS, format!("no mode {other}. Use confirm or yolo"))),
+        "plan" => {
+            shared.plan.store(true, std::sync::atomic::Ordering::SeqCst);
+            return Ok(());
+        }
+        other => return Err(RpcError::new(INVALID_PARAMS, format!("no mode {other}. Use confirm, yolo or plan"))),
     };
+    shared.plan.store(false, std::sync::atomic::Ordering::SeqCst);
     *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode;
     Ok(())
 }
 
-/// The id ACP uses for a mode.
-/// @param mode - the mode
-fn mode_id(mode: Mode) -> &'static str {
-    if mode == Mode::Yolo { "yolo" } else { "confirm" }
+/// The id ACP uses for the session's current mode.
+/// @param shared - the session's shared state
+fn mode_id(shared: &SessionShared) -> &'static str {
+    match shared.mode() {
+        _ if shared.planning() => "plan",
+        Mode::Yolo => "yolo",
+        _ => "confirm",
+    }
 }
+
+/// The modes offered to an editor: id, name and description.
+const MODES: [(&str, &str, &str); 3] = [
+    ("confirm", "Confirm", "Ask before running each command"),
+    ("yolo", "Yolo", "Run commands without asking"),
+    ("plan", "Plan", "Plan each request without changing files, and ask for approval before doing it"),
+];
 
 /// The session's modes, for the older `session/set_mode`.
 /// @param shared - the session's shared state
 pub fn modes(shared: &SessionShared) -> Value {
-    json!({ "currentModeId": mode_id(shared.mode()), "availableModes": [
-        { "id": "confirm", "name": "Confirm", "description": "Ask before running each command" },
-        { "id": "yolo", "name": "Yolo", "description": "Run commands without asking" },
-    ] })
+    let available: Vec<Value> = MODES.iter().map(|(id, name, description)| json!({ "id": id, "name": name, "description": description })).collect();
+    json!({ "currentModeId": mode_id(shared), "availableModes": available })
 }
 
 /// The session's config options: the mode and the model.
@@ -416,11 +484,9 @@ pub fn config_options(shared: &SessionShared) -> Value {
         }
     }
     let choices: Vec<Value> = models.iter().map(|m| json!({ "value": m, "name": m })).collect();
+    let mode_choices: Vec<Value> = MODES.iter().map(|(id, name, description)| json!({ "value": id, "name": name, "description": description })).collect();
     json!([
-        { "id": "mode", "name": "Mode", "description": "Whether Umbra asks before running a command", "category": "mode", "type": "select", "currentValue": mode_id(shared.mode()), "options": [
-            { "value": "confirm", "name": "Confirm", "description": "Ask before running each command" },
-            { "value": "yolo", "name": "Yolo", "description": "Run commands without asking" },
-        ] },
+        { "id": "mode", "name": "Mode", "description": "Whether Umbra asks before running a command, or plans first", "category": "mode", "type": "select", "currentValue": mode_id(shared), "options": mode_choices },
         { "id": "model", "name": "Model", "description": "The model Umbra asks, as provider/model", "category": "model", "type": "select", "currentValue": current, "options": choices },
     ])
 }

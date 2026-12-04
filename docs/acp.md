@@ -88,6 +88,32 @@ applies too.
 **Cancel** stops the running command and everything it started, or the model call, the same way
 Ctrl+C does in a terminal. The next prompt carries on in the same session.
 
+## Plan mode in an editor
+
+The mode choice offers `plan` besides `confirm` and `yolo`, both in `modes` and in the `mode`
+config option. In `plan` mode, Umbra plans each prompt first. Commands that the model runs while it
+plans follow the `confirm` or `yolo` choice the session had before. The plan guard refuses commands
+that write files, as [Plan mode](modes.md#plan-mode) describes.
+
+When the plan is ready, Umbra asks with `session/request_permission`.
+
+| Part of the request | Value |
+|---|---|
+| Tool call kind | `switch_mode` |
+| Title | `Ready to carry out the plan` |
+| Content | The plan |
+| Option `approve` | "Approve the plan" |
+| Option `approve-clear` | "Approve, in a new context that holds the request and the plan" |
+| Option `reject` | "No, keep planning" |
+
+An approval leaves the `plan` mode. Umbra sends `current_mode_update` and `config_option_update`,
+and the work runs in the same prompt. A refusal ends the prompt, and the next prompt revises the
+plan.
+
+With `plan.tracking = "tool"`, or with a plan that is a checklist, Umbra sends the step list as a
+`plan` session update. Each update holds the whole list. Umbra's `doing` and `done` appear as
+`in_progress` and `completed`. See [Configuration](configuration.md#settings).
+
 ## Sessions
 
 Every ACP session is an ordinary Umbra session, saved after every step as a journal in
@@ -101,7 +127,7 @@ trajectory JSON file.
 | `session/resume` | Opens a saved session without sending the history |
 | `session/list` | The saved sessions, for `cwd` when given, with the first task as the title |
 | `session/close` | Cancels the session's turn and stops its MCP servers |
-| `session/set_mode`, `session/set_config_option` | Change the mode (`confirm`, `yolo`) or the model |
+| `session/set_mode`, `session/set_config_option` | Change the mode (`confirm`, `yolo`, `plan`) or the model |
 
 A session started in an editor can be continued in a terminal with `umbra --resume <id>`, and the
 other way round.
@@ -110,8 +136,9 @@ other way round.
 
 Umbra runs every command itself in the session's shell, and edits files with those commands. It does not
 use the editor's file system methods (`fs/read_text_file`, `fs/write_text_file`) or its terminals
-(`terminal/create`). It sends no `plan` updates, because it keeps no todo list, and a model reply is
-sent whole, when it arrives.
+(`terminal/create`). It sends `plan` updates only when a plan keeps a step list, as
+[Plan mode in an editor](#plan-mode-in-an-editor) describes. A model reply is sent whole, when it
+arrives.
 
 ## Trying it by hand
 

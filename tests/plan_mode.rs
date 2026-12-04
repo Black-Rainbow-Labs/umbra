@@ -191,3 +191,50 @@ fn a_default_session_sends_the_same_first_request_as_umbra_1_0_0() {
     assert_eq!(first["tools"], golden["tools"]);
     assert_eq!(first["messages"], golden["messages"]);
 }
+
+/// Waits until the replay model has recorded `count` requests, then a little longer, so a line
+/// typed next is read at the prompt after the turn.
+/// @param record - the request record
+/// @param count - the number of requests to wait for
+fn wait_for_requests(record: &std::path::Path, count: usize) {
+    let started = std::time::Instant::now();
+    while recorded_requests(record).len() < count && started.elapsed() < std::time::Duration::from_secs(30) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(400));
+}
+
+#[test]
+fn at_a_terminal_a_correction_revises_the_plan_and_plan_approve_carries_it_out() {
+    let scratch = setup("plan-terminal");
+    let record = scratch.path("requests.jsonl");
+    let model = replay_model(&scratch, "plan.json", &json!([
+        "Plan A: write a.txt.",
+        bash("echo b > b.txt"),
+        "Plan B: write b.txt.",
+        bash("echo b > b.txt"),
+        "Finished."
+    ]));
+    let traj = scratch.path("run.traj.json");
+    let envs = [("UMBRA_FORCE_INTERACTIVE", "1"), ("UMBRA_REPLAY_RECORD", &slash(&record) as &str)];
+    let work = slash(&scratch.path("work"));
+    let mut running = common::Running::start(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--no-fullscreen", "--cwd", &work, "-o", &slash(&traj), "/plan write a file"], &envs);
+    wait_for_requests(&record, 1);
+    running.type_line("use b.txt instead");
+    wait_for_requests(&record, 3);
+    running.type_line("/plan approve");
+    wait_for_requests(&record, 5);
+    let output = running.finish(std::time::Duration::from_secs(30));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let requests = recorded_requests(&record);
+    assert_eq!(requests.len(), 5, "{}", text(&output));
+    assert!(user_texts(&requests[0])[1].starts_with("Plan this request"), "/plan as the first task plans");
+    let tools: Vec<&Value> = requests[2]["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").collect();
+    assert!(tools[0]["content"].as_str().unwrap().contains("Refused while planning."), "the revision plans with the guard on");
+    assert!(user_texts(&requests[1]).iter().any(|t| t.starts_with("You are still planning")));
+    assert_eq!(user_texts(&requests[3]).last().unwrap(), "The plan is approved. Carry it out.");
+    assert_eq!(std::fs::read_to_string(scratch.path("work/b.txt")).unwrap().trim(), "b", "the work runs after approval");
+    let shown = text(&output);
+    assert!(shown.contains("The plan is ready."), "{shown}");
+    assert_eq!(read_trajectory(&traj)["info"]["session"]["plan"]["text"], "Plan B: write b.txt.");
+}

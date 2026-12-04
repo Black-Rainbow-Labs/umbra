@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::agent_events::{AgentEvents, NoEvents};
 use super::agent_service::{is_success, now_seconds, Agent, AgentParts, NextSession, Opening, RunResult, INTERRUPTED_STATUS};
-use super::command_service::{command_entries, handle_line, BuiltinCommand, LineAction};
+use super::command_service::{command_entries, handle_line, parse_builtin, BuiltinCommand, LineAction};
 use super::context_service::{context_vars, discovery_context, expand_slash_command, load_run_context, RunContext};
 use super::terminal_events::TerminalEvents;
 use super::environment::create_environment;
@@ -221,6 +221,10 @@ pub fn run_task(args: &RunArgs) -> Result<i32> {
         }
         let opening = match first_task(&args, resumed.as_ref(), config.keep_open, &context)? {
             FirstTask::Task { typed, task } => (typed, task),
+            FirstTask::Plan { typed, task } => {
+                config.plan.start = PlanStart::Plan;
+                (typed, task)
+            }
             FirstTask::Update => {
                 show_event(Tone::Info, "·", "installing the newest Umbra release");
                 match super::update_service::install(None, &mut |line| show_event(Tone::Info, "·", line)) {
@@ -874,6 +878,18 @@ enum FirstTask {
     Resume(String),
     /// `/update` at the first prompt.
     Update,
+    /// `/plan <request>` at the first prompt: the request, planned before it is done.
+    Plan { typed: String, task: String },
+}
+
+/// Reads `/plan <request>` typed as the first task. `/plan` with no request, or with one of its
+/// answers, has nothing to plan yet and is not a first task.
+/// @param typed - what the person typed
+/// @param context - the loaded commands and skills
+fn plan_first_task(typed: &str, context: &RunContext) -> Option<FirstTask> {
+    let Some(BuiltinCommand::Plan(request)) = parse_builtin(typed) else { return None };
+    let answer = matches!(request.as_str(), "" | "approve" | "approve clear" | "cancel" | "edit");
+    (!answer).then(|| FirstTask::Plan { task: expand_slash_command(&request, context), typed: request })
 }
 
 /// Gets the first task from the options, or asks for it in a terminal. A resumed session asks
@@ -887,6 +903,9 @@ fn first_task(args: &RunArgs, resumed: Option<&ResumedSession>, keep_open: bool,
     let given = args.task.clone().or_else(|| (!args.task_words.is_empty()).then(|| args.task_words.join(" ")));
     if let Some(typed) = given {
         show_user_text("❯", &typed);
+        if let Some(plan) = plan_first_task(&typed, context) {
+            return Ok(plan);
+        }
         let task = expand_slash_command(&typed, context);
         return Ok(FirstTask::Task { typed, task });
     }
@@ -907,6 +926,9 @@ fn first_task(args: &RunArgs, resumed: Option<&ResumedSession>, keep_open: bool,
         // terminal usable.
         if std::env::var("UMBRA_TEST_PANIC").is_ok_and(|v| v == typed) {
             panic!("a test panic");
+        }
+        if let Some(plan) = plan_first_task(&typed, context) {
+            return Ok(plan);
         }
         match handle_line(&typed, context) {
             LineAction::SendToModel(task) => return Ok(FirstTask::Task { typed, task }),
