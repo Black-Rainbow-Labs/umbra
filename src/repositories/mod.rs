@@ -8,6 +8,7 @@ pub mod journal_repository;
 pub mod mcp_config_repository;
 pub mod memory_repository;
 pub mod plan_repository;
+pub mod scratch_repository;
 pub mod session_repository;
 pub mod skill_repository;
 pub mod trajectory_repository;

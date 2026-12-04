@@ -621,3 +621,20 @@ fn without_a_claude_model_a_command_that_moves_the_shell_adds_no_note() {
     let results: Vec<String> = trajectory["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap().to_string()).collect();
     assert!(results.iter().all(|r| !r.contains("[The shell is")), "the local model gets the results it was measured with: {results:?}");
 }
+
+#[test]
+fn the_scratch_folder_setting_makes_a_folder_beside_the_session_file_and_names_it_in_the_prompt() {
+    let scratch = Scratch::new("scratch-folder");
+    scratch.write("scratch.toml", "scratch_folder = true\n");
+    let model = script(&scratch, json!([
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT" } }] }
+    ]));
+    let traj = scratch.path("run.traj.json");
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "-c", &slash(&scratch.path("scratch.toml")), "--cwd", &slash(&scratch.root), "-o", &slash(&traj), "task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let folder = scratch.path("run.traj.scratch");
+    assert!(folder.is_dir(), "the scratch folder exists");
+    let system = read_trajectory(&traj)["messages"][0]["content"].as_str().unwrap().to_string();
+    let named = slash(&folder);
+    assert!(system.contains(&format!("in `{named}`, not in the project")), "{system}");
+}

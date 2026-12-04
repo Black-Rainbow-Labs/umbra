@@ -55,6 +55,9 @@ A reply that runs no command ends your turn. The user reads it and then sends th
 - When tests fail, read the failure in one command: show enough of the output, such as the last 80 lines, instead of running the tests again with another filter.
 {%- endif %}
 - Before a script changes many files in place, copy the originals to a backup folder, so a mistake in the script can be undone by running it again on the copies.
+{%- if scratch_folder is defined and scratch_folder %}
+- Put helper scripts, backups and other files you make for yourself in `{{ scratch_folder }}`, not in the project and not in `/tmp`. Git Bash and Windows programs both read this path.
+{%- endif %}
 {%- if system == "Windows" %}
 - This is Windows with Git Bash. Python's text mode writes CRLF here: open files with `newline=''` and the file's own encoding. Git Bash writes `C:\a b\c` as `/c/a b/c`; Windows programs such as python and node take `C:/a b/c`. Quote paths that have spaces.
 {%- if windows_temp_note is defined and windows_temp_note %}

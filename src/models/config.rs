@@ -120,6 +120,10 @@ pub struct UmbraConfig {
     /// Add a line to the system prompt asking the model to read a test failure in one command
     /// instead of running the tests again with another filter. Off by default.
     pub test_failure_note: bool,
+    /// Give each session a scratch folder beside its session file, and ask the model in the system
+    /// prompt to put helper scripts and backups there instead of in the project or `/tmp`. Off by
+    /// default.
+    pub scratch_folder: bool,
     /// Save a command output longer than 10,000 characters whole to a file next to the
     /// trajectory, show the model where it is, and cut lines over 2,000 characters in what the
     /// model sees. Off by default: in task-2643 (E6) the large-output pass rate stayed at 100% and
@@ -236,6 +240,7 @@ impl Default for UmbraConfig {
             batch_commands: false,
             windows_temp_note: false,
             test_failure_note: false,
+            scratch_folder: false,
             output_spill: false,
             confirm_exit: true,
             keep_open: false,

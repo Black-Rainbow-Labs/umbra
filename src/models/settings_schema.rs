@@ -197,6 +197,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("repeat_notice_after", Behavior, "Repeat notice", "After this many replies in a row run the same short command, the result says independent commands can go in one reply. 0 is off.", Integer { min: 0, max: 1000 }, Next),
     s!("batch_commands", Behavior, "Several commands per reply", "Ask the model to send commands that do not depend on each other in one reply.", Toggle, Next),
     s!("windows_temp_note", Behavior, "Windows temp folder note", "On Windows, tell the model that Windows programs do not see Git Bash's /tmp.", Toggle, Next),
+    s!("scratch_folder", Behavior, "Scratch folder", "Give each session a folder beside its session file for helper scripts and backups.", Toggle, Next),
     s!("test_failure_note", Behavior, "Test failure note", "Ask the model to read a test failure in one command instead of rerunning the tests with another filter.", Toggle, Next),
     s!("output_spill", Behavior, "Save long output", "Save a command output over 10,000 characters to a file and show the model where it is.", Toggle, Next),
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),

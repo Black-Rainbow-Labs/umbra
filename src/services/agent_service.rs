@@ -1840,6 +1840,9 @@ impl Agent {
         vars["batch_commands"] = json!(self.parts.config.batch_commands && self.parts.config.action_format == ActionFormat::Tools);
         vars["windows_temp_note"] = json!(self.parts.config.windows_temp_note);
         vars["test_failure_note"] = json!(self.parts.config.test_failure_note);
+        if self.parts.config.scratch_folder && self.parts.environment.is_local() {
+            vars["scratch_folder"] = json!(crate::repositories::scratch_repository::ensure_scratch(&self.parts.trajectory_path));
+        }
         // With deferral the prompt lists the tools by name only; their definitions come from
         // tool_search when the model needs them.
         let described: Vec<&McpTool> = if self.deferred { Vec::new() } else { self.mcp_tools.iter().collect() };
