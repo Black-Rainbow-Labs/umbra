@@ -307,8 +307,8 @@ section. The run by run record is in the hooks rows of [LEDGER.md](LEDGER.md). T
 | G1 | Conformance scenarios common to Umbra, Claude Code and pi, scripted model | Umbra 52 of 52 on Windows, WSL and macOS. Claude Code 45, pi 49 | Umbra passes all, and no agent passes more |
 | G2 | Time a hook adds to a bash call, scripted model, 50 calls, 5 reps | no hooks: 42.2 ms per call against 42.6 ms before hooks, and no hook process. Native one shot: 5.33 ms (Claude Code 50.10, pi 7.43). Persistent: 0.86 ms. Node one shot, for reference: 39.22 ms (Claude Code 85.78, pi 42.63) | no hooks: 1 ms or less added. One shot: no more than Claude Code and 30 ms. Persistent: 5 ms |
 | G3 | `hooks` tier, local model, Umbra with hooks against Umbra without, 5 reps | 113/120 and 112/120 against 65/120: 40.0 and 39.2 points, 95% intervals from 22.5 | interval above zero |
-| G4 | The same tier, Umbra with hooks against pi 1.3.0 with the same hooks, two Umbra runs pooled | G4_RESULT | verdict Umbra, no group for pi |
-| G5 | The same tier on Haiku 5.5, Umbra against Claude Code with the same hooks, two pairs pooled | 229/240 (95.4%) against 225/240 (93.8%): tie, Umbra ahead. No group has the verdict Claude Code | Umbra or tie Umbra ahead, no group for Claude Code |
+| G4 | The same tier, Umbra with hooks against pi 1.3.0 with the same hooks, two Umbra runs pooled | Not met. 225/240 (93.8%) against 98/120 (81.7%): tie, Umbra ahead, a lead of 12.1 points against pi's band of 12.5; 227 was needed. Mean score 98.6% against 90.4%: Umbra. No group has the verdict pi. The goal moved to a follow up ticket | verdict Umbra, no group for pi |
+| G5 | The same tier on Haiku 5.5, Umbra against Claude Code (2.1.335 and 2.1.336) with the same hooks, two pairs pooled | 229/240 (95.4%) against 225/240 (93.8%): tie, Umbra ahead. No group has the verdict Claude Code | Umbra or tie Umbra ahead, no group for Claude Code |
 | G6 | The 61 task suite with `--no-hooks` against the `main` build, 3 reps; a recorded request test | G6_RESULT | no row worse than its band; the same request bytes |
 
 ### The hooks tier

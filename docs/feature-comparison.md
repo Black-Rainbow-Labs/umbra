@@ -95,6 +95,24 @@ the median of 5 runs.
 
 The Umbra build before hooks took 42.6 ms per command, so a session with no hooks costs the same.
 
+The `hooks` category of the eval suite has 24 tasks whose hidden checks need what the project's
+hooks do: a check after an edit, tests before the turn ends, a guard that names the allowed way,
+facts for the task, a rewritten command and a formatter. Each agent gets the same hooks.
+
+| Model | Agent | Pass rate | Mean score | Verdict on pass rate |
+|---|---|---|---|---|
+| Local Qwen model | Umbra with hooks, two runs of 5 reps | 93.8% (225 of 240) | 98.6% | tie, Umbra ahead |
+| Local Qwen model | pi 1.3.0 with the benchmark's extension, 5 reps | 81.7% (98 of 120) | 90.4% | |
+| Local Qwen model | Umbra without hooks, 5 reps | 54.2% (65 of 120) | 73.3% | |
+| Haiku 5.5 | Umbra with hooks, two runs of 5 reps | 95.4% (229 of 240) | 98.9% | tie, Umbra ahead |
+| Haiku 5.5 | Claude Code with the same hooks, one run each on 2.1.335 and 2.1.336, 5 reps | 93.8% (225 of 240) | 98.4% | |
+
+A difference on pass rate counts only when it is larger than the spread of the other agent's own
+runs, which is 12.5 points for pi and 12.5 points for Claude Code here, so both rows read as a tie
+with Umbra ahead. On mean score, the share of hidden checks passed, the verdict against pi is
+Umbra. The cells Umbra fails with hooks are wrong work that no hook in the tier checks, such as an
+order total added wrong.
+
 ## How Umbra measures against another agent
 
 The eval suite in `evals/` gives Umbra and pi the same 61 tasks on the same local model and grades
