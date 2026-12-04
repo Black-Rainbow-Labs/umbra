@@ -294,3 +294,48 @@ by default from Umbra 1.0.0 (`memory.enabled = true`). The 61 task suite with me
 [results/umbra-1.0.0-vs-claude-code-haiku-5-5.md](results/umbra-1.0.0-vs-claude-code-haiku-5-5.md)
 next to Claude Code. The results, the scenario files and the climb record are in the
 `umbra-memory` folder of the Black-Rainbow-Labs/evals repository.
+
+## Hooks
+
+Hooks are commands Umbra runs before and after tool calls and at seven other points in a session.
+[Hooks](../docs/hooks.md) explains the feature. Hooks have their own measurements, which are in this
+section. The run by run record is in the hooks rows of [LEDGER.md](LEDGER.md). The numbers are from
+2026-12-03, build e4f3cc3.
+
+| Goal | Measure | Result | Limit |
+|---|---|---|---|
+| G1 | Conformance scenarios common to Umbra, Claude Code and pi, scripted model | Umbra 52 of 52 on Windows, WSL and macOS. Claude Code 45, pi 49 | Umbra passes all, and no agent passes more |
+| G2 | Time a hook adds to a bash call, scripted model, 50 calls, 5 reps | no hooks: 42.2 ms per call against 42.6 ms before hooks, and no hook process. Native one shot: 5.33 ms (Claude Code 50.10, pi 7.43). Persistent: 0.86 ms. Node one shot, for reference: 39.22 ms (Claude Code 85.78, pi 42.63) | no hooks: 1 ms or less added. One shot: no more than Claude Code and 30 ms. Persistent: 5 ms |
+| G3 | `hooks` tier, local model, Umbra with hooks against Umbra without, 5 reps | 113/120 and 112/120 against 65/120: 40.0 and 39.2 points, 95% intervals from 22.5 | interval above zero |
+| G4 | The same tier, Umbra with hooks against pi 1.3.0 with the same hooks, two Umbra runs pooled | G4_RESULT | verdict Umbra, no group for pi |
+| G5 | The same tier on Haiku 5.5, Umbra against Claude Code with the same hooks, two pairs pooled | 229/240 (95.4%) against 225/240 (93.8%): tie, Umbra ahead. No group has the verdict Claude Code | Umbra or tie Umbra ahead, no group for Claude Code |
+| G6 | The 61 task suite with `--no-hooks` against the `main` build, 3 reps; a recorded request test | G6_RESULT | no row worse than its band; the same request bytes |
+
+### The hooks tier
+
+The `hooks` category has 24 tasks in six groups. Each task has a project with hooks, and the
+hidden check needs what the hooks do. Without hooks Umbra passes 54.2% of the tier.
+
+| Group | What the hooks do | Tasks | Umbra without hooks | Umbra with hooks | pi with hooks |
+|---|---|---|---|---|---|
+| A | A syntax, lint, type or schema check after an edit returns the errors | 6 | 20/30 | 60/60 | 27/30 |
+| B | A `stop` hook runs the visible tests and keeps the turn open while they fail | 5 | 24/25 | 48/50 | 23/25 |
+| C | A `pre_tool_use` guard denies a command or a path and names the allowed way | 5 | 3/25 | 50/50 | 23/25 |
+| D | Facts the task needs, added at the start and, in two tasks, again after a compaction | 4 | 2/20 | 32/40 | 8/20 |
+| E | A `pre_tool_use` hook replaces a command with a wrapped form | 2 | 6/10 | 15/20 | 7/10 |
+| F | A formatter rewrites the changed file after an edit | 2 | 10/10 | 20/20 | 10/10 |
+
+Umbra with hooks is two runs of 5 reps (hooks-u1-v4a and hooks-u1-v4b); the other columns are one
+run of 5 reps. Two changes came out of the measurements:
+
+- A `post_tool_use` hook set on the `edit` tool also runs after a bash command that changed files,
+  because Umbra writes files with commands as well as with the edit tool. Hooks that match one call
+  with the same `run` start the program once.
+- Feedback from a check that exits with 2 says a check the project runs failed and the change does
+  not meet the rules of the project yet. Before, the line said only that the hook ran and its exit
+  code, and on a-json-schema the model kept a value the schema check rejected in 4 of 10 cells.
+  After the change it fixed the value in 10 of 10.
+
+The failed cells with hooks are all wrong work that no hook in the tier checks: a currency passed
+on unchanged, a title case rule, an order total added wrong next to a tier boundary, and two CSV
+parser cases. pi fails the same checks as often or more.
