@@ -56,14 +56,17 @@ fn recorded_session(name: &str, config: &str) -> Vec<String> {
 fn normalized(request: &Value, root: &Path) -> String {
     let slashed = regex::Regex::new(r"\\+").unwrap().replace_all(&request.to_string(), "/").to_string();
     let root_text = regex::Regex::new(r"/+").unwrap().replace_all(&slash(root), "/").to_string();
-    without_binary_path(&slashed.replace(&root_text, "<ROOT>"))
+    comparable(&slashed.replace(&root_text, "<ROOT>"))
 }
 
-/// Replaces the path of the Umbra binary that the system prompt names with `<UMBRA>`, because the
-/// build before hooks and the new build are built into different folders.
+/// Makes a normalized request comparable across builds and checkouts: the path of the Umbra binary
+/// that the system prompt names becomes `<UMBRA>`, because the build before hooks and the new build
+/// are built into different folders, and every `\r\n` becomes `\n`, because the prompt templates
+/// have the line endings of the checkout they were built from.
 /// @param text - a normalized request
-fn without_binary_path(text: &str) -> String {
-    regex::Regex::new(r"Its command line is `[^`]*` ").unwrap().replace_all(text, "Its command line is `<UMBRA>` ").to_string()
+fn comparable(text: &str) -> String {
+    let unix_lines = text.replace("/r/n", "/n");
+    regex::Regex::new(r"Its command line is `[^`]*` ").unwrap().replace_all(&unix_lines, "Its command line is `<UMBRA>` ").to_string()
 }
 
 /// The file that holds the requests the build before hooks sent for `request_test_replies`.
@@ -81,7 +84,7 @@ fn a_session_with_no_hooks_sends_the_same_requests_as_before_hooks() {
         eprintln!("wrote {}", golden.display());
         return;
     }
-    let expected: Vec<String> = std::fs::read_to_string(&golden).unwrap().lines().filter(|l| !l.is_empty()).map(without_binary_path).collect();
+    let expected: Vec<String> = std::fs::read_to_string(&golden).unwrap().lines().filter(|l| !l.is_empty()).map(comparable).collect();
     assert_eq!(requests.len(), expected.len(), "the number of requests changed");
     for (index, (sent, before)) in requests.iter().zip(&expected).enumerate() {
         assert_eq!(sent, before, "request {index} differs from the build before hooks");
