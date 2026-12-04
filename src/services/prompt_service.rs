@@ -134,6 +134,19 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_read_line_scales_with_the_output_limit_and_the_two_notes_are_off_by_default() {
+        let vars = |limit: u64, notes: bool| json!({ "task": "x", "finish": "reply", "action_format": "tools", "system": "Windows", "release": "", "version": "", "machine": "x", "cwd": "/w", "shell": "bash", "mcp_tools": [], "instructions": [], "skills": [], "mcp_instructions": [], "output_limit": limit, "windows_temp_note": notes, "test_failure_note": notes });
+        let reply = Templates::resolve(&TemplatesConfig::default(), ActionFormat::Tools, Finish::Reply);
+        assert!(render(&reply.system, &vars(20_000, false)).unwrap().contains("when it is under about 500 lines"));
+        assert!(render(&reply.system, &vars(40_000, false)).unwrap().contains("when it is under about 1000 lines"));
+        let off = render(&reply.system, &vars(10_000, false)).unwrap();
+        let on = render(&reply.system, &vars(10_000, true)).unwrap();
+        for line in ["cygpath -w /tmp/x.mjs", "When tests fail, read the failure in one command"] {
+            assert!(on.contains(line) && !off.contains(line), "{line}");
+        }
+    }
+
+    #[test]
     fn the_batch_commands_setting_adds_one_prompt_line() {
         let vars = |batch: bool| json!({ "task": "x", "finish": "reply", "action_format": "tools", "system": "Linux", "release": "", "version": "", "machine": "x", "cwd": "/w", "shell": "bash", "mcp_tools": [], "instructions": [], "skills": [], "mcp_instructions": [], "batch_commands": batch });
         let reply = Templates::resolve(&TemplatesConfig::default(), ActionFormat::Tools, Finish::Reply);

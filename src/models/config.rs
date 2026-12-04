@@ -114,6 +114,12 @@ pub struct UmbraConfig {
     /// Add a line to the system prompt in tool mode asking the model to send commands that do not
     /// depend on each other, such as reading three files, as several tool calls in one reply.
     pub batch_commands: bool,
+    /// On Windows, add a line to the system prompt saying that Windows programs do not see Git
+    /// Bash's `/tmp`, so a script written there runs through `cygpath -w`. Off by default.
+    pub windows_temp_note: bool,
+    /// Add a line to the system prompt asking the model to read a test failure in one command
+    /// instead of running the tests again with another filter. Off by default.
+    pub test_failure_note: bool,
     /// Save a command output longer than 10,000 characters whole to a file next to the
     /// trajectory, show the model where it is, and cut lines over 2,000 characters in what the
     /// model sees. Off by default: in task-2643 (E6) the large-output pass rate stayed at 100% and
@@ -228,6 +234,8 @@ impl Default for UmbraConfig {
             text_tool_call_check: true,
             repeat_notice_after: 3,
             batch_commands: false,
+            windows_temp_note: false,
+            test_failure_note: false,
             output_spill: false,
             confirm_exit: true,
             keep_open: false,

@@ -196,6 +196,8 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("text_tool_call_check", Behavior, "Resend written tool calls", "A reply whose text holds a tool call written as markup is sent back instead of ending the turn.", Toggle, Next),
     s!("repeat_notice_after", Behavior, "Repeat notice", "After this many replies in a row run the same short command, the result says independent commands can go in one reply. 0 is off.", Integer { min: 0, max: 1000 }, Next),
     s!("batch_commands", Behavior, "Several commands per reply", "Ask the model to send commands that do not depend on each other in one reply.", Toggle, Next),
+    s!("windows_temp_note", Behavior, "Windows temp folder note", "On Windows, tell the model that Windows programs do not see Git Bash's /tmp.", Toggle, Next),
+    s!("test_failure_note", Behavior, "Test failure note", "Ask the model to read a test failure in one command instead of rerunning the tests with another filter.", Toggle, Next),
     s!("output_spill", Behavior, "Save long output", "Save a command output over 10,000 characters to a file and show the model where it is.", Toggle, Next),
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),
     s!("requirement_check", Behavior, "Requirement check", "auto (off for the Anthropic provider, short for the others), off, prompt (one line in the system prompt), message (one short message before the final reply to a request with a list of five or more requirements) or short (one short message before the final reply of a short turn that changed files).", Choice(REQUIREMENT_CHECKS), Next),
