@@ -294,3 +294,48 @@ by default from Umbra 1.0.0 (`memory.enabled = true`). The 61 task suite with me
 [results/umbra-1.0.0-vs-claude-code-haiku-5-5.md](results/umbra-1.0.0-vs-claude-code-haiku-5-5.md)
 next to Claude Code. The results, the scenario files and the climb record are in the
 `umbra-memory` folder of the Black-Rainbow-Labs/evals repository.
+
+## The plan tier
+
+The `plan` category has 24 tasks in five groups, built to measure planning: tasks whose request
+reads two ways (ambiguous), bugs whose first fix is the wrong one (first fix), features with a
+goal and constraints (goal features), long tasks whose steps must run once and in order (long
+ordered), and changes limited to a stated part of a large module (scoped). Each task runs 10
+times. The numbers are from 2026-12-04, Umbra 1.0.0 on the local model and Claude Code on Haiku 5.5.
+
+### Baseline
+
+| Agent | Model | Passed |
+|---|---|---|
+| Umbra 1.0.0 | local Qwen 27B | 156 of 240 (65.0%) |
+| pi 1.3.0 | local Qwen 27B | 164 of 240 (68.3%) |
+| Claude Code | Haiku 5.5 | 224 of 240 (93.3%) on the first tier version |
+| Umbra 1.0.0 | Haiku 5.5 | 224 of 240 (93.3%) on the first tier version |
+
+No task is passed by all three agents on all 10 runs, and no task is failed by all three on all
+10 runs. Umbra compacts its history 4 to 8 times in each run of the long configuration migration,
+whose 32768 token window it outgrows. pi stops with a full window in every run of that task.
+
+### The noise band
+
+Two runs of Umbra 1.0.0 on the same 24 tasks:
+
+| Group | First run | Second run | Difference, 95% interval |
+|---|---|---|---|
+| all | 65.0% | 65.8% | +0.8 [-7.1, 8.3] |
+| ambiguous | 81.7% | 70.0% | -11.7 [-30.0, 5.0] |
+| first fix | 65.0% | 82.5% | +17.5 [5.0, 30.0] |
+| goal features | 46.7% | 50.0% | +3.3 [-6.7, 16.7] |
+| long ordered | 80.0% | 82.5% | +2.5 [-12.5, 10.0] |
+| scoped | 52.5% | 50.0% | -2.5 [-20.0, 10.0] |
+
+One task can move by 50 points between two runs of the same binary, and a group interval can
+exclude zero by chance. A planning change has to move the whole tier by more than about 8 points
+to stand out from this band.
+
+### Planning arms measured so far, Haiku 5.5
+
+| Arm | Passed | Against plain |
+|---|---|---|
+| Umbra with a planning paragraph and an approval turn | 197 of 240 (82.1%) | about 11 points lower, most of it in the scoped group, where Umbra kept a backup copy of the module it changed |
+| Claude Code in plan mode | 217 of 240 (90.4%) | -2.9 [-10.8, 3.8], with 2.5 more requests a run |
