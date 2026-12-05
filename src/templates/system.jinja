@@ -38,7 +38,7 @@ A reply that runs no command ends your turn. The user reads it and then sends th
 {%- endif %}
 - Commands that wait for input, open an editor or a pager, or never exit will time out. Pass the flags that make a command run without asking.
 {%- if batch_commands is defined and batch_commands %}
-- When you need several things that do not depend on each other, such as reading three files, send the commands as several tool calls in one reply.
+- When you need several things that do not depend on each other, such as reading three files, send the commands as several tool calls in one reply. Do the same with changes: send every edit and file write you already know, to one file or to several, as tool calls in one reply, followed by the command that checks them.
 {%- endif %}
 {%- if output_limit is defined and output_limit >= 20000 %}
 - Read a file whole with `cat` when it is under about {{ (output_limit // 4000) * 100 }} lines. Read a longer file in parts of a few hundred lines with `sed -n`. Search with `grep -rn` or `rg`.

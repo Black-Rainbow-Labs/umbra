@@ -195,7 +195,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("compact_empty_result", Behavior, "Short empty results", "A command result with return code 0 and no output is sent as one short line.", Toggle, Next),
     s!("text_tool_call_check", Behavior, "Resend written tool calls", "A reply whose text holds a tool call written as markup is sent back instead of ending the turn.", Toggle, Next),
     s!("repeat_notice_after", Behavior, "Repeat notice", "After this many replies in a row run the same short command, the result says independent commands can go in one reply. 0 is off.", Integer { min: 0, max: 1000 }, Next),
-    s!("batch_commands", Behavior, "Several commands per reply", "Ask the model to send commands that do not depend on each other in one reply.", Toggle, Next),
+    s!("batch_commands", Behavior, "Several commands per reply", "Ask the model to send commands that do not depend on each other, and the edits it already knows, in one reply.", Toggle, Next),
     s!("windows_temp_note", Behavior, "Windows temp folder note", "On Windows, tell the model that Windows programs do not see Git Bash's /tmp.", Toggle, Next),
     s!("scratch_folder", Behavior, "Scratch folder", "Give each session a folder beside its session file for helper scripts and backups.", Toggle, Next),
     s!("test_failure_note", Behavior, "Test failure note", "Ask the model to read a test failure in one command instead of rerunning the tests with another filter.", Toggle, Next),
