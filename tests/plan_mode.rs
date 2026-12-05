@@ -1,5 +1,5 @@
 //! Plan mode: `--plan-only`, `--plan`, the plan guard, the saved plan, approval on resume,
-//! the reminders, the `plan` tool, and a default session that
+//! the checklist reminders, and a default session that
 //! is unchanged. Runs the real binary against scripted model replies.
 
 mod common;
@@ -117,28 +117,6 @@ fn the_checklist_is_sent_again_on_schedule_and_after_nothing_else() {
     let reminded: Vec<usize> = requests.iter().enumerate().filter(|(_, r)| last_is_reminder(r)).map(|(i, _)| i).collect();
     // Request 0 plans; requests 1 and 2 follow the approval; the plan comes back before 3 and 5.
     assert_eq!(reminded, vec![3, 5], "{} requests", requests.len());
-}
-
-#[test]
-fn the_plan_tool_is_offered_only_with_tool_tracking_and_keeps_the_steps() {
-    let scratch = setup("plan-tool");
-    scratch.write("plan.toml", "[plan]\ntracking = \"tool\"\n");
-    let model = replay_model(&scratch, "plan.json", &json!([
-        { "content": "", "tool_calls": [{ "name": "plan", "arguments": { "steps": [{ "step": "read", "status": "done" }, { "step": "write", "status": "pending" }] } }] },
-        "Finished."
-    ]));
-    let traj = scratch.path("run.traj.json");
-    let output = run(&scratch, &["-m", &model, "-c", &slash(&scratch.path("plan.toml")), "-o", &slash(&traj), "two steps"]);
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
-    let requests = recorded_requests(&scratch.path("requests.jsonl"));
-    assert!(requests[0]["tools"].as_array().unwrap().iter().any(|t| t == "plan"));
-    let trajectory = read_trajectory(&traj);
-    assert_eq!(trajectory["info"]["session"]["plan"]["steps"][1]["step"], "write");
-    let plain = setup("plan-tool-off");
-    let model = replay_model(&plain, "plain.json", &json!(["Hi."]));
-    assert_eq!(run(&plain, &["-m", &model, "hello"]).status.code(), Some(0));
-    let tools = &recorded_requests(&plain.path("requests.jsonl"))[0]["tools"];
-    assert!(!tools.as_array().unwrap().iter().any(|t| t == "plan"), "{tools}");
 }
 
 /// Replaces the parts of a recorded request that depend on the machine: the path of the umbra

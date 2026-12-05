@@ -1,25 +1,16 @@
 //! Plan mode: the messages a planning session sends, saving the plan, approval, the reminders that
-//! send the plan again during the work, and the `plan` tool that keeps a step list.
+//! send a checklist plan again during the work.
 //!
 //! Free functions over `PlanInfo`, the state saved in the session file. A reply with no command
 //! ends the turn in plan mode as it does everywhere else: while planning, that reply is the plan.
 
 use std::path::Path;
 
-use serde_json::{json, Value};
-
-use super::providers::ToolSpec;
-use super::tool_search_service::BUILTIN_SERVER;
-use crate::models::action::Observation;
-use crate::models::context::McpTool;
 use crate::models::plan::{PlanConfig, PlanInfo, PlanPhase, PlanStep};
 use crate::repositories::plan_repository::{plan_path, read_plan, write_plan};
 
 /// The approval Umbra sends when a plan approves itself, the same text the eval's approval phase sends.
 pub const APPROVAL_TEXT: &str = "The plan is approved. Carry it out.";
-
-/// The `plan` tool's name.
-pub const PLAN_TOOL_NAME: &str = "plan";
 
 /// The `interrupt_type` of every message plan mode adds.
 pub const PLAN_MESSAGE_TYPE: &str = "PlanMode";
@@ -99,12 +90,12 @@ pub const APPROVAL_NOTE: &str = "Where this message or the project's documents d
 /// Returns true when tracking sends the plan again during the work.
 /// @param config - the `[plan]` settings
 pub fn tracking_on(config: &PlanConfig) -> bool {
-    config.tracking == "tool" || config.tracking == "checklist"
+    config.tracking == "checklist"
 }
 
 /// The plan sent again before a model call, or None when nothing is due: tracking must be on, the
-/// session must be doing the work of an approved plan (or, with the tool, have a step list), and
-/// `remind_every` requests must have passed since the last one.
+/// session must be doing the work of an approved plan, and `remind_every` requests must have
+/// passed since the last one.
 /// @param info - the session's plan state
 /// @param config - the `[plan]` settings
 /// @param requests_since - model requests since the approval or the last reminder
@@ -113,9 +104,6 @@ pub fn reminder(info: &PlanInfo, config: &PlanConfig, requests_since: u32) -> Op
         return None;
     }
     let closing = "In your next reply, say in one line which steps are done, and send the command for the next step. Do not reply without a command until every step is done and checked.";
-    if config.tracking == "tool" && !info.steps.is_empty() {
-        return Some(format!("Your step list:\n{}\n\nKeep it current with the plan tool as you work. {closing}", steps_text(&info.steps)));
-    }
     (info.phase == PlanPhase::Executing && !info.text.is_empty()).then(|| format!("The approved plan again, so you keep to it:\n\n{}\n\n{closing}", info.text))
 }
 
@@ -124,7 +112,6 @@ pub fn reminder(info: &PlanInfo, config: &PlanConfig, requests_since: u32) -> Op
 pub fn after_compaction(info: &PlanInfo) -> Option<String> {
     match info.phase {
         PlanPhase::Executing | PlanPhase::Ready if !info.text.is_empty() => Some(format!("The approved plan, kept through the compaction:\n\n{}", info.text)),
-        _ if !info.steps.is_empty() => Some(format!("Your step list, kept through the compaction:\n{}", steps_text(&info.steps))),
         _ => None,
     }
 }
@@ -137,55 +124,6 @@ pub fn checklist_steps(text: &str) -> Vec<PlanStep> {
         let (status, rest) = if let Some(rest) = line.strip_prefix("- [ ]") { ("pending", rest) } else { ("done", line.strip_prefix("- [x]").or_else(|| line.strip_prefix("- [X]"))?) };
         Some(PlanStep { step: rest.trim().to_string(), status: status.into() })
     }).collect()
-}
-
-/// One line per step: number, status and text.
-/// @param steps - the step list
-fn steps_text(steps: &[PlanStep]) -> String {
-    steps.iter().enumerate().map(|(i, s)| format!("{}. [{}] {}", i + 1, s.status, s.step)).collect::<Vec<_>>().join("\n")
-}
-
-/// The `plan` tool as an MCP tool of the `umbra` server, for the parser.
-pub fn plan_tool() -> McpTool {
-    McpTool { server: BUILTIN_SERVER.into(), name: PLAN_TOOL_NAME.into(), description: String::new(), input_schema: json!({}) }
-}
-
-/// Returns true for a call to the `plan` tool.
-/// @param server - the action's server
-/// @param tool - the action's tool name
-pub fn is_plan(server: &str, tool: &str) -> bool {
-    server == BUILTIN_SERVER && tool == PLAN_TOOL_NAME
-}
-
-/// The `plan` tool definition sent to the model.
-pub fn plan_spec() -> ToolSpec {
-    ToolSpec {
-        name: PLAN_TOOL_NAME.into(),
-        description: "Keep the list of steps for a task with several steps. Send the whole list each time, with each step's status: pending, doing or done. Set it when you start, and send it again when a step starts or ends. Umbra shows it and sends it back to you as you work.".into(),
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                "steps": { "type": "array", "items": { "type": "object", "properties": { "step": { "type": "string" }, "status": { "type": "string", "enum": ["pending", "doing", "done"] } }, "required": ["step", "status"] } }
-            },
-            "required": ["steps"]
-        }),
-    }
-}
-
-/// Runs a `plan` tool call: stores the step list and answers with a count.
-/// @param info - the session's plan state
-/// @param arguments - the call's arguments
-pub fn run_plan_tool(info: &mut PlanInfo, arguments: &Value) -> Observation {
-    let Some(items) = arguments["steps"].as_array() else { return Observation::failed("", "The plan tool needs `steps`, a list of objects with `step` and `status`.") };
-    let steps: Vec<PlanStep> = items.iter().filter_map(|item| {
-        let step = item["step"].as_str()?.trim().to_string();
-        let status = item["status"].as_str().filter(|s| matches!(*s, "pending" | "doing" | "done")).unwrap_or("pending").to_string();
-        (!step.is_empty()).then_some(PlanStep { step, status })
-    }).collect();
-    let count = |status: &str| steps.iter().filter(|s| s.status == status).count();
-    let output = format!("Saved {} steps: {} done, {} doing, {} pending.", steps.len(), count("done"), count("doing"), count("pending"));
-    info.steps = steps;
-    Observation { output, returncode: 0, ..Default::default() }
 }
 
 #[cfg(test)]
@@ -203,14 +141,6 @@ mod tests {
         assert!(reminder(&info, &config, 5).unwrap().contains("- [ ] one"));
         info.phase = PlanPhase::Planning;
         assert_eq!(reminder(&info, &config, 5), None);
-    }
-
-    #[test]
-    fn the_plan_tool_keeps_the_steps() {
-        let mut info = PlanInfo::default();
-        let out = run_plan_tool(&mut info, &json!({"steps": [{"step": "read", "status": "done"}, {"step": "fix", "status": "doing"}]}));
-        assert_eq!(out.output, "Saved 2 steps: 1 done, 1 doing, 0 pending.");
-        assert_eq!(info.steps.len(), 2);
     }
 
     #[test]

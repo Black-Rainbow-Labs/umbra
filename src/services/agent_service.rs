@@ -22,7 +22,7 @@ use super::{usage_service, work_clock};
 use super::compaction_service::{apply_mask, budget_for, mark_kept_first, Budget, estimate_history_tokens, estimate_request_tokens, estimate_tools_tokens, find_cut, mask_record, plan_mask, resolve_window, summarizable_tokens, summarize, summary_record, ReportedSize, SummaryInputs};
 use super::change_summary_service::{non_ascii_runs, Snapshot};
 use super::plan_guard_service;
-use super::plan_service::{self, is_plan, plan_spec, plan_tool, run_plan_tool, PLAN_MESSAGE_TYPE};
+use super::plan_service::{self, PLAN_MESSAGE_TYPE};
 use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
 use super::environment::{submission_from, Environment};
 use super::finish_check_service::{is_code_path, FinishCheck};
@@ -279,19 +279,11 @@ impl Agent {
         if let Some(memory) = self.memory.as_ref().filter(|_| self.parts.config.action_format == ActionFormat::Tools) {
             self.tools.extend(memory_tool_specs(&memory.config));
         }
-        if self.plan_tool_on() {
-            self.tools.push(plan_spec());
-        }
         let claude_reply = self.parts.provider.describe()["provider"] == "anthropic" && self.parts.config.finish == Finish::Reply;
         if let Some(bash) = self.tools.first_mut().filter(|t| t.name == "bash" && claude_reply) {
             bash.description = claude_bash_description(self.parts.environment.describe()["persistent_shell"].as_bool().unwrap_or(false));
         }
         self.compaction.tools_tokens = estimate_tools_tokens(&self.tools);
-    }
-
-    /// Returns true when the `plan` tool is offered: tool mode and `plan.tracking = "tool"`.
-    fn plan_tool_on(&self) -> bool {
-        self.parts.config.plan.tracking == "tool" && self.parts.config.action_format == ActionFormat::Tools
     }
 
     /// Returns true when the `edit` tool is offered: tool mode, the local environment, and the
@@ -485,9 +477,6 @@ impl Agent {
         }
         if let Some(memory) = &self.memory {
             tools.extend(memory_tool_specs(&memory.config).into_iter().map(|spec| McpTool { server: BUILTIN_SERVER.into(), name: spec.name, description: String::new(), input_schema: json!({}) }));
-        }
-        if self.plan_tool_on() {
-            tools.push(plan_tool());
         }
         tools
     }
@@ -1353,14 +1342,6 @@ impl Agent {
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
     }
 
-    /// Runs a `plan` tool call and tells the front end the new step list.
-    /// @param arguments - the call's arguments
-    fn run_plan(&mut self, arguments: &Value) -> Observation {
-        let observation = run_plan_tool(&mut self.parts.session.plan, arguments);
-        self.parts.events.plan(&self.parts.session.plan.steps);
-        observation
-    }
-
     /// Where the session is in plan mode, for a front end.
     pub fn plan_phase(&self) -> PlanPhase {
         self.parts.session.plan.phase
@@ -1672,7 +1653,6 @@ impl Agent {
             }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
-            Action::Mcp { server, tool, arguments, .. } if is_plan(server, tool) => self.run_plan(arguments),
             Action::Mcp { server, tool, arguments, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => self.run_memory_tool(tool, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
                 let observation = self.parts.mcp.call(server, tool, arguments.clone());

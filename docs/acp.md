@@ -109,9 +109,9 @@ An approval leaves the `plan` mode. Umbra sends `current_mode_update` and `confi
 and the work runs in the same prompt. A refusal ends the prompt, and the next prompt revises the
 plan.
 
-With `plan.tracking = "tool"`, or with a plan that is a checklist, Umbra sends the step list as a
-`plan` session update. Each update holds the whole list. Umbra's `doing` and `done` appear as
-`in_progress` and `completed`. See [Configuration](configuration.md#settings).
+With `plan.tracking = "checklist"`, Umbra sends the steps of the saved plan as a `plan` session
+update. Each update holds the whole list. A `- [ ]` step is `pending` and a `- [x]` step is
+`completed`. See [Configuration](configuration.md#settings).
 
 ## Sessions
 

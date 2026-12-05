@@ -282,7 +282,7 @@ const MEMORY: &[SettingSpec] = &[
 /// Plan mode. Planning itself starts with /plan or --plan; these settings say how it behaves.
 const PLAN: &[SettingSpec] = &[
     s!("plan.guard", Behavior, "Plan guard", "enforce refuses edits and commands that write while planning and reports files changed anyway; prompt only asks the model.", Choice(crate::models::plan::PLAN_GUARDS), Next),
-    s!("plan.tracking", Behavior, "Plan tracking", "off, tool (the model keeps a step list with the plan tool) or checklist (the saved plan is sent again). Both send the plan again on schedule.", Choice(crate::models::plan::PLAN_TRACKING), Next),
+    s!("plan.tracking", Behavior, "Plan tracking", "off or checklist: the plan is asked for as a checklist and sent again on schedule while the work runs.", Choice(crate::models::plan::PLAN_TRACKING), Next),
     s!("plan.remind_every", Behavior, "Plan reminder", "Requests. With tracking on, the plan is sent again this often.", Integer { min: 1, max: 1000 }, Next),
 ];
 

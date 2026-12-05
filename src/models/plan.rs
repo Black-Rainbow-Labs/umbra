@@ -14,9 +14,8 @@ pub struct PlanConfig {
     /// How planning keeps files unchanged: `enforce` refuses edits and commands that write, and
     /// reports files changed anyway; `prompt` only asks the model in the planning message.
     pub guard: String,
-    /// How the plan is followed during the work: `off`, `tool` (the model keeps a step list with
-    /// the `plan` tool, sent to it again on schedule) or `checklist` (the saved plan is sent again
-    /// on schedule and the model says which steps are done).
+    /// How the plan is followed during the work: `off`, or `checklist` (the saved plan is sent
+    /// again on schedule and the model says which steps are done).
     pub tracking: String,
     /// With tracking on, the plan is sent again every this many requests.
     pub remind_every: u32,
@@ -47,7 +46,7 @@ impl Default for PlanConfig {
 /// The plan guard choices.
 pub const PLAN_GUARDS: &[&str] = &["enforce", "prompt"];
 /// The plan tracking choices.
-pub const PLAN_TRACKING: &[&str] = &["off", "tool", "checklist"];
+pub const PLAN_TRACKING: &[&str] = &["off", "checklist"];
 
 /// Where a session is in plan mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +63,7 @@ pub enum PlanPhase {
     Executing,
 }
 
-/// One step of the step list the `plan` tool keeps.
+/// One step of a checklist plan, as an editor is told it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlanStep {
@@ -88,17 +87,14 @@ pub struct PlanInfo {
     /// The plan file beside the session file, once a plan was saved.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub file: String,
-    /// The step list kept with the `plan` tool.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<PlanStep>,
     /// Files changed while planning, found by the changed files check.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed_while_planning: Vec<String>,
 }
 
 impl PlanInfo {
-    /// True when the session never used plan mode and has no step list, so nothing is saved.
+    /// True when the session never used plan mode, so nothing is saved.
     pub fn is_unused(&self) -> bool {
-        self.phase == PlanPhase::Off && self.text.is_empty() && self.steps.is_empty()
+        self.phase == PlanPhase::Off && self.text.is_empty()
     }
 }
