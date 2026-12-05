@@ -148,8 +148,10 @@ The plan is ready. /plan approve carries it out. A message revises it. /plan can
 | `/plan` | Umbra shows the saved plan |
 
 Every approval sends the model this note after the approving message: "Where this message or the
-project's documents differ from your plan, follow them, not the plan. Before you change a file, read again the code and documents
-the step depends on. When you finish, leave no backup copies or helper files in the project."
+project's documents differ from your plan, follow them, not the plan. This approval settles every
+question the plan left open: where this message does not answer one, follow the request's wording,
+or else your plan's default, and do the work. Before you change a file, read again the code and
+documents the step depends on. When you finish, leave no backup copies or helper files in the project."
 
 While Umbra is planning, the header shows `planning` after the mode, for example `confirm · planning`.
 While the agent is working, `/plan` alone shows the plan, and the other forms of `/plan` say to wait.

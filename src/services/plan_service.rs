@@ -94,7 +94,7 @@ pub fn approve(info: &mut PlanInfo, text: &str) -> String {
 
 /// What every approval adds after the person's message: their message outranks the plan, the
 /// files a step depends on are read again, and nothing made for the work stays in the project.
-pub const APPROVAL_NOTE: &str = "Where this message or the project's documents differ from your plan, follow them, not the plan. Before you change a file, read again the code and documents the step depends on. When you finish, leave no backup copies or helper files in the project.";
+pub const APPROVAL_NOTE: &str = "Where this message or the project's documents differ from your plan, follow them, not the plan. This approval settles every question the plan left open: where this message does not answer one, follow the request's wording, or else your plan's default, and do the work. Before you change a file, read again the code and documents the step depends on. When you finish, leave no backup copies or helper files in the project.";
 
 /// Returns true when tracking sends the plan again during the work.
 /// @param config - the `[plan]` settings
