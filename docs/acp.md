@@ -103,7 +103,6 @@ When the plan is ready, Umbra asks with `session/request_permission`.
 | Title | `Ready to carry out the plan` |
 | Content | The plan |
 | Option `approve` | "Approve the plan" |
-| Option `approve-clear` | "Approve, in a new context that holds the request and the plan" |
 | Option `reject` | "No, keep planning" |
 
 An approval leaves the `plan` mode. Umbra sends `current_mode_update` and `config_option_update`,

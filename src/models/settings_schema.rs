@@ -284,7 +284,6 @@ const PLAN: &[SettingSpec] = &[
     s!("plan.guard", Behavior, "Plan guard", "enforce refuses edits and commands that write while planning and reports files changed anyway; prompt only asks the model.", Choice(crate::models::plan::PLAN_GUARDS), Next),
     s!("plan.tracking", Behavior, "Plan tracking", "off, tool (the model keeps a step list with the plan tool) or checklist (the saved plan is sent again). Both send the plan again on schedule.", Choice(crate::models::plan::PLAN_TRACKING), Next),
     s!("plan.remind_every", Behavior, "Plan reminder", "Requests. With tracking on, the plan is sent again this often.", Integer { min: 1, max: 1000 }, Next),
-    s!("plan.approve", Behavior, "Plan approval", "keep continues the conversation after approval; clear starts a new one with the request and the plan.", Choice(crate::models::plan::PLAN_APPROVALS), Next),
 ];
 
 const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[

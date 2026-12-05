@@ -20,9 +20,6 @@ pub struct PlanConfig {
     pub tracking: String,
     /// With tracking on, the plan is sent again every this many requests.
     pub remind_every: u32,
-    /// What approval does with the context: `keep` continues the conversation, `clear` starts a
-    /// new one that holds only the system prompt, the request and the plan.
-    pub approve: String,
     /// Set for one run by `--plan` or `--plan-only`. Never read from or written to a file.
     #[serde(skip)]
     pub start: PlanStart,
@@ -41,10 +38,9 @@ pub enum PlanStart {
 }
 
 impl Default for PlanConfig {
-    /// The guard on, tracking off, a reminder every 8 requests when tracking is turned on, and an
-    /// approval that keeps the conversation.
+    /// The guard on, tracking off, a reminder every 8 requests when tracking is turned on.
     fn default() -> Self {
-        PlanConfig { guard: "enforce".into(), tracking: "off".into(), remind_every: 8, approve: "keep".into(), start: PlanStart::None }
+        PlanConfig { guard: "enforce".into(), tracking: "off".into(), remind_every: 8, start: PlanStart::None }
     }
 }
 
@@ -52,8 +48,6 @@ impl Default for PlanConfig {
 pub const PLAN_GUARDS: &[&str] = &["enforce", "prompt"];
 /// The plan tracking choices.
 pub const PLAN_TRACKING: &[&str] = &["off", "tool", "checklist"];
-/// The approval choices.
-pub const PLAN_APPROVALS: &[&str] = &["keep", "clear"];
 
 /// Where a session is in plan mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

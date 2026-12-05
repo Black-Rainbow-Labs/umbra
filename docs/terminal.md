@@ -194,7 +194,7 @@ Matching is by the start of the name first, then by any part of the name.
 | `/mode [confirm, yolo, human]` | Switches the mode, or opens a picker |
 | `/plan <request>` | Plans the request before doing it. See [Plan mode](modes.md#plan-mode) |
 | `/plan` | Shows the saved plan. Works while the agent works |
-| `/plan approve`, `/plan approve clear` | Carries out a plan that is ready, in the same conversation or in a new context that holds only the system prompt, the request and the plan |
+| `/plan approve` | Carries out a plan that is ready, in the same conversation |
 | `/plan edit` | Names the plan file. When you change that file, the edited text is the plan that gets approved |
 | `/plan cancel` | Leaves plan mode. The next message is done without a plan |
 | `/clear` | Saves this session and starts a new one with an empty history. The old session stays in the resume list |

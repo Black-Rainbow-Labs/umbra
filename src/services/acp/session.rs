@@ -204,37 +204,28 @@ impl Session {
     /// next prompt revises the plan.
     fn answer_plan(&mut self) -> Result<Value, RpcError> {
         let text = self.agent.plan_text().to_string();
-        let clear = match self.ask_plan_approval(&text) {
-            Some(clear) => clear,
-            None => return Ok(json!({ "stopReason": "end_turn" })),
-        };
+        if !self.ask_plan_approval(&text) {
+            return Ok(json!({ "stopReason": "end_turn" }));
+        }
         self.shared.plan.store(false, std::sync::atomic::Ordering::SeqCst);
         self.server.wire.update(&self.shared.id, json!({ "sessionUpdate": "current_mode_update", "currentModeId": mode_id(&self.shared) }));
         self.server.wire.update(&self.shared.id, json!({ "sessionUpdate": "config_option_update", "configOptions": config_options(&self.shared) }));
-        self.agent.approve_ready_plan(clear);
+        self.agent.approve_ready_plan();
         let end = self.run_one_turn();
         self.finish_turn(&end.status, &end.submission)
     }
 
     /// Asks the editor to approve the plan with a `switch_mode` permission request. Returns
-    /// Some(false) to approve, Some(true) to approve in a new context, None to keep planning.
+    /// true to approve, false to keep planning.
     /// @param plan - the plan text
-    fn ask_plan_approval(&self, plan: &str) -> Option<bool> {
+    fn ask_plan_approval(&self, plan: &str) -> bool {
         let call = json!({ "toolCallId": format!("umbra_plan_{}", now_seconds()), "title": "Ready to carry out the plan", "kind": "switch_mode", "status": "pending", "content": [{ "type": "content", "content": text_block(plan) }] });
         let options = json!([
             { "optionId": "approve", "name": "Approve the plan", "kind": "allow_once" },
-            { "optionId": "approve-clear", "name": "Approve, in a new context that holds the request and the plan", "kind": "allow_once" },
             { "optionId": "reject", "name": "No, keep planning", "kind": "reject_once" },
         ]);
         let receiver = self.server.wire.request("session/request_permission", json!({ "sessionId": self.shared.id, "toolCall": call, "options": options }));
-        match wait_for_answer(&receiver) {
-            Waited::Answered(Ok(result)) if result["outcome"]["outcome"] == "selected" => match result["outcome"]["optionId"].as_str() {
-                Some("approve") => Some(false),
-                Some("approve-clear") => Some(true),
-                _ => None,
-            },
-            _ => None,
-        }
+        matches!(wait_for_answer(&receiver), Waited::Answered(Ok(result)) if result["outcome"]["outcome"] == "selected" && result["outcome"]["optionId"] == "approve")
     }
 
     /// Sends the turn's final answer and builds the prompt's result.

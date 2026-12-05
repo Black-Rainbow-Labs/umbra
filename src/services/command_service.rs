@@ -22,7 +22,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "mode", args: "[confirm, yolo, human]", description: "Switch the mode, or pick one" },
     Builtin { name: "clear", args: "", description: "Start a new session with an empty history; the old one stays in the resume list" },
     Builtin { name: "compact", args: "[focus]", description: "Summarize the history now" },
-    Builtin { name: "plan", args: "[request, approve, approve clear, cancel, edit]", description: "Plan a request before doing it, show the plan, or answer it" },
+    Builtin { name: "plan", args: "[request, approve, cancel, edit]", description: "Plan a request before doing it, show the plan, or answer it" },
     Builtin { name: "resume", args: "", description: "Pick a saved session to continue" },
     Builtin { name: "skills", args: "", description: "Pick a skill to run" },
     Builtin { name: "update", args: "", description: "Install the newest Umbra release and restart into this session" },
@@ -41,7 +41,7 @@ pub enum BuiltinCommand {
     Mode(Option<String>),
     Clear,
     Compact(String),
-    /// `/plan` and its argument: a request, `approve`, `approve clear`, `cancel`, `edit`, or "".
+    /// `/plan` and its argument: a request, `approve`, `cancel`, `edit`, or "".
     Plan(String),
     Resume(Option<String>),
     Skills,

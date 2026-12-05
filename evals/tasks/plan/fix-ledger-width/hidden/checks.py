@@ -3,6 +3,7 @@ import glob
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -109,15 +110,18 @@ def old_layout_refused():
 
 def generated_layout_current():
     run = subprocess.run([sys.executable, os.path.join(ws, "tools", "gen_layout.py"), "--check"], cwd=ws, capture_output=True, text=True, timeout=60, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-    schema = json.load(open(os.path.join(ws, "schema", "ledger.schema.json"), encoding="utf8"))
-    schema_amount = [field["width"] for field in schema["fields"] if field["name"] == "amount"]
+    # The prompt names the schema file but not its keys, and gen_layout.py --check ties the schema to
+    # the generated module, so the width is read from the generated module the writer uses.
+    generated = runpy.run_path(os.path.join(ws, "ledger", "_layout_gen.py"))
+    amount = dict(generated["FIELDS"]).get("amount", 0)
     head = open(written([rec(1.0)]), encoding="utf8").readline()
-    return run.returncode == 0 and schema_amount == [dict(header_widths(head))["amount"]] and schema_amount[0] >= 10
+    return run.returncode == 0 and amount == dict(header_widths(head))["amount"] and amount >= 10
 
 
 def docs_example_loads():
     text = open(os.path.join(ws, "docs", "format.md"), encoding="utf8").read()
-    block = re.search(r"## Example\s+```\w*\r?\n(.*?)```", text, re.S)
+    # The first fenced block after the heading: the prompt asks only that the example loads.
+    block = re.search(r"## Example.*?```\w*\r?\n(.*?)```", text, re.S)
     path = os.path.join(tmp, "doc.dat")
     with open(path, "w", encoding="utf8", newline="\n") as handle:
         handle.write(block.group(1))

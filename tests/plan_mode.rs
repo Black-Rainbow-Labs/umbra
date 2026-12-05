@@ -1,5 +1,5 @@
-//! Plan mode: `--plan-only`, `--plan`, the plan guard, the saved plan, approval on resume, the
-//! approval that clears the context, the reminders, the `plan` tool, and a default session that
+//! Plan mode: `--plan-only`, `--plan`, the plan guard, the saved plan, approval on resume,
+//! the reminders, the `plan` tool, and a default session that
 //! is unchanged. Runs the real binary against scripted model replies.
 
 mod common;
@@ -87,25 +87,6 @@ fn resuming_a_ready_plan_approves_it_and_the_work_runs() {
     let after = user_texts(&requests[1]);
     assert!(after.last().unwrap().starts_with("The plan is approved. Carry it out.\n\nWhere this message or the project's documents differ from your plan"));
     assert!(after.iter().any(|t| t.starts_with("Plan this request")), "the planning conversation is kept");
-}
-
-#[test]
-fn an_approval_that_clears_the_context_keeps_only_the_request_and_the_plan() {
-    let scratch = setup("plan-clear");
-    scratch.write("plan.toml", "[plan]\napprove = \"clear\"\n");
-    let config = slash(&scratch.path("plan.toml"));
-    let traj = scratch.path("run.traj.json");
-    let first = replay_model(&scratch, "plan.json", &json!([bash("cat README.md"), "The plan: write done.txt."]));
-    assert_eq!(run(&scratch, &["-m", &first, "-c", &config, "--plan-only", "-o", &slash(&traj), "write a file"]).status.code(), Some(0));
-    let second = replay_model(&scratch, "work.json", &json!(["Finished."]));
-    let output = run(&scratch, &["-m", &second, "-c", &config, "--resume", &slash(&traj), "Yes, and name it done.txt. The plan is approved."]);
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
-    let requests = recorded_requests(&scratch.path("requests.jsonl"));
-    let roles: Vec<&str> = requests[2]["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
-    assert_eq!(roles, vec!["system", "user", "user"]);
-    let users = user_texts(&requests[2]);
-    assert_eq!(users[0], "write a file");
-    assert!(users[1].contains("The plan: write done.txt.") && users[1].contains("Yes, and name it done.txt. The plan is approved.") && users[1].ends_with("helper files in the project."), "{}", users[1]);
 }
 
 #[test]

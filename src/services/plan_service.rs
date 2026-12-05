@@ -80,21 +80,16 @@ pub fn revise(info: &mut PlanInfo) -> String {
 }
 
 /// The line shown when a plan is ready at a terminal: how to answer it.
-pub const READY_HINT: &str = "The plan is ready. /plan approve carries it out. /plan approve clear carries it out in a new context that holds only the request and the plan. A message revises it. /plan cancel leaves plan mode. /plan edit names the plan file; an edited file is the plan that gets approved.";
+pub const READY_HINT: &str = "The plan is ready. /plan approve carries it out. A message revises it. /plan cancel leaves plan mode. /plan edit names the plan file; an edited file is the plan that gets approved.";
 
-/// Approves the plan: sets `Executing` and returns the approval message. With `clear` the message
-/// carries the plan, because the conversation that wrote it is left behind.
+/// Approves the plan: sets `Executing` and returns the approval message, the person's text or the
+/// plain approval, followed by the approval note.
 /// @param info - the session's plan state
 /// @param text - what the person sent with the approval, or "" for the plain approval
-/// @param clear - true when approval starts a new context
-pub fn approve(info: &mut PlanInfo, text: &str, clear: bool) -> String {
+pub fn approve(info: &mut PlanInfo, text: &str) -> String {
     info.phase = PlanPhase::Executing;
     let text = if text.trim().is_empty() { APPROVAL_TEXT } else { text };
-    if clear {
-        format!("This is the plan you wrote for the request, after reading the code:\n\n{}\n\n{text}\n\n{APPROVAL_NOTE}", info.text)
-    } else {
-        format!("{text}\n\n{APPROVAL_NOTE}")
-    }
+    format!("{text}\n\n{APPROVAL_NOTE}")
 }
 
 /// What every approval adds after the person's message: their message outranks the plan, the
@@ -219,10 +214,10 @@ mod tests {
     }
 
     #[test]
-    fn clear_approval_carries_the_plan() {
+    fn approval_sends_the_plain_approval_and_the_note() {
         let mut info = PlanInfo { phase: PlanPhase::Ready, text: "the plan".into(), ..Default::default() };
-        let message = approve(&mut info, "", true);
-        assert!(message.contains("the plan") && message.contains(APPROVAL_TEXT) && message.ends_with(APPROVAL_NOTE));
+        let message = approve(&mut info, "");
+        assert_eq!(message, format!("{APPROVAL_TEXT}\n\n{APPROVAL_NOTE}"));
         assert_eq!(info.phase, PlanPhase::Executing);
     }
 }

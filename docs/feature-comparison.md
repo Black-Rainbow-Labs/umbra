@@ -62,6 +62,7 @@ browser.
 | Web fetch and web search | An MCP server that offers them |
 | Rules that apply only to some file paths | Umbra reads the rule files that apply to every file. See [Where files are found](discovery.md#rules-for-instruction-files) |
 | MCP OAuth sign in | A server that takes a token in a header, such as `headers = { Authorization = "Bearer ${TOKEN}" }` |
+| An approval that clears the conversation and keeps only the request and the plan | `/plan approve` carries out the plan in the same conversation. On Claude Haiku 5.5, 24 planning tasks at 3 reps, the clearing approval passed 79.2% against 88.9% for the approval that keeps the conversation, and 90.4% with no plan. With the conversation cleared, the plan outweighed a short reply that changed it |
 
 ## How Umbra measures against another agent
 

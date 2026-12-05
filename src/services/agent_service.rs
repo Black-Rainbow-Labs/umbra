@@ -1385,9 +1385,8 @@ impl Agent {
     }
 
     /// Approves the ready plan, for a front end such as ACP.
-    /// @param clear - true to start a new context that holds the request and the plan
-    pub fn approve_ready_plan(&mut self, clear: bool) {
-        self.approve_plan_as("", "", Vec::new(), clear);
+    pub fn approve_ready_plan(&mut self) {
+        self.approve_plan("", "", Vec::new());
     }
 
     /// Adds a message from plan mode to the conversation.
@@ -1437,11 +1436,11 @@ impl Agent {
         let ready = self.parts.session.plan.phase == PlanPhase::Ready;
         match argument {
             "" => self.show_plan(),
-            "approve" | "approve clear" if ready => {
-                self.approve_plan_as("", argument, Vec::new(), argument == "approve clear");
+            "approve" if ready => {
+                self.approve_plan("", argument, Vec::new());
                 return true;
             }
-            "approve" | "approve clear" => self.notice(Tone::Warning, "plan", "there is no plan waiting for approval"),
+            "approve" => self.notice(Tone::Warning, "plan", "there is no plan waiting for approval"),
             "cancel" => {
                 self.parts.session.plan.phase = PlanPhase::Off;
                 self.show_plan_header();
@@ -1497,32 +1496,16 @@ impl Agent {
         self.plan_if_asked(typed);
     }
 
-    /// Approves the ready plan with the `plan.approve` setting.
+    /// Approves the ready plan, taking an edited plan file as the plan, and sends the approval in
+    /// the same conversation.
     /// @param task - what the person sent with the approval, or "" for the plain approval
     /// @param typed - what the person typed
     /// @param images - the images attached to it
     fn approve_plan(&mut self, task: &str, typed: &str, images: Vec<ImageData>) {
-        let clear = self.parts.config.plan.approve == "clear";
-        self.approve_plan_as(task, typed, images, clear);
-    }
-
-    /// Approves the ready plan, taking an edited plan file as the plan. With `clear` the
-    /// conversation is cut back to the system prompt and the request, and the approval message
-    /// carries the plan.
-    /// @param task - what the person sent with the approval, or "" for the plain approval
-    /// @param typed - what the person typed
-    /// @param images - the images attached to it
-    /// @param clear - true to start a new context
-    fn approve_plan_as(&mut self, task: &str, typed: &str, images: Vec<ImageData>, clear: bool) {
         plan_service::reload_edited(&mut self.parts.session.plan);
-        let message = plan_service::approve(&mut self.parts.session.plan, task, clear);
+        let message = plan_service::approve(&mut self.parts.session.plan, task);
         self.show_plan_header();
         self.plan_requests = 0;
-        if clear {
-            if let Some(first_user) = self.messages.iter().position(|m| m.role == Role::User) {
-                self.messages.truncate(first_user + 1);
-            }
-        }
         self.add_task_typed(&message, typed, images);
     }
 

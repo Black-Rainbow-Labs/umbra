@@ -136,13 +136,12 @@ place of its extension. Umbra prints `plan saved to <file>`.
 At a terminal, Umbra shows this notice when the plan is ready:
 
 ```text
-The plan is ready. /plan approve carries it out. /plan approve clear carries it out in a new context that holds only the request and the plan. A message revises it. /plan cancel leaves plan mode. /plan edit names the plan file; an edited file is the plan that gets approved.
+The plan is ready. /plan approve carries it out. A message revises it. /plan cancel leaves plan mode. /plan edit names the plan file; an edited file is the plan that gets approved.
 ```
 
 | You type | What happens |
 |---|---|
 | `/plan approve` | Umbra carries out the plan in the same conversation |
-| `/plan approve clear` | Umbra carries out the plan in a new context that holds only the system prompt, the request and the plan |
 | Any other message | Umbra treats the message as a correction, returns to planning, and asks the model for the whole revised plan |
 | `/plan cancel` | Umbra leaves plan mode. The next message is done without a plan |
 | `/plan edit` | Umbra names the plan file. When you change that file, the edited text is the plan that gets approved |
@@ -159,8 +158,7 @@ See [The terminal view](terminal.md#commands-that-start-with-).
 ### Settings and the default behavior
 
 The `[plan]` table in [Configuration](configuration.md#settings) sets the guard, whether
-Umbra tracks the steps while it works, how often it reminds the model of the plan, and what a plain
-approval does. With the defaults and no plan started, the request Umbra sends to the model is the
+Umbra tracks the steps while it works, and how often it reminds the model of the plan. With the defaults and no plan started, the request Umbra sends to the model is the
 same as in earlier releases.
 
 In an editor, `plan` is a third choice in the mode picker. See

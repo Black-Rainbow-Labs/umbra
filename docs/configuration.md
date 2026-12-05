@@ -147,7 +147,6 @@ mask_min_chars = 400                   # shorter outputs are never masked
 guard = "enforce"                      # enforce or prompt: refuse writes while planning, or only ask
 tracking = "off"                       # off, tool or checklist: keep the step list in view while working
 remind_every = 8                       # model requests between two reminders of the plan
-approve = "keep"                       # keep or clear: what a plain approval does
 
 [images]
 max_long_edge = 1568                   # scale bigger images down to this; 0 never scales
@@ -222,7 +221,6 @@ detect_paths = true                    # attach image files named in a task or a
 | `plan.guard` | `enforce` | What Umbra does while a session is planning. `enforce` refuses the `edit` tool and every command that writes files, with a result that starts with `Refused while planning.` `prompt` only asks the model in its message not to change files. See [Plan mode](modes.md#plan-mode). |
 | `plan.tracking` | `off` | How Umbra keeps the plan in view while the work runs. `off` adds nothing. `tool` gives the model a `plan` tool that keeps a step list, each step `pending`, `doing` or `done`, and Umbra sends the list back every `plan.remind_every` model requests. `checklist` asks for the plan as a `- [ ]` checklist and sends the approved plan again every `plan.remind_every` model requests while the work runs. After a compaction, Umbra sends the plan or the step list again so the shorter context keeps it. |
 | `plan.remind_every` | 8 | The number of model requests between two reminders when `plan.tracking` is `tool` or `checklist`. |
-| `plan.approve` | `keep` | What a plain approval does: `--plan` without a terminal, a resumed `--plan-only` session, and the editor's plain approve option. `keep` carries out the plan in the same conversation. `clear` carries it out in a new context that holds only the system prompt, the request and the plan. `/plan approve clear` always clears. |
 | `images.max_long_edge` | 1568 | Images whose long edge is bigger are scaled down to it. 0 never scales. |
 | `images.max_bytes` | 10485760 | Images whose base64 text is bigger are refused. |
 | `images.detect_paths` | true | Attach PNG, JPEG, GIF and WebP files whose paths are typed in a task, a follow up task or a comment. |

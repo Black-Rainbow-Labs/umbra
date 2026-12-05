@@ -888,7 +888,7 @@ enum FirstTask {
 /// @param context - the loaded commands and skills
 fn plan_first_task(typed: &str, context: &RunContext) -> Option<FirstTask> {
     let Some(BuiltinCommand::Plan(request)) = parse_builtin(typed) else { return None };
-    let answer = matches!(request.as_str(), "" | "approve" | "approve clear" | "cancel" | "edit");
+    let answer = matches!(request.as_str(), "" | "approve" | "cancel" | "edit");
     (!answer).then(|| FirstTask::Plan { task: expand_slash_command(&request, context), typed: request })
 }
 
