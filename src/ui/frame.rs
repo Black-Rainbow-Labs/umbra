@@ -135,11 +135,14 @@ fn status_row(view: &View, width: usize, ctx: &LayoutCtx) -> Option<(String, Vec
 /// @param width - the screen width
 /// @param ctx - the frame
 fn popup_rows(view: &View, width: usize, ctx: &LayoutCtx) -> Vec<Row> {
-    let matches = view.popup_matches();
+    let popup = view.popup();
+    let matches = popup.items;
+    let slash = if popup.arguments { "" } else { "/" };
+    let column = matches.iter().map(|m| m.name.chars().count() + 1).max().unwrap_or(0).clamp(19, (width / 2).max(19));
     let top = view.popup_index.saturating_sub(POPUP_ROWS - 1);
     matches.iter().enumerate().skip(top).take(POPUP_ROWS).map(|(i, entry)| {
         let pointer = if i == view.popup_index { "›" } else { " " };
-        let name = format!(" {pointer} /{:<18}", entry.name);
+        let name = format!(" {pointer} {slash}{:<column$}", entry.name, column = column - 1);
         let kind = format!(" {:<8} ", entry.kind);
         let room = width.saturating_sub(visible_width(&name) + kind.len() + 1);
         let description = super::block::cut_to(entry.description.lines().next().unwrap_or(""), room);

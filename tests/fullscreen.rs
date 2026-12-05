@@ -322,6 +322,34 @@ fn typing_a_slash_lists_the_commands_and_tab_completes() {
 }
 
 #[test]
+fn the_popup_completes_command_arguments_and_effort_reaches_the_header() {
+    let setup = Setup::new("fs-effort");
+    let config = setup.config("[providers.fake]\nkind = \"openai\"\nbase_url = \"http://127.0.0.1:9/v1\"\nmax_retries = 0\ncontext_window = 100000\n");
+    let mut screen = setup.start(&["-c", &config, "-m", "fake/gpt-5.1", "-y", "--no-mcp"], &[]);
+    screen.wait_for("❯");
+    screen.type_text("/eff");
+    screen.wait_for("/effort");
+    screen.press("Tab");
+    let frame = screen.wait_for("reasoning_effort = medium");
+    assert!(frame.input().contains("❯ /effort "), "{}", frame.text());
+    assert!(has(&frame, r"default\s+current\s+send nothing"), "{}", frame.text());
+    assert!(has(&frame, r"none\s+default\s+reasoning_effort = none"), "gpt-5.1's own default is none: {}", frame.text());
+    assert!(frame.row_of("xhigh").is_none(), "gpt-5.1 takes no xhigh: {}", frame.text());
+    screen.type_text("hi");
+    screen.press("Tab");
+    screen.wait_until("the completed level", Duration::from_secs(5), |f| f.input().contains("❯ /effort high"));
+    screen.press("Enter");
+    let frame = screen.wait_for("effort high from the next model call (reasoning_effort = high)");
+    assert!(frame.text().contains("fake/gpt-5.1 · effort high"), "the header shows the level: {}", frame.text());
+    screen.type_line("/effort max");
+    screen.wait_for("gpt-5.1 does not take effort max. It takes none, low, medium, high");
+    screen.type_text("/mode y");
+    screen.wait_for("run commands without asking");
+    screen.press("Tab");
+    screen.wait_until("the completed mode", Duration::from_secs(5), |f| f.input().contains("❯ /mode yolo"));
+}
+
+#[test]
 fn a_drag_selects_text_in_reverse_video_and_copies_it() {
     let setup = Setup::new("fs-select");
     let model = setup.model("script.json", json!(["alpha beta gamma delta"]));

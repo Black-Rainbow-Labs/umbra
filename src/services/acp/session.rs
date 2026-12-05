@@ -21,6 +21,8 @@ use crate::services::agent_service::{now_seconds, Agent};
 use crate::services::context_service::{discovery_context, expand_slash_command, load_run_context, RunContext};
 use crate::services::image_service::images_in_text;
 use crate::services::interaction_service::Interaction;
+use crate::models::effort::{describe, DEFAULT};
+use crate::services::providers::effort::profile_for_spec;
 use crate::services::providers::{check_credentials, create_provider};
 use crate::services::run_service::{build_agent, prepare_config, AgentSession};
 use crate::services::session_service::{load_resumed, ResumedSession};
@@ -230,6 +232,7 @@ impl Session {
         match params["configId"].as_str().unwrap_or("") {
             "mode" => set_mode(&self.shared, &value)?,
             "model" => self.set_model(&value)?,
+            "effort" => self.set_effort(&value)?,
             other => return Err(RpcError::new(INVALID_PARAMS, format!("no config option {other}"))),
         }
         Ok(json!({ "configOptions": config_options(&self.shared) }))
@@ -243,6 +246,24 @@ impl Session {
         self.agent.set_provider(provider, model);
         self.config.model = model.to_string();
         *self.shared.model.lock().unwrap_or_else(|e| e.into_inner()) = model.to_string();
+        share_effort(&self.shared, &self.config);
+        Ok(())
+    }
+
+    /// Sets the session's effort level from the next model call on: a level the model in use
+    /// takes, or `default`.
+    /// @param level - the level
+    fn set_effort(&mut self, level: &str) -> Result<(), RpcError> {
+        let (profile, model) = profile_for_spec(&self.config, &self.config.model).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("the model {} names no provider", self.config.model)))?;
+        let setting = crate::models::effort::check_for_model(&profile, &model, level).map_err(|e| RpcError::new(INVALID_PARAMS, e))?;
+        let mut config = self.config.clone();
+        config.effort = setting;
+        let provider = create_provider(&config, &config.model).map_err(|e| RpcError::new(INVALID_PARAMS, format!("{e:#}")))?;
+        let model = config.model.clone();
+        self.agent.set_effort_setting(&config.effort);
+        self.agent.set_provider(provider, &model);
+        self.config = config;
+        share_effort(&self.shared, &self.config);
         Ok(())
     }
 
@@ -344,6 +365,7 @@ fn session_config(args: &AcpArgs, cwd: &Path, resumed: Option<&ResumedSession>, 
     *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode;
     *shared.model.lock().unwrap_or_else(|e| e.into_inner()) = config.model.clone();
     *shared.models.lock().unwrap_or_else(|e| e.into_inner()) = crate::services::providers::offered_models(&config);
+    share_effort(shared, &config);
     Ok(config)
 }
 
@@ -439,19 +461,37 @@ pub fn models(shared: &SessionShared) -> Value {
     json!({ "currentModelId": current, "availableModels": available })
 }
 
-/// The session's config options: the mode and the model.
+/// Keeps the effort setting and the levels of the model in use where the editor's options read them.
+/// @param shared - the session's shared state
+/// @param config - the session's config
+fn share_effort(shared: &SessionShared, config: &UmbraConfig) {
+    let setting = if config.effort.is_empty() { DEFAULT.to_string() } else { config.effort.clone() };
+    let options = match profile_for_spec(config, &config.model) {
+        Some((profile, _)) => std::iter::once(DEFAULT).chain(profile.levels.iter().copied()).map(|level| (level.to_string(), describe(profile.wire, level))).collect(),
+        None => Vec::new(),
+    };
+    *shared.effort.lock().unwrap_or_else(|e| e.into_inner()) = (setting, options);
+}
+
+/// The session's config options: the mode, the model and, when the model takes any level, the effort.
 /// @param shared - the session's shared state
 pub fn config_options(shared: &SessionShared) -> Value {
     let (current, models) = model_choices(shared);
     let choices: Vec<Value> = models.iter().map(|m| json!({ "value": m, "name": m })).collect();
-    json!([
+    let mut options_list = json!([
         { "id": "mode", "name": "Mode", "description": "Whether Umbra asks before running a command", "category": "mode", "type": "select", "currentValue": mode_id(shared.mode()), "options": [
             { "value": "confirm", "name": "Confirm", "description": "Ask before running each command" },
             { "value": "yolo", "name": "Yolo", "description": "Run commands without asking" },
             { "value": "refuse", "name": "Refuse", "description": "Refuse every command without asking" },
         ] },
         { "id": "model", "name": "Model", "description": "The model Umbra asks, as provider/model", "category": "model", "type": "select", "currentValue": current, "options": choices },
-    ])
+    ]);
+    let (effort, levels) = shared.effort.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if levels.len() > 1 {
+        let options: Vec<Value> = levels.iter().map(|(level, what)| json!({ "value": level, "name": level, "description": what })).collect();
+        options_list.as_array_mut().expect("a list").push(json!({ "id": "effort", "name": "Effort", "description": "How much the model thinks, from the next model call", "category": "thought_level", "type": "select", "currentValue": effort, "options": options }));
+    }
+    options_list
 }
 
 /// The slash commands and skills, for `available_commands_update`.

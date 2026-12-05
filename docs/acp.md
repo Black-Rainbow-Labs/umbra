@@ -58,6 +58,12 @@ models = ["anthropic/claude-haiku-5-5", "local/qwen", "openrouter/openai/gpt-5"]
 The `session/new` answer lists them twice: as `models` (`availableModels` and `currentModelId`) for
 `session/set_model`, and as the `model` entry of `configOptions` for `session/set_config_option`.
 
+When the model takes effort levels, `configOptions` has a third entry, `effort`, in the
+`thought_level` category: `default` and the levels the model takes, each with what it sends.
+`session/set_config_option` with `configId: "effort"` sets it from the next model call, and a level
+the model does not take is refused. A model switch keeps the setting and updates the list. See
+[Effort](providers.md#effort).
+
 ## What a turn looks like to the editor
 
 Each `session/prompt` is one turn. Umbra runs the agent loop until the model replies without asking

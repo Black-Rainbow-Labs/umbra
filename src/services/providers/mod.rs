@@ -4,6 +4,7 @@
 pub mod anthropic;
 pub mod anthropic_stream;
 pub mod credentials;
+pub mod effort;
 pub mod openai;
 pub mod pricing;
 pub mod replay;
@@ -160,6 +161,7 @@ pub fn create_provider(config: &UmbraConfig, model_spec: &str) -> Result<Box<dyn
     let resolved = resolve_model(config, model_spec);
     let (provider_name, model) = split_model_spec(&resolved)?;
     let provider_config = config.providers.get(provider_name).ok_or_else(|| anyhow!("unknown provider '{provider_name}'. Known providers: {}", config.providers.keys().cloned().collect::<Vec<_>>().join(", ")))?;
+    let provider_config = &effort::with_effort(provider_config, model, &config.effort);
     match provider_config.kind.as_str() {
         "anthropic" => Ok(Box::new(anthropic::AnthropicProvider::new(provider_config.clone(), model)?)),
         "openai" => {

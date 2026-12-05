@@ -186,6 +186,20 @@ Matching is by the start of the name first, then by any part of the name.
 | Enter on a complete name | Run it |
 | Esc | Close the list and keep the text |
 
+After a space, the list shows the choices for the command's argument, matched against what you type
+after the space:
+
+| Command | Choices |
+|---|---|
+| `/effort ` | `default` and the effort levels the model in use takes, with what each one sends |
+| `/model ` | The named models, the `models` list, and the known models of each provider with a credential |
+| `/mode ` | `confirm`, `yolo`, `human` and `refuse` |
+| `/resume ` | This folder's saved sessions, newest first, with their age and title |
+
+Tab or a click completes the argument. Enter on a complete argument runs the command. Enter right
+after the space, with nothing typed, runs the command with no argument, which opens its picker. The
+row for the session's current choice is marked `current`.
+
 | Command | What it does |
 |---|---|
 | `/config` | Opens the configuration modal |
@@ -193,6 +207,7 @@ Matching is by the start of the name first, then by any part of the name.
 | `/mcp` | Opens the MCP panel: the servers and their state, with a checkbox for each |
 | `/hooks` | Lists this session's hooks with how many times each ran and failed. See [Hooks](hooks.md) |
 | `/mode [confirm, yolo, human]` | Switches the mode, or opens a picker |
+| `/effort [level]` | Sets how much the model thinks for this session, or opens a picker. See [Effort](providers.md#effort) |
 | `/clear` | Saves this session and starts a new one with an empty history. The old session stays in the resume list |
 | `/compact [focus]` | Summarizes the history now, keeping what `focus` names |
 | `/resume` | Opens the session picker |
@@ -211,7 +226,7 @@ commands inside the confirm, human and Ctrl+C prompts (`/y`, `/u`, `/c`, `/q`, `
 
 ## Pickers
 
-`/model`, `/mode`, `/resume` and `/skills` open a list above the input line.
+`/model`, `/mode`, `/effort`, `/resume` and `/skills` open a list above the input line.
 
 | Key | What it does |
 |---|---|
@@ -225,6 +240,17 @@ marks the current one, and ends with `Other...` for a `provider/model` typed by 
 credential is missing shows the error, and the model does not change. A model chosen while the agent
 works applies from the next model call. The choice lasts for the session and is not written to the
 config file. See [Models](providers.md).
+
+**The effort picker** lists `default` and the levels the model in use takes, each with the field it
+sends, such as `reasoning_effort = high` or `thinking on, at most 8000 reasoning tokens`. `default`
+sends nothing, so the provider's own settings apply. The level applies from the next model call and
+lasts for the session; it is not written to the config file. The header's model row ends with
+`· effort <level>` while a level is sent. A level the model does not take is refused with the levels
+it does:
+
+```text
+· gpt-5.1 does not take effort max. It takes none, low, medium, high
+```
 
 **The session picker** shows two rows for each session: its title with the age, the model and the
 number of model calls, and under it a one sentence summary. See

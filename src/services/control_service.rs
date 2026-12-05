@@ -27,6 +27,9 @@ pub struct SessionState {
     pub cwd: String,
     pub model: String,
     pub mode: String,
+    /// The effort level the provider sends, or empty when it sends none.
+    #[serde(default)]
+    pub effort: String,
     /// Each MCP server and its state: `running`, `starting`, `failed` or `off`.
     pub mcp: Vec<(String, String)>,
     /// Seconds since 1970 when the state was written.
@@ -41,6 +44,8 @@ pub enum ControlRequest {
     Model { name: String },
     /// Switch to this mode.
     Mode { mode: String },
+    /// Use this effort level from the next model call, or `default`.
+    Effort { level: String },
     /// Turn an MCP server on or off in this session only.
     Mcp { name: String, on: bool },
     /// Summarize the history before the next model call.

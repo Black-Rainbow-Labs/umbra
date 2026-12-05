@@ -32,6 +32,9 @@ pub struct SessionShared {
     pub model: Mutex<String>,
     /// The other models the config offers in the editor's picker.
     pub models: Mutex<Vec<String>>,
+    /// The effort setting (`default` when none) and the levels the model in use takes, each with
+    /// what it sends, for the editor's effort option.
+    pub effort: Mutex<(String, Vec<(String, String)>)>,
 }
 
 impl SessionShared {
@@ -39,7 +42,7 @@ impl SessionShared {
     /// @param id - the session id
     /// @param mode - the mode it starts in
     pub fn new(id: &str, mode: Mode) -> Self {
-        SessionShared { id: id.to_string(), mode: Mutex::new(mode), cancel: Arc::new(AtomicBool::new(false)), always: Mutex::new(HashSet::new()), model: Mutex::new(String::new()), models: Mutex::new(Vec::new()) }
+        SessionShared { id: id.to_string(), mode: Mutex::new(mode), cancel: Arc::new(AtomicBool::new(false)), always: Mutex::new(HashSet::new()), model: Mutex::new(String::new()), models: Mutex::new(Vec::new()), effort: Mutex::new((String::new(), Vec::new())) }
     }
 
     /// The current mode.

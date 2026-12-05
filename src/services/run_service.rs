@@ -71,6 +71,9 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
     if config.model.is_empty() {
         config.model = std::env::var("UMBRA_MODEL").unwrap_or_default();
     }
+    if let Some(effort) = &common.effort {
+        config.effort = crate::models::effort::parse_setting(effort).map_err(|e| anyhow::anyhow!(e))?;
+    }
     if common.text {
         config.action_format = ActionFormat::Text;
     }
@@ -488,7 +491,7 @@ fn share_with_view(config: &UmbraConfig, cwd: &Path, context: &RunContext, mcp: 
     live::set_mcp_origins(context.mcp_servers.iter().map(|d| (d.name.clone(), d.origin.display().to_string())).collect());
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
     let mode = serde_json::to_value(config.mode).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
-    live::set_header(HeaderInfo { version: env!("CARGO_PKG_VERSION").into(), model: super::providers::resolve_model(config, &config.model), folder: display_folder(&cwd.to_string_lossy(), home.as_deref()), cwd: cwd.to_path_buf(), mode, skills: context.skills.len(), mcp_enabled: config.mcp.enabled, reveal_from: None });
+    live::set_header(HeaderInfo { version: env!("CARGO_PKG_VERSION").into(), model: super::providers::resolve_model(config, &config.model), folder: display_folder(&cwd.to_string_lossy(), home.as_deref()), cwd: cwd.to_path_buf(), mode, effort: super::providers::effort::shown_level(config, &config.model), skills: context.skills.len(), mcp_enabled: config.mcp.enabled, reveal_from: None });
     usage_service::start(config, &config.model);
 }
 

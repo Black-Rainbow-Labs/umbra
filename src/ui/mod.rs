@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod block;
+pub mod completion;
 pub mod frame;
 pub mod header;
 pub mod highlight;

@@ -37,6 +37,7 @@ take `--json`.
 |---|---|
 | `-t, --task <task>` | The task, as one argument |
 | `-m, --model provider/model` | Which model to use, or a name from `[models.<name>]` |
+| `--effort <level>` | How much the model thinks: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `default`. See [Effort](providers.md#effort) |
 | `-y, --yolo` | Run commands without asking |
 | `--mode confirm\|yolo\|human\|refuse` | The mode to start in. `refuse` needs no terminal. See [Modes](modes.md#refuse-mode) |
 | `--text` | Text mode instead of tool calls |
@@ -124,10 +125,11 @@ name the session with `--session <id>`.
 
 | Command | What it does |
 |---|---|
-| `umbra session status` | Prints the session's id, model, mode and MCP servers |
+| `umbra session status` | Prints the session's id, model, effort level, mode and MCP servers |
 | `umbra session list` | Lists the running sessions |
 | `umbra session model <name>` | Switches the model from the next model call. A name from `[models]` or a `provider/model` |
 | `umbra session mode <confirm\|yolo\|human\|refuse>` | Switches the mode |
+| `umbra session effort <level>` | Sets the effort level from the next model call, or `default` for the provider's own settings. A level the model does not take is refused with the levels it does |
 | `umbra session mcp <on\|off> <name>` | Turns an MCP server on or off in this session only |
 | `umbra session compact [focus]` | Summarizes the history before the next model call |
 | `umbra session quit` | Ends the session after the current step |

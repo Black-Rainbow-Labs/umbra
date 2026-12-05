@@ -277,6 +277,10 @@ pub fn session_command(args: &SessionArgs) -> Result<i32> {
             Some(_) => (ControlRequest::Mode { mode: mode.clone() }, format!("the mode changes to {mode} before the next model call")),
             None => bail!("unknown mode '{mode}'. Use confirm, yolo, human or refuse"),
         },
+        SessionAction::Effort { level } => {
+            crate::models::effort::parse_setting(level).map_err(|e| anyhow::anyhow!(e))?;
+            (ControlRequest::Effort { level: level.clone() }, format!("the effort changes to {level} from the next model call"))
+        }
         SessionAction::Mcp { state, name } => {
             let on = match state.as_str() {
                 "on" | "enable" => true,
@@ -302,7 +306,8 @@ fn print_status(dir: &Path, as_json: bool) -> Result<i32> {
         println!("{}", serde_json::to_string_pretty(&state)?);
         return Ok(0);
     }
-    println!("session  {}\nfolder   {}\nmodel    {}\nmode     {}", state.id, state.cwd, state.model, state.mode);
+    let effort = if state.effort.is_empty() { "default" } else { state.effort.as_str() };
+    println!("session  {}\nfolder   {}\nmodel    {}\neffort   {effort}\nmode     {}", state.id, state.cwd, state.model, state.mode);
     if state.mcp.is_empty() {
         println!("mcp      none");
     }

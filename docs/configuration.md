@@ -168,6 +168,7 @@ detect_paths = true                    # attach image files named in a task or a
 | Setting | Default | Meaning |
 |---|---|---|
 | `model` | none | `provider/model`. Also `-m` or the `UMBRA_MODEL` environment variable. A bare `claude-...` name means the `anthropic` provider. |
+| `effort` | none | How much the model thinks: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Umbra sends it in the field the model's maker reads, and a level the model does not take is sent as the nearest level the model takes below it. Empty or `default` sends nothing. It overrides `providers.<name>.effort` and the thinking settings for the model in use. Also `--effort`, and `/effort` for one session. See [Effort](providers.md#effort). |
 | `models` | [] | Either a list of `provider/model` strings, or one `[models.<name>]` table for each named model with `provider`, `model` and an optional `label`. The `/model` picker in the fullscreen view and an editor's model picker over ACP offer these, after `model`. `-m`, `UMBRA_MODEL` and `model` accept a name from a `[models.<name>]` table. See [editors and ACP](acp.md). |
 | `mode` | `confirm` | `confirm` asks before each command, `yolo` never asks, `human` lets you type the commands, `refuse` refuses every command without asking. It also sets the mode of every editor session that does not pass `--mode`. |
 | `action_format` | `tools` | `tools` uses native tool calls; `text` asks for one fenced block per reply. |

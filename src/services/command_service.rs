@@ -22,6 +22,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "model", args: "[name]", description: "Pick the model for this session, or switch to the named one" },
     Builtin { name: "mcp", args: "", description: "List the MCP servers and turn them on or off for this session or every session" },
     Builtin { name: "mode", args: "[confirm, yolo, human]", description: "Switch the mode, or pick one" },
+    Builtin { name: "effort", args: "[level]", description: "Set how much the model thinks for this session, or pick a level" },
     Builtin { name: "clear", args: "", description: "Start a new session with an empty history; the old one stays in the resume list" },
     Builtin { name: "compact", args: "[focus]", description: "Summarize the history now" },
     Builtin { name: "resume", args: "", description: "Pick a saved session to continue" },
@@ -41,6 +42,7 @@ pub enum BuiltinCommand {
     Model(Option<String>),
     Mcp,
     Mode(Option<String>),
+    Effort(Option<String>),
     Clear,
     Compact(String),
     Resume(Option<String>),
@@ -72,6 +74,7 @@ pub fn parse_builtin(line: &str) -> Option<BuiltinCommand> {
         "model" => BuiltinCommand::Model(argument),
         "mcp" => BuiltinCommand::Mcp,
         "mode" => BuiltinCommand::Mode(argument),
+        "effort" => BuiltinCommand::Effort(argument),
         "clear" => BuiltinCommand::Clear,
         "compact" => BuiltinCommand::Compact(argument.unwrap_or_default()),
         "resume" => BuiltinCommand::Resume(argument),
@@ -153,6 +156,52 @@ pub fn complete(typed: &str, entries: &[CommandEntry]) -> Vec<CommandEntry> {
     found
 }
 
+/// What the command popup shows for the input line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Popup {
+    /// The text kept in front of a chosen row: `/` for a command name, `/<command> ` for an argument.
+    pub prefix: String,
+    pub items: Vec<CommandEntry>,
+    /// True when the rows are a command's arguments rather than command names.
+    pub arguments: bool,
+}
+
+impl Popup {
+    /// The text after the prefix, which the rows were matched against.
+    /// @param text - the input line
+    pub fn typed<'a>(&self, text: &'a str) -> &'a str {
+        text.get(self.prefix.len()..).unwrap_or("")
+    }
+
+    /// The input line once a row is chosen: a command name gets a space after it, ready for its
+    /// argument; an argument is the whole line.
+    /// @param row - the chosen row
+    pub fn completed(&self, row: &CommandEntry) -> String {
+        if self.arguments { format!("{}{}", self.prefix, row.name) } else { format!("{}{} ", self.prefix, row.name) }
+    }
+}
+
+/// The popup for an input line: command names while the line is `/` and one word, then the
+/// choices for that command's argument once a space is typed, matched against what follows it.
+/// Empty for any other line, for a command with no listed choices, and after a second word.
+/// @param text - the input line
+/// @param commands - every command
+/// @param arguments - the choices for a command's argument, by command name
+pub fn popup(text: &str, commands: &[CommandEntry], arguments: &dyn Fn(&str) -> Vec<CommandEntry>) -> Popup {
+    let Some(rest) = text.strip_prefix('/') else { return Popup::default() };
+    let Some((name, typed)) = rest.split_once(' ') else {
+        return Popup { prefix: "/".into(), items: complete(rest, commands), arguments: false };
+    };
+    if name.is_empty() || typed.contains(char::is_whitespace) {
+        return Popup::default();
+    }
+    let choices = arguments(name);
+    if choices.is_empty() {
+        return Popup::default();
+    }
+    Popup { prefix: format!("/{name} "), items: complete(typed, &choices), arguments: true }
+}
+
 /// The help text: the commands and the keys.
 pub fn help_text() -> String {
     let mut lines = vec!["Commands".to_string()];
@@ -186,6 +235,8 @@ mod tests {
         assert_eq!(parse_builtin("/model opus"), Some(BuiltinCommand::Model(Some("opus".into()))));
         assert_eq!(parse_builtin("  /compact keep tests "), Some(BuiltinCommand::Compact("keep tests".into())));
         assert_eq!(parse_builtin("/mode"), Some(BuiltinCommand::Mode(None)));
+        assert_eq!(parse_builtin("/effort high"), Some(BuiltinCommand::Effort(Some("high".into()))));
+        assert_eq!(parse_builtin("/effort"), Some(BuiltinCommand::Effort(None)));
         assert_eq!(parse_builtin("/my-command"), None);
         assert_eq!(parse_builtin("fix the build"), None);
     }
@@ -197,5 +248,32 @@ mod tests {
         assert_eq!(names, vec!["config", "compact"]);
         let names: Vec<String> = complete("m", &entries).into_iter().map(|e| e.name).collect();
         assert_eq!(&names[..3], &["model", "mcp", "mode"]);
+    }
+
+    /// The choices a test offers: levels for `/effort` and nothing for any other command.
+    /// @param name - the command
+    fn levels(name: &str) -> Vec<CommandEntry> {
+        if name != "effort" {
+            return Vec::new();
+        }
+        ["default", "low", "medium", "high", "xhigh", "max"].iter().map(|l| CommandEntry { name: (*l).into(), kind: "level", description: String::new() }).collect()
+    }
+
+    #[test]
+    fn the_popup_completes_names_then_arguments() {
+        let entries = command_entries(&RunContext::default());
+        let names = popup("/eff", &entries, &levels);
+        assert_eq!((names.prefix.as_str(), names.arguments, names.items[0].name.as_str()), ("/", false, "effort"));
+        assert_eq!(names.completed(&names.items[0]), "/effort ");
+        let all = popup("/effort ", &entries, &levels);
+        assert_eq!(all.items.len(), 6);
+        let high = popup("/effort h", &entries, &levels);
+        let found: Vec<&str> = high.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(found, vec!["high", "xhigh"], "prefix first, then substring");
+        assert_eq!(high.typed("/effort h"), "h");
+        assert_eq!(high.completed(&high.items[0]), "/effort high");
+        assert!(popup("/compact keep", &entries, &levels).items.is_empty(), "no choices for /compact");
+        assert!(popup("/effort high now", &entries, &levels).items.is_empty(), "a second word closes it");
+        assert!(popup("fix it", &entries, &levels).items.is_empty());
     }
 }

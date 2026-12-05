@@ -18,6 +18,8 @@ pub struct HeaderInfo {
     /// The working folder itself, for the session picker.
     pub cwd: std::path::PathBuf,
     pub mode: String,
+    /// The effort level the provider sends now, or empty when it sends none.
+    pub effort: String,
     pub skills: usize,
     /// False when `mcp.enabled = false` or `--no-mcp`.
     pub mcp_enabled: bool,
@@ -41,6 +43,8 @@ pub enum UiRequest {
     SetModel(String),
     /// Switch the mode.
     SetMode(Mode),
+    /// Use this effort setting from the next model call: a level, or empty for the provider's own.
+    SetEffort(String),
     /// End the session.
     Quit,
     /// The configuration modal saved changes: apply the ones that take effect now.

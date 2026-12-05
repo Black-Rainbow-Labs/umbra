@@ -117,6 +117,7 @@ const CHECK_WORDING: &[&str] = &["probe", "nearest", "unrun", "mirror", "count",
 const KINDS: &[&str] = &["anthropic", "openai", "replay"];
 const AUTHS: &[&str] = &["auto", "api_key", "claude_code"];
 const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+const ALL_EFFORTS: &[&str] = &["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// Builds one `SettingSpec`; keeps the table to one line per setting.
 macro_rules! s {
@@ -127,6 +128,7 @@ macro_rules! s {
 
 const MODELS_AND_PROVIDERS: &[SettingSpec] = &[
     s!("model", Models, "Default model", "The provider/model used when none is chosen on the command line.", Model, Call),
+    s!("effort", Models, "Effort", "How much the model thinks, sent in the field its maker reads. A level the model does not take is sent as the nearest level below it. Empty or default sends nothing.", Choice(ALL_EFFORTS), Call),
     s!("models", Models, "Model list", "Extra provider/model strings offered in the model pickers.", List, Call),
     s!("models.*.provider", Models, "Provider", "The provider this named model uses: a name under [providers], such as anthropic or local.", Text, Call),
     s!("models.*.model", Models, "Model", "The model id sent to the provider.", Model, Call),

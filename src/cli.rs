@@ -320,6 +320,10 @@ pub struct CommonArgs {
     /// provider/model, for example anthropic/claude-haiku-5-5 or local/qwen.
     #[arg(short, long)]
     pub model: Option<String>,
+    /// The effort level: none, minimal, low, medium, high, xhigh, max or default. A level the model
+    /// does not take is sent as the nearest level below it.
+    #[arg(long, value_name = "LEVEL")]
+    pub effort: Option<String>,
     /// More config files, TOML or mini-swe-agent YAML. Repeatable; later files win.
     #[arg(short, long = "config")]
     pub config: Vec<PathBuf>,
@@ -503,6 +507,11 @@ pub enum SessionAction {
     /// Switch the session's mode: confirm, yolo, human or refuse.
     Mode {
         mode: String,
+    },
+    /// Set the session's effort level from its next model call: none, minimal, low, medium, high,
+    /// xhigh, max, or default for the provider's own settings.
+    Effort {
+        level: String,
     },
     /// Turn an MCP server on or off in this session only.
     Mcp {

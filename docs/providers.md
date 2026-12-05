@@ -237,6 +237,65 @@ the time to the first token, and the server's own `timings` object when it sends
 trajectory's `model_stats` adds up `cache_read_tokens` and `reasoning_tokens`, so a run's cache hit
 rate can be read from the file.
 
+## Effort
+
+`effort` in the config, `--effort` on the command line and `/effort` in a session set how much the
+model thinks. The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`, and
+`default` sends nothing. Each model maker reads effort in a different field and takes a different
+set of levels, so Umbra looks the model up in this table:
+
+| Models | Field sent | Levels | The model's own default |
+|---|---|---|---|
+| Claude Fable, Mythos, Opus and Sonnet 5.x, Haiku 5.5, Opus 4.7 and 4.8 | `output_config.effort` | low, medium, high, xhigh, max | high; medium for Opus 5.5 and Haiku 5.5 |
+| Claude Opus 4.6 and Sonnet 4.6 | `output_config.effort` | low, medium, high, max | high |
+| Claude Opus 4.5 | `output_config.effort` | low, medium, high | high |
+| GPT-6 Astra and Sol | `reasoning_effort` | low, medium, high, xhigh, max | medium |
+| Other GPT-6 models | `reasoning_effort` | none, low, medium, high, xhigh, max | medium |
+| GPT-5.5 and GPT-5.6 | `reasoning_effort` | low, medium, high, xhigh, max | medium |
+| GPT-5.2, 5.3 and 5.4 | `reasoning_effort` | none, low, medium, high, xhigh | none |
+| GPT-5.1 | `reasoning_effort` | none, low, medium, high | none |
+| GPT-5 | `reasoning_effort` | minimal, low, medium, high | medium |
+| o1, o3, o4, and OpenAI's open weight models | `reasoning_effort` | low, medium, high | medium |
+| GLM 5.3 and later | `reasoning_effort` | low, high, max | max |
+| GLM 5.2 | `reasoning_effort` | none, minimal, low, medium, high, xhigh, max | max |
+| Earlier GLM models | `thinking.type`, disabled or enabled | none, high | high |
+| DeepSeek | `reasoning_effort`, and `thinking.type = disabled` for none | none, low, high, max | high |
+| Kimi K3 | `reasoning_effort` | low, high, max | max |
+| Kimi K2 | `thinking.type`, disabled or enabled | none, high | high |
+| Gemini 2.5 | `reasoning_effort` | none, low, medium, high | |
+| Gemini 3 and later | `reasoning_effort` | low, medium, high | |
+| Qwen on Alibaba Model Studio | `enable_thinking` and `thinking_budget` | none, low, medium, high | high |
+| Any model on a server on this machine that is not in this table, and Qwen or GLM there | `chat_template_kwargs.enable_thinking` and the [reasoning budget](#a-reasoning-budget-for-one-reply) | none, low, medium, high | |
+| Any model through OpenRouter | `reasoning.effort` | the model's levels from this table, or all seven for a model not in it | |
+
+Claude models before Opus 4.5, Sonnet 4.5 and Haiku 4.5, and the GPT-4 models, take no level, so
+nothing is sent for them.
+
+On a server on this machine, and on Model Studio, the levels stand for thinking and a reasoning
+budget:
+
+| Level | Thinking | Reasoning budget |
+|---|---|---|
+| none | off | none |
+| low | on | 2,000 tokens |
+| medium | on | 8,000 tokens |
+| high | on | none |
+
+A model that is not in the table gets a guess: `low` to `max` as `output_config.effort` for an
+`anthropic` provider, `low`, `medium` and `high` as `reasoning_effort` for any other OpenAI
+compatible server. `/effort` says when the levels are a guess and takes any of the seven.
+
+A level the model does not take is sent as the nearest level the model takes below it, so `xhigh`
+is `high` on GPT-5.1. A level that asks for some thinking is never sent as `none`: `low` on a model
+that only turns thinking on or off turns it on. After `/model` switches to a model that takes a
+different set, a notice says which level is sent:
+
+```text
+· effort xhigh is high for fake/gpt-5.1
+```
+
+The session title and the memory notes are asked for without the effort level.
+
 ## Provider settings
 
 | Setting | Meaning |
@@ -249,7 +308,7 @@ rate can be read from the file.
 | `headers` | Extra request headers |
 | `max_tokens` | The reply length limit. For a server on this machine Umbra sends 16,000 when this is not set, because llama.cpp's own default of 8192 can be used up by thinking alone. Other OpenAI compatible servers get no limit unless this is set. Anthropic gets the model's largest output (128,000 for current Claude models) when the request streams, and 16,000 otherwise. |
 | `temperature` | Only sent when set |
-| `effort` | Anthropic only: `low`, `medium`, `high`, `xhigh` or `max` |
+| `effort` | Anthropic only: `low`, `medium`, `high`, `xhigh` or `max`. The top level `effort` setting, `--effort` and `/effort` override it. See [Effort](#effort) |
 | `input_cost_per_mtok`, `output_cost_per_mtok` | Dollars per million tokens, for a model Umbra has no price for |
 | `extra_body` | Fields added to every request body |
 | `max_retries` | Retries after the first attempt (default 9) |

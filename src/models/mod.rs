@@ -4,6 +4,7 @@ pub mod action;
 pub mod compaction;
 pub mod config;
 pub mod context;
+pub mod effort;
 pub mod hook;
 pub mod image;
 pub mod memory;

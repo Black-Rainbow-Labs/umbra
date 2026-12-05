@@ -52,6 +52,10 @@ pub const REFUSED_IN_REFUSE_MODE: &str = "Commands not executed. Umbra is in ref
 pub struct UmbraConfig {
     /// `provider/model`, for example `anthropic/claude-haiku-5-5` or `local/qwen`.
     pub model: String,
+    /// The effort level for the model in use: none, minimal, low, medium, high, xhigh or max.
+    /// Empty or `default` sends nothing, so the provider's own settings apply. A level the model
+    /// does not take is sent as the nearest level below it (`models::effort`).
+    pub effort: String,
     /// Named models (`[models.opus]` tables) and the older list of `provider/model` strings, both
     /// offered in the model pickers after `model`.
     pub models: ModelsConfig,
@@ -216,6 +220,7 @@ impl Default for UmbraConfig {
     fn default() -> Self {
         UmbraConfig {
             model: String::new(),
+            effort: String::new(),
             models: ModelsConfig::default(),
             mode: Mode::Confirm,
             action_format: ActionFormat::Tools,

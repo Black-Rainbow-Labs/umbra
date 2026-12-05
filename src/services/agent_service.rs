@@ -345,6 +345,7 @@ impl Agent {
             match request {
                 UiRequest::SetModel(spec) => self.switch_model(&spec),
                 UiRequest::SetMode(mode) => self.parts.interaction.mode = mode,
+                UiRequest::SetEffort(setting) => self.set_effort(&setting),
                 UiRequest::Quit => self.quit_requested = true,
                 UiRequest::ApplyConfig(config) => self.apply_config(*config),
             }
@@ -363,6 +364,7 @@ impl Agent {
             match request {
                 ControlRequest::Model { name } => self.switch_model(&name),
                 ControlRequest::Mode { mode } => self.running_command(BuiltinCommand::Mode(Some(mode))),
+                ControlRequest::Effort { level } => self.change_effort(&level),
                 ControlRequest::Mcp { name, on } => {
                     self.parts.mcp.set_enabled(&name, on);
                     self.notice(Tone::Info, "mcp", &format!("MCP server {name} {} for this session", if on { "on" } else { "off" }));
@@ -387,7 +389,8 @@ impl Agent {
             };
             (name, word.to_string())
         }).collect();
-        let state = super::control_service::SessionState { id: self.parts.session.id.clone(), cwd: self.parts.session.cwd.clone(), model: self.parts.config.model.clone(), mode: crate::ui::overlay::pickers::mode_name(self.parts.interaction.mode).to_string(), mcp, ..Default::default() };
+        let effort = super::providers::effort::shown_level(&self.parts.config, &self.parts.config.model);
+        let state = super::control_service::SessionState { id: self.parts.session.id.clone(), cwd: self.parts.session.cwd.clone(), model: self.parts.config.model.clone(), effort, mode: crate::ui::overlay::pickers::mode_name(self.parts.interaction.mode).to_string(), mcp, ..Default::default() };
         super::control_service::write_state(state);
     }
 
@@ -410,7 +413,7 @@ impl Agent {
         next.commands = old.commands.clone();
         next.fullscreen = old.fullscreen;
         next.mouse = old.mouse;
-        let provider_changed = next.model != old.model || serde_json::to_value(&next.providers).ok() != serde_json::to_value(&old.providers).ok() || next.models != old.models;
+        let provider_changed = next.model != old.model || next.effort != old.effort || serde_json::to_value(&next.providers).ok() != serde_json::to_value(&old.providers).ok() || next.models != old.models;
         self.parts.interaction.mode = next.mode;
         console::set_verbose(next.verbose);
         if next.syntax_highlight != old.syntax_highlight {
@@ -426,7 +429,9 @@ impl Agent {
         self.show_status(Phase::Waiting);
     }
 
-    /// Switches to another model from the next model call, after checking it can be used.
+    /// Switches to another model from the next model call, after checking it can be used. When
+    /// the session's effort level is one the new model does not take, a notice says which level
+    /// is sent instead.
     /// @param spec - a model name from `[models]` or a `provider/model` string
     pub fn switch_model(&mut self, spec: &str) {
         let resolved = super::providers::resolve_model(&self.parts.config, spec);
@@ -435,10 +440,99 @@ impl Agent {
             Ok(provider) => {
                 self.set_provider(provider, &resolved);
                 usage_service::start(&self.parts.config, &resolved);
-                live::update_header(|h| h.model = resolved.clone());
+                let effort = super::providers::effort::shown_level(&self.parts.config, &resolved);
+                live::update_header(|h| {
+                    h.model = resolved.clone();
+                    h.effort = effort.clone();
+                });
+                self.note_fitted_effort(&resolved, &effort);
             }
             Err(error) => self.notice(Tone::Failure, "model", &format!("could not switch to {spec}: {error:#}")),
         }
+    }
+
+    /// A provider for a short request beside the conversation, such as the session title or the
+    /// memory notes: the session's model without the session's effort level, so a level set for
+    /// the work does not make these requests think longer.
+    fn side_provider(&self) -> Result<Box<dyn Provider>> {
+        let mut config = self.parts.config.clone();
+        config.effort.clear();
+        super::providers::create_provider(&config, &config.model)
+    }
+
+    /// Keeps an effort setting in the session's config without building the provider, for a front
+    /// end that builds the provider itself (ACP).
+    /// @param setting - a level, or empty for the provider's own settings
+    pub fn set_effort_setting(&mut self, setting: &str) {
+        self.parts.config.effort = setting.to_string();
+    }
+
+    /// Checks a typed effort level against the model in use and applies it: for `/effort` in the
+    /// inline view and `umbra session effort`. A level the model does not take is refused with
+    /// the levels it does.
+    /// @param text - a level, or `default`
+    fn change_effort(&mut self, text: &str) {
+        let model = self.parts.config.model.clone();
+        let Some((profile, model_id)) = super::providers::effort::profile_for_spec(&self.parts.config, &model) else {
+            self.notice(Tone::Warning, "effort", &format!("the model {model} names no provider"));
+            return;
+        };
+        match crate::models::effort::check_for_model(&profile, &model_id, text) {
+            Ok(setting) => {
+                self.set_effort(&setting);
+                let shown = super::providers::effort::shown_level(&self.parts.config, &model);
+                self.notice(Tone::Info, "effort", &crate::ui::overlay::pickers::effort_notice(&setting, &shown, profile.wire));
+            }
+            Err(error) => self.notice(Tone::Warning, "effort", &error),
+        }
+    }
+
+    /// Keeps an effort setting for the session and builds the provider again with it, so the next
+    /// model call sends it. The setting is checked already; nothing is written to a config file.
+    /// @param setting - a level, or empty for the provider's own settings
+    fn set_effort(&mut self, setting: &str) {
+        self.parts.config.effort = setting.to_string();
+        let model = self.parts.config.model.clone();
+        match super::providers::create_provider(&self.parts.config, &model) {
+            Ok(provider) => self.parts.provider = provider,
+            Err(error) => self.notice(Tone::Failure, "effort", &format!("the effort was not applied: {error:#}")),
+        }
+        if let Some(mut config) = live::config() {
+            config.effort = setting.to_string();
+            live::set_config(config);
+        }
+        let shown = super::providers::effort::shown_level(&self.parts.config, &model);
+        live::update_header(|h| h.effort = shown);
+    }
+
+    /// Says which level is sent when the session's effort setting is one the model does not take.
+    /// @param model - the model now in use
+    /// @param shown - the level its provider sends
+    fn note_fitted_effort(&mut self, model: &str, shown: &str) {
+        let setting = self.parts.config.effort.clone();
+        if setting.is_empty() || setting == shown {
+            return;
+        }
+        let text = if shown.is_empty() { format!("{model} takes no effort level, so effort {setting} is not sent") } else { format!("effort {setting} is {shown} for {model}") };
+        self.notice(Tone::Info, "effort", &text);
+    }
+
+    /// The levels the model in use takes, for `/effort` with no level in the inline view.
+    fn effort_choices_text(&self) -> String {
+        let model = self.parts.config.model.clone();
+        let Some((profile, model_id)) = super::providers::effort::profile_for_spec(&self.parts.config, &model) else { return format!("the model {model} names no provider") };
+        let current = if self.parts.config.effort.is_empty() { "default".to_string() } else { self.parts.config.effort.clone() };
+        let mut lines = vec![format!("effort {current}. {model_id} takes:")];
+        lines.push(format!("  default  {}", crate::models::effort::describe(profile.wire, "default")));
+        for level in profile.levels {
+            let mark = if profile.default == Some(*level) { " (the model's default)" } else { "" };
+            lines.push(format!("  {level:<8} {}{mark}", crate::models::effort::describe(profile.wire, level)));
+        }
+        if !profile.known {
+            lines.push(format!("Umbra does not know {model_id}; these levels are a guess."));
+        }
+        lines.push("Type /effort <level>.".into());
+        lines.join("\n")
     }
 
     /// Loads deferred tools by their full names, so their definitions go with every later request.
@@ -574,7 +668,7 @@ impl Agent {
         }
         let prompt = self.messages.iter().find_map(|m| m.extra["user_text"].as_str().map(String::from)).unwrap_or_default();
         let reply = if end.submission.is_empty() { self.messages.iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.content.clone()).unwrap_or_default() } else { end.submission.clone() };
-        let Ok(mut provider) = super::providers::create_provider(&self.parts.config, &self.parts.config.model) else { return };
+        let Ok(mut provider) = self.side_provider() else { return };
         // The title is a short reply with no reasoning budget or reply limit (E33).
         provider.set_reply_kind(ReplyKind::Summary);
         self.title_job = Some(std::thread::spawn(move || request_title(provider.as_mut(), &prompt, &reply)));
@@ -854,6 +948,11 @@ impl Agent {
                 None => self.notice(Tone::Warning, "mode", &format!("unknown mode '{word}'. Use confirm, yolo or human")),
             },
             BuiltinCommand::Model(Some(name)) => self.switch_model(&name),
+            BuiltinCommand::Effort(Some(level)) => self.change_effort(&level),
+            BuiltinCommand::Effort(None) => {
+                let text = self.effort_choices_text();
+                self.notice(Tone::Info, "effort", &text);
+            }
             BuiltinCommand::Help => self.notice(Tone::Info, "help", &super::command_service::help_text()),
             BuiltinCommand::Hooks => {
                 let text = self.parts.hooks.summary();
@@ -1823,7 +1922,7 @@ impl Agent {
         let journal = journal_path(&self.parts.trajectory_path);
         let (id, title, started) = (self.parts.session.id.clone(), self.parts.session.title.clone(), self.parts.session.started_at);
         let extract = self.memory.as_ref().is_some_and(|m| m.config.extract == "on_close");
-        let provider = extract.then(|| super::providers::create_provider(&self.parts.config, &self.parts.config.model).ok()).flatten();
+        let provider = extract.then(|| self.side_provider().ok()).flatten();
         let Some(memory) = self.memory.as_mut() else { return };
         memory.index_session(&id, &journal, &title, started);
         if let Some(mut provider) = provider {
@@ -1943,6 +2042,7 @@ fn command_name(command: &BuiltinCommand) -> &'static str {
         BuiltinCommand::Mcp => "/mcp",
         BuiltinCommand::Hooks => "/hooks",
         BuiltinCommand::Mode(_) => "/mode",
+        BuiltinCommand::Effort(_) => "/effort",
         BuiltinCommand::Clear => "/clear",
         BuiltinCommand::Compact(_) => "/compact",
         BuiltinCommand::Resume(_) => "/resume",
