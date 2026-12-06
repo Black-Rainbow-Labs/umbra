@@ -230,6 +230,32 @@ detect_paths = true                    # attach image files named in a task or a
 `UMBRA_FORCE_INTERACTIVE=1` treats a piped stdin as a terminal, so a script or a test can type into
 Umbra's prompts.
 
+## Settings for a local model
+
+These five settings are off by default. Together they are the configuration measured on a local
+Qwen 27B model against pi 1.3.0. This is the configuration from the run's own settings file:
+
+```toml
+environment.output_limit_chars = 40000
+test_failure_note = true
+scratch_folder = true
+memory.extract = "off"
+batch_commands = true
+```
+
+| Measurement | Defaults | These settings | pi 1.3.0 |
+|---|---|---|---|
+| 24 planning tasks, 10 reps: tasks passed | 65.0% | 72.9% | 68.3% |
+| 24 planning tasks: model requests per passed task | 49.7 | 35.8 | 29.8 |
+| 61 task suite, 3 reps: tasks passed | 89.1% | 94.0% | 80.3% |
+| 61 task suite: model requests per passed task | 26.3 | 21.4 | 33 |
+
+On the planning tasks, the gains are on tasks that add a feature to a goal (+21.7 points) and tasks
+that split a large file into modules (+20.0 points). Tasks whose request can be read two ways pass
+less often: 75.0% against 81.7% with the defaults, because the model acts on one reading more often.
+`memory.extract = "off"` saves the requests that write notes at the end of each session, which a
+single session never reads back. Leave memory on when later sessions should recall earlier ones.
+
 ## Editing settings from the command line
 
 Every setting in this file can be read and changed with `umbra config`, which uses the same parser
