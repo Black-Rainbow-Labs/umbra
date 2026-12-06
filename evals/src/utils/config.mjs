@@ -7,7 +7,8 @@ import path from "node:path";
 // (task-3017). The proxy then forwards over HTTPS, reads Messages API usage, and changes no
 // sampling field.
 export const IS_ANTHROPIC = process.env.EVAL_UPSTREAM === "anthropic";
-export const UPSTREAM = IS_ANTHROPIC ? { host: "api.anthropic.com", port: 443, protocol: "https", api: "anthropic" } : { host: "127.0.0.1", port: 8080, protocol: "http", api: "openai" };
+// EVAL_LOCAL_PORT points the local runs at another gateway, such as :8088 for the second GPU.
+export const UPSTREAM = IS_ANTHROPIC ? { host: "api.anthropic.com", port: 443, protocol: "https", api: "anthropic" } : { host: "127.0.0.1", port: Number(process.env.EVAL_LOCAL_PORT || 8080), protocol: "http", api: "openai" };
 export const DEFAULT_MODEL = process.env.EVAL_MODEL || (IS_ANTHROPIC ? "claude-haiku-5-5" : "ninfer-qwen3.8-27b-coletti-v9");
 // EVAL_THINKING_OVERRIDE=0 leaves enable_thinking to the agent, for the thinking policy arms
 // (task-2617, E12). Those runs are reported apart from the main comparison.

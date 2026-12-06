@@ -110,6 +110,7 @@ async function runCellOnce(ctx) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "error.txt"), String(error.stack || error));
     console.log(`  => RUNNER ERROR ${error.message}`);
+    if (error.wrongModel) throw error;
     return error.startFailure ? START_FAILED : null;
   }
 }

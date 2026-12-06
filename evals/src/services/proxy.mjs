@@ -260,7 +260,7 @@ function relayStream(ctx, up) {
   up.on("end", () => {
     tracker.push("\n");
     if (record.firstNonEmptyContentMs === null) record.firstNonEmptyContentMs = record.firstContentMs;
-    Object.assign(record, { usage: tracker.state.usage, timings: tracker.state.timings, finishReason: tracker.state.finishReason, hasToolCall: tracker.state.hasToolCall, ...(tracker.state.stopReason ? { stopReason: tracker.state.stopReason } : {}) });
+    Object.assign(record, { ...(tracker.state.model ? { model: tracker.state.model } : {}), usage: tracker.state.usage, timings: tracker.state.timings, finishReason: tracker.state.finishReason, hasToolCall: tracker.state.hasToolCall, ...(tracker.state.stopReason ? { stopReason: tracker.state.stopReason } : {}) });
     saveCutReply(ctx, tracker.state.text);
     res.end();
     finishRecord(ctx);

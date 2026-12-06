@@ -333,9 +333,40 @@ One task can move by 50 points between two runs of the same binary, and a group 
 exclude zero by chance. A planning change has to move the whole tier by more than about 8 points
 to stand out from this band.
 
-### Planning arms measured so far, Haiku 5.5
+### Planning arms on Haiku 5.5, 10 reps
 
-| Arm | Passed | Against plain |
-|---|---|---|
-| Umbra with a planning paragraph and an approval turn | 197 of 240 (82.1%) | about 11 points lower, most of it in the scoped group, where Umbra kept a backup copy of the module it changed |
-| Claude Code in plan mode | 217 of 240 (90.4%) | -2.9 [-10.8, 3.8], with 2.5 more requests a run |
+Each arm is compared with plain Umbra on the same tasks, 217 of 240 (90.4%) at 19.3 requests per
+passed task.
+
+| Arm | Passed | Against plain | Requests per passed task | Result |
+|---|---|---|---|---|
+| Plan mode (`--plan`, the write guard, the approval note) | 205 of 240 (85.4%) | -5.0 [-13.8, 3.8] | 25.2 | Ships as a mode a person chooses. No file changed before approval in any cell |
+| The `plan` tool, which kept a step list | 205 of 240 (85.4%) | -5.0 [-10.0, -0.4] | 20.0 | Removed: a loss with the interval below zero, and no gain on the long tasks (62.5%) |
+| Plan mode with checklist reminders | 199 of 240 (82.9%) | -7.5 [-17.1, 2.1] | 25.7 | Removed: no group gained outside the noise, and plan mode alone did not lose on the long tasks on the local model (-5.0 [-15.0, 0.0]) |
+| Plan mode with an approval that clears the conversation (3 reps) | 57 of 72 (79.2%) | against 88.9% for the approval that keeps it | | Removed |
+| Claude Code in plan mode | 217 of 240 (90.4%) | -2.9 [-10.8, 3.8] against Claude Code plain | | |
+
+On the ambiguous group, plan mode passes 85.0% against 95.0% (-10.0 [-20.0, 0.0]). Plain Umbra's
+own reps vary by 16.7 points on that group. One task fails often with plan mode: in
+fix-ledger-width the model makes the total line wider than the record lines, and the task passes 4 of 10 runs against 9 of 10 plain.
+
+On the 61 task suite at 3 reps, plan mode passes 96.3% of the tasks other than the 7 session tasks
+(95.1% plain). The session tasks cannot score a planning arm, because their checks read the first
+phase, which in plan mode is the planning phase.
+
+### The best configuration against pi, local model
+
+Five settings, all off by default, make the configuration measured against pi 1.3.0:
+`environment.output_limit_chars = 40000`, `test_failure_note`, `scratch_folder`,
+`memory.extract = "off"` and `batch_commands`. [Settings for a local model](../docs/configuration.md#settings-for-a-local-model)
+lists them.
+
+| Tier | Umbra 1.0.0 | These settings | pi 1.3.0 | Verdict |
+|---|---|---|---|---|
+| Plan tier, 10 reps: passed | 65.0% | 72.9% | 68.3% | tie, Umbra ahead |
+| Plan tier: requests per passed task | 49.7 | 35.8 | 29.8 (band 11.3) | tie, pi ahead |
+| 61 task suite, 3 reps: passed | 89.1% | 94.0% | 80.3% | Umbra |
+| 61 task suite: requests per passed task | 26.3 | 21.4 | 33 | Umbra |
+
+`batch_commands` gains on the goal tasks (+21.7 [13.3, 30.0]) and loses on the ambiguous tasks
+(75.0% against 81.7% for Umbra 1.0.0). No default changes until each setting is measured alone.

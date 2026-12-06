@@ -101,6 +101,7 @@ export async function runCell(ctx) {
   refuseFailedStart(phases, scratch);
   if (ctx.freeze) return finishFreeze(ctx, scratch, phases);
   const requests = readJsonl(requestsPath);
+  refuseWrongModel(requests, ctx.model, scratch);
   refuseLeakedRequest(adapter.name, requests, scratch.workspaceDir);
   const homeDir = path.join(cellDir, "home");
   const verdict = await runVerifier(task, scratch.workspaceDir, { task, agent: adapter.name, phases, requests, taskDir: task.dir, homeDir, arm: isMemory ? memory.memoryArm() : null, umbraBin: adapter.UMBRA_BIN });
@@ -203,6 +204,22 @@ function refuseFailedStart(phases, scratch) {
   if (!failed) return;
   removeCreatedTree(scratch.root);
   throw Object.assign(new Error(`the agent process did not start (exit ${failed.exitCode}); no result is written, and the runner tries this cell again`), { startFailure: true });
+}
+
+/**
+ * Refuses a local cell that a model other than the one the run asked for answered. A gateway can
+ * serve another model under the same port, so the name in each response is checked. No result is
+ * written, and a resumed run tries the cell again.
+ * @param requests - the cell's request records
+ * @param model - the model the run asked for
+ * @param scratch - { root, workspaceDir }
+ */
+function refuseWrongModel(requests, model, scratch) {
+  if (UPSTREAM.api !== "openai" || !model) return;
+  const other = requests.find((r) => r.model && r.model !== model);
+  if (!other) return;
+  removeCreatedTree(scratch.root);
+  throw Object.assign(new Error(`the server answered with model ${other.model}, not ${model}; no result is written, and the runner tries this cell again`), { wrongModel: true });
 }
 
 /**

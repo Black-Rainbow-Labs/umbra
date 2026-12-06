@@ -102,6 +102,7 @@ function readSseData(state, data, onFirstContent) {
   let chunk;
   try { chunk = JSON.parse(data); } catch { return; }
   state.chunks += 1;
+  if (chunk.model && !state.model) state.model = chunk.model;
   if (chunk.usage) state.usage = chunk.usage;
   if (chunk.timings) state.timings = chunk.timings;
   for (const choice of chunk.choices || []) {
@@ -140,6 +141,7 @@ export function describeJsonResponse(json) {
   const choice = (json && json.choices && json.choices[0]) || {};
   const toolCalls = choice.message?.tool_calls;
   return {
+    model: json?.model || null,
     usage: json?.usage || null,
     timings: json?.timings || null,
     finishReason: choice.finish_reason || null,
