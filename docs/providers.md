@@ -1,15 +1,133 @@
-# Models
+# Models and credentials
 
-Umbra talks to two kinds of API, plus a scripted one for tests.
+This page explains how to give Umbra a model and the credential that model needs. It covers adding
+an API key, every provider Umbra knows, the settings of a provider, testing a provider, streaming,
+retries and the prompt cache. A provider is a name for an API address, a kind of API and a
+credential.
+
+## Add an API key
+
+A key reaches Umbra in one of three ways. Use the first one that fits.
+
+| Way | What to do | Where the key is kept |
+|---|---|---|
+| An environment variable | Set the variable the provider reads, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, before you start Umbra | In your shell, not in a file Umbra writes |
+| `umbra setup` | Run `umbra setup`, choose a provider, and paste the key when Umbra asks | In `~/.umbra/config.toml`, as plain text |
+| The config file | Run `umbra config set providers.<name>.api_key <key>`, or write `api_key` under `[providers.<name>]` by hand | In `~/.umbra/config.toml`, as plain text |
+
+The environment variable for each provider is in [the table of providers](#the-providers). To set
+one for a single terminal:
+
+```bash
+export OPENAI_API_KEY=sk-example-key-1234
+umbra -m openai/gpt-5 "explain this repository"
+```
+
+```powershell
+$env:OPENAI_API_KEY = "sk-example-key-1234"
+```
+
+`umbra setup` asks for a key only when the provider needs one, the provider's variable is not set,
+and you did not pass `-m`. This run chose option 4, took the default model name with Enter, and
+pasted a key:
+
+```text
+$ umbra setup --no-test
+Which model should Umbra use?
+  1. Anthropic Claude (an API key, or your Claude Code login)
+  2. A local llama.cpp server on http://localhost:8080
+  3. Ollama on http://localhost:11434
+  4. OpenAI (an API key)
+  5. OpenRouter (an API key)
+Number [1]: Model name [gpt-5]: OPENAI_API_KEY is not set. Umbra reads the key from it. You can set it in your shell profile,
+or paste the key here to save it in ~/.umbra/config.toml (Enter to skip): Saved model = "openai/gpt-5" in /home/you/.umbra/config.toml
+```
+
+The prompts and the default model name for each choice are:
+
+| Choice | Provider | Model name if you press Enter | Key variable |
+|---|---|---|---|
+| 1 | `anthropic` | `claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
+| 2 | `local` | `local-model` | none |
+| 3 | `ollama` | `llama3.3` | none |
+| 4 | `openai` | `gpt-5` | `OPENAI_API_KEY` |
+| 5 | `openrouter` | `anthropic/claude-sonnet-5-5` | `OPENROUTER_API_KEY` |
+
+With choice 1, if Claude Code's login is saved, Umbra prints `Found your Claude Code login; Umbra will
+use it.` and asks for no key. With `-m`, `umbra setup` asks nothing and saves no key. Before it saves
+anything, `umbra setup` tests the model and exits with 1 when the credential is missing or the test
+fails. See [Testing a provider](#testing-a-provider).
+
+The file `~/.umbra/config.toml` then holds the key next to the model. `umbra setup` keeps every other
+setting that was already in the file. [Files Umbra keeps](files.md) lists every file Umbra writes.
+
+```toml
+model = "openai/gpt-5"
+
+[providers.openai]
+api_key = "sk-example-key-1234"
+```
+
+Umbra never prints a saved key. `umbra config` shows it as `(set)`. `umbra config get`,
+`umbra config list` and the `/config` modal show eight dots and the last four characters, or only
+dots when the key has 8 characters or fewer. If both a saved `api_key` and the
+environment variable exist, the saved `api_key` is used.
+
+Claude has a fourth credential, the login Claude Code saved. See [Claude](#claude). A server on your
+machine needs no key. See [Local models](local-models.md).
+
+## The providers
+
+Umbra knows these providers without any configuration. A provider in your config file with the
+same name keeps all of its own settings. Umbra only fills in `kind`, `base_url` and `api_key_env`
+when the file leaves them out.
+
+| Provider | Kind | Base URL | Key read from |
+|---|---|---|---|
+| `anthropic` | `anthropic` | `https://api.anthropic.com` | `ANTHROPIC_API_KEY`, then `ANTHROPIC_AUTH_TOKEN`, then your Claude Code login |
+| `openai` | `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `openrouter` | `openai` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+| `local` | `openai` | `http://localhost:8080/v1` | `LOCAL_API_KEY`, which is usually unset |
+| `ollama` | `openai` | `http://localhost:11434/v1` | `OLLAMA_API_KEY`, which is usually unset |
+| `replay` | `replay` | none | none. The model name is the path to a script |
+
+The kind says which API Umbra speaks.
 
 | Kind | API | Used for |
 |---|---|---|
 | `anthropic` | Anthropic Messages API, `POST /v1/messages` | Claude |
-| `openai` | OpenAI Chat Completions, `POST /chat/completions` | llama.cpp, Ollama, vLLM, LM Studio, OpenAI, OpenRouter, and anything else with that API |
-| `replay` | none | Returns replies from a JSON file, for tests and demos |
+| `openai` | OpenAI Chat Completions, `POST /chat/completions` | llama.cpp, Ollama, vLLM, LM Studio, OpenAI, OpenRouter, and any other server with that API |
+| `replay` | none | Returns replies from a JSON file, for tests and demos. See [Repository and building](repository.md) |
 
-Choose a model with `-m provider/model`. The provider is a name from the table below or from your
-config. A model can also have a short name:
+To add a provider of your own, give it a name and a kind and a base URL:
+
+```toml
+[providers.gateway]
+kind = "openai"
+base_url = "https://llm.example.com/v1"
+api_key_env = "GATEWAY_API_KEY"
+```
+
+A provider of the `openai` kind whose `base_url` is not on your machine must have a key. The
+addresses that count as on your machine for this check are `localhost`, `127.0.0.1` and `[::1]`.
+The address `0.0.0.0` counts as on your machine everywhere else in Umbra, but this check treats it as
+a remote server and asks for a key. Without a key Umbra stops before it sends anything:
+
+```text
+$ umbra -m openai/gpt-5 "hello"
+umbra: no API key for provider 'openai': set OPENAI_API_KEY or api_key in ~/.umbra/config.toml
+```
+
+## Choose a model
+
+Choose a model with `-m provider/model`. The provider is a name from the table above or from your
+config. The model is everything after the first `/`, so an OpenRouter model is
+`-m openrouter/anthropic/claude-sonnet-5-5`. A bare `claude-...` name means the `anthropic`
+provider. A bare name that does not start with `claude` is refused with a message that asks for a
+provider prefix.
+
+A model can also have a short name, set in a `[models.<name>]` table. See [the glossary](glossary.md)
+for named models.
 
 ```toml
 model = "opus"                       # a name from [models], or provider/model
@@ -20,33 +138,36 @@ model = "claude-opus-5-5"
 label = "Opus 5.5"                   # optional, shown in the pickers
 
 [models.qwen]
-provider = "local"
+provider = "llama"
 model = "qwen3.6-27b"
 ```
 
-`-m opus`, `UMBRA_MODEL=opus` and `model = "opus"` all look the name up in `[models.<name>]`
-first. A value that is not a name is read as `provider/model`, and a bare `claude-...` name means
-the `anthropic` provider. The older form, `models = ["local/qwen"]`, still works. Both forms fill
-the `/model` picker in the fullscreen view, which lists the named models, then the listed ones,
-then the current model if it is in neither, and ends with `Other...` for a `provider/model` typed
-by hand. Choosing a model checks its credential and switches the model for the rest of the session
-without changing the config file. See [the terminal view](terminal.md#pickers).
+`-m opus`, `UMBRA_MODEL=opus` and `model = "opus"` all look the name up in `[models.<name>]` first.
+A value that is not a name is read as `provider/model`. The older form, `models = ["local/qwen"]`,
+still works, but one file cannot hold both forms, because TOML does not allow a key to be a list
+and a table.
 
-`umbra models` lists the default model, the named models, and the models Umbra knows a label and a
-price for. A named model with no provider, no model, or a provider the config does not define is
-listed as not usable, and pickers leave it out:
+`umbra models` lists the default model, the named models, the listed models from `models = [...]`,
+and the models Umbra knows a label for. A config with `models = ["local/qwen", "ollama/llama3.3"]`
+prints a section like this between the default and the known models:
 
 ```text
-named models ([models.<name>] in the config)
-  claude-desktop   claude-desktop/claude-opus-5-5
-  haiku            not usable: model is not set. Set it with umbra config set models.haiku.<provider|model> <value>
+listed models
+  local/qwen
+  ollama/llama3.3
 ```
 
-With no config file it lists:
+A named model with no provider, no model, or a provider the config does not define is listed as not
+usable, and the pickers leave it out. This config has a broken named model:
 
 ```text
 $ umbra models
-default  (none; run umbra setup)
+default  opus
+
+named models ([models.<name>] in the config)
+  broken           not usable: no provider named nowhere. Set it with umbra config set models.broken.<provider|model> <value>
+  opus             anthropic/claude-opus-5-5
+  qwen             llama/qwen3.6-27b
 
 known models (use as provider/model, for example anthropic/claude-haiku-5-5)
   Fable 5.2    anthropic  claude-fable-5-2
@@ -59,14 +180,13 @@ known models (use as provider/model, for example anthropic/claude-haiku-5-5)
   o3           openai     o3
 ```
 
-| Provider | Kind | Base URL | Key read from |
-|---|---|---|---|
-| `anthropic` | anthropic | `https://api.anthropic.com` | `ANTHROPIC_API_KEY`, then your Claude Code login |
-| `openai` | openai | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| `openrouter` | openai | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
-| `local` | openai | `http://localhost:8080/v1` | `LOCAL_API_KEY` (usually unset) |
-| `ollama` | openai | `http://localhost:11434/v1` | `OLLAMA_API_KEY` (usually unset) |
-| `replay` | replay | none | none; the model name is the path to the script |
+With no config file, the first line is `default  (none; run umbra setup)`.
+
+The `/model` picker in the fullscreen view lists the named models, then the listed models, then the
+known models of each provider that points at the model maker's own API and has a credential, then
+the current model if it is in none of those. It ends with `Other...` for a `provider/model` typed by
+hand. Choosing a model checks its credential and switches the model for the rest of the session
+without changing the config file. See [the terminal view](terminal.md).
 
 ## Claude
 
@@ -75,19 +195,20 @@ umbra -m anthropic/claude-haiku-5-5 "..."
 umbra -m claude-sonnet-5-5 "..."      # a bare claude- name means the anthropic provider
 ```
 
-Umbra finds a credential in this order:
+Umbra finds a credential for the `anthropic` provider in this order:
 
-1. `api_key` or the variable named by `api_key_env` in the provider config (`ANTHROPIC_API_KEY`
-   by default), sent as `x-api-key`.
+1. `api_key` in the provider config, or else the variable named by `api_key_env`
+   (`ANTHROPIC_API_KEY` by default). It is sent as `x-api-key`.
 2. `ANTHROPIC_AUTH_TOKEN`, sent as a bearer token.
-3. The login Claude Code saved, but only when `base_url` is `https://api.anthropic.com`. It is sent
-   as a bearer token with the
-   `oauth-2025-04-20` beta header. Requests made with this login must start their system prompt
-   with Claude Code's identity line, and Umbra adds it. Umbra only reads this file. It never
-   refreshes the token, because a refresh replaces the refresh token Claude Code depends on. When
-   the token has expired, run `claude` once to refresh it. Umbra reads the login from
-   `~/.claude/.credentials.json`, and on macOS, where Claude Code keeps it in the Keychain, from the
-   `Claude Code-credentials` Keychain entry through `/usr/bin/security`.
+3. The login Claude Code saved, but only when `base_url` is `https://api.anthropic.com`.
+
+The Claude Code login is read from `~/.claude/.credentials.json`. On macOS, where Claude Code keeps
+it in the Keychain, it is read from the `Claude Code-credentials` Keychain entry through
+`/usr/bin/security`. Umbra sends it as a bearer token with the `oauth-2025-04-20` beta header, and
+adds Claude Code's identity line at the start of the system prompt, because requests made with this
+login must start that way. Umbra only reads the file. It never refreshes the token, because a
+refresh replaces the refresh token that Claude Code depends on. When the token has expired, run
+`claude` once to refresh it.
 
 Set `auth = "api_key"` to use only a key, or `auth = "claude_code"` to use only the Claude Code
 login.
@@ -100,228 +221,91 @@ anything:
 Umbra cannot use anthropic/claude-haiku-5-5 yet: no API key for gateway.example.com: set ANTHROPIC_API_KEY, or set auth = "claude_code" on the provider to send your Claude Code login there
 ```
 
+With no key and no Claude Code login at all, the message is
+`no Anthropic credential found. Set ANTHROPIC_API_KEY, or sign in to Claude Code (run claude) so its login is saved`.
 An HTTP error from any provider names the host that sent it, such as
 `HTTP 401 from gateway.example.com: {"message":"Unauthorized"}`.
 
-**Weekly usage.** When the session uses the Claude Code login (or `ANTHROPIC_AUTH_TOKEN`), the
-status bar shows the share of the weekly limit used, as `week ███░░░ 23%`. Umbra asks
-`https://api.anthropic.com/api/oauth/usage` with the login's token, at most every 180 seconds, and
-shows the `seven_day` value. After an HTTP 429 Umbra keeps the last value, draws it dim, and waits
-2, 5, 10, 20 and then 30 minutes between polls. After an HTTP 401 the bar is hidden and Umbra asks
-again after 5 minutes. A session that uses an API key or a local server shows no bar. The token is
-sent only to `api.anthropic.com`, never to a `base_url` from a config file. `usage.enabled = false`
-turns the polling and the bar off.
+When the session uses the Claude Code login or `ANTHROPIC_AUTH_TOKEN`, the status bar also shows
+how much of your weekly Claude limit is used. See [Cost and usage](cost.md#weekly-usage).
 
-What Umbra sends:
+### What Umbra sends to a Claude model
 
-- `"stream": true`, unless `stream = false`. See [streaming and Ctrl+C](#streaming-and-ctrlc).
-- `max_tokens` from the model's largest output in Umbra's model list when the request streams:
-  128,000 for every current Claude model. A model Umbra does not know, and a request that does not
-  stream, get 16,000. A `max_tokens` setting always wins.
+- `"stream": true`, unless `stream = false`. See [Streaming and Ctrl+C](#streaming-and-ctrlc).
+- `max_tokens` from the model's largest output in Umbra's model list when the request streams. That
+  list has an entry for `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5` and
+  `claude-haiku-5-5`, and each allows 128,000. Any other model, and any request that does not
+  stream, gets 16,000. A `max_tokens` setting always wins.
 - The `thinking-token-count-2026-05-13` beta header on a streamed request to a Claude model. While
   the model thinks, the API then sends its estimate of the thinking tokens about once a second, and
   the status bar shows it. If a server refuses the beta with HTTP 400, Umbra sends the request again
   without it and leaves it out for the rest of the session.
-- `cache_control: {"type": "ephemeral"}` on the end of the system text that is the same in every
-  session, on the end of the newest message, and on the end of the task message until compaction
-  has masked an output. After that the task's breakpoint moves to the user message that holds the
-  newest masked output, because a later mask pass changes only newer outputs and the request after
-  it then reads the masked part from the cache. On the request where a mask pass moved that
-  point, the old point keeps its breakpoint too, because the API looks for an earlier cache entry
-  only 20 blocks back from a breakpoint. The
-  working directory and the other lines that differ between sessions (the
-  `<system_information>` part of the system prompt and what follows it) go in a system block after
-  the first breakpoint, so a session started in another folder reads the tools and the fixed
-  instructions from the cache. The trajectory shows it working: each call reads the previous
-  call's tokens from the cache.
-- In the reply style, a `bash` description that says how a call relates to the turn: "Runs one bash
-  command in the working directory and returns its output and return code. The shell keeps its
-  folder and exported variables from one call to the next. A command that waits for input or never
-  exits is stopped at the timeout. Each call is one step of your turn. When the request is done, or
-  the user says to stop or wait at some point, reply with no tool call: that ends the turn. Words
-  in a request that tell you how to work or when to end your turn, such as "then stop", "then wait
-  for me" or "nothing else", are instructions to you: do not write them into a file unless the user
-  marks them as content, for example with quotes." With
-  the one line description other providers get ("Execute a bash command"), Haiku 5.5 wrote the
-  words of a request that tell it when to stop into the file the request named.
-- Tools without `strict: true`. On Claude Haiku 5.5 strict mode added about 400 ms before the
-  first streamed event of every request. A call whose arguments do not match the schema gets the
-  format error reply, which happened once in about 4,500 requests.
-- No finish check message: `requirement_check` is `auto`, which is `off` for this provider.
+- Cache markers on the request. See [The prompt cache](#the-prompt-cache).
+- A `bash` description that says how a call relates to the turn, when the finish setting is `reply`.
+  It tells the model that each call is one step of the turn, that a reply with no tool call ends the
+  turn, and that words in a request such as "then stop" are instructions and not text to write into a
+  file. Other providers get the one line description `Execute a bash command`. With that line,
+  Claude Haiku 5.5 wrote the words of a request that tell it when to stop into the file the request
+  named.
+- Tools without `strict: true`. On Claude Haiku 5.5, strict mode added about 400 ms before the first
+  streamed event of every request. A call whose arguments do not match the schema gets the format
+  error reply, which happened once in about 4,500 requests.
+- No finish check message. `requirement_check` is `auto`, which is `off` for this provider.
 - No `thinking` field. Current Claude models think adaptively when it is left out, and `effort` sets
-  how much. The system prompt for a Claude model leaves out the paragraph that asks a local model
-  to keep its thinking short.
+  how much. The system prompt for a Claude model leaves out the paragraph that asks a local model to
+  keep its thinking short.
 - No `temperature` unless you set one. Current Claude models reject any value other than the
   default.
-- `output_config.effort` when `effort` is set.
-- Each assistant reply goes back exactly as the API returned it, thinking blocks included,
-  because current models reject a changed thinking block.
+- `output_config.effort` when an effort level is set. See [Thinking effort](effort.md).
+- Each assistant reply goes back exactly as the API returned it, thinking blocks included, because
+  current models reject a changed thinking block.
 
-## Local models with llama.cpp
+## Other providers
 
-Start `llama-server` with tool calling turned on (`--jinja`), then:
+**OpenAI.** `umbra -m openai/gpt-5 "..."` reads `OPENAI_API_KEY`. Umbra knows GPT-5, GPT-4.1, GPT-4o
+and o3 by label and context window. It has no price for any OpenAI model, so the cost shows 0 until
+you set `input_cost_per_mtok` and `output_cost_per_mtok`. See [Cost and usage](cost.md).
 
-```bash
-umbra -m local/qwen "..."
-```
+**OpenRouter.** `umbra -m openrouter/anthropic/claude-sonnet-5-5 "..."` reads `OPENROUTER_API_KEY`.
+OpenRouter takes the effort level as `reasoning.effort`. See [Thinking effort](effort.md).
 
-The model name after `local/` is sent as `model`. llama.cpp serves one model and ignores the
-name; some servers in front of it need the exact name from `GET /v1/models`. If the model does not
-do tool calling well, use text mode:
+**Ollama and llama.cpp.** The `ollama` and `local` providers need no key. See
+[Local models](local-models.md).
 
-```bash
-umbra -m local/qwen --text "..."
-```
-
-To point at a different server, add a provider:
-
-```toml
-[providers.box]
-kind = "openai"
-base_url = "http://192.168.1.20:8080/v1"
-max_tokens = 8192
-extra_body = { chat_template_kwargs = { enable_thinking = false } }
-```
-
-`extra_body` fields are added to every request, which is how to pass server specific options.
-
-### A reasoning budget for one reply
-
-A thinking model can spend a whole reply on reasoning and reach `max_tokens` before it writes a
-command. `reasoning_budget` asks the server to stop the thinking earlier. At the budget the server
-adds a closing sentence and the end of the thinking to the same reply, and the model writes its
-answer from what it has thought. There is no second request and the prompt does not change, so the
-prompt cache still matches.
-
-```toml
-[providers.local]
-kind = "openai"
-base_url = "http://127.0.0.1:8080/v1"
-reasoning_budget = 8000
-```
-
-- Umbra sends the budget on the requests of the agent loop only. A compaction summary and a session
-  title never carry it, and neither does a request with thinking off.
-- The budget must be below `max_tokens` (16,000 for a server on this machine when `max_tokens` is
-  not set). A larger budget stops Umbra at startup with a message that names both values.
-- When `reply_limit` is set below the budget, the budget is not sent on those requests.
-- `reasoning_budget_after_change` sets a second budget for the rest of a turn once the turn has
-  changed a file: an `edit` that succeeded, or a command whose result lists changed files
-  (`environment.change_summary`). The next message you send starts again with
-  `reasoning_budget`. It also must be below `max_tokens`, and it has no effect without
-  `reasoning_budget`.
-- The field name differs by server. NInfer reads `thinking_budget` on `/v1/chat/completions` and
-  needs at least 1,024. vLLM reads `thinking_token_budget`. A llama.cpp server sets its budget with
-  its own `--reasoning-budget` flag instead. A server that does not know the field may reject the
-  request, so the setting is unset by default.
-
-### Reasoning and the prompt cache
-
-A local model such as Qwen streams its reasoning before its answer, in a field named
-`reasoning_content` or `reasoning`. Umbra sends that text back with the assistant message, byte for
-byte and under the same field name, so the server renders the history exactly as it generated it
-and its prompt cache matches the whole conversation. For a server on this machine (`localhost`,
-`127.0.0.1`, `[::1]` or `0.0.0.0`), Umbra also sends `chat_template_kwargs.preserve_thinking: true`,
-which asks a Qwen style chat template to keep the reasoning of earlier turns.
-
-| Setting | Default | What it does |
-|---|---|---|
-| `send_reasoning` | true | Send each assistant message's reasoning back to the server |
-| `reasoning_floor_tokens` | 2000 | Replies before a floor are sent without their reasoning. The floor moves to the last `reasoning_floor_keep` replies (default 2) only when that would remove at least this many reasoning tokens and at least `reasoning_floor_share` (default 0.15) of the last prompt, so the requests between two moves share their beginning and the server's prompt cache holds. 0 sends the reasoning with every reply. When only `reasoning_history` is set, it is used instead |
-| `reasoning_floor_elide_chars` | unset | With `reasoning_floor_tokens`: in replies before the floor, a tool call argument longer than this many characters is sent as its first line and a note giving how many characters were left out. The argument text that would be cut counts toward the floor at 4 characters a token, so a session that writes large files and reasons little also moves it. The session keeps the whole argument |
-| `reasoning_history` | unset | Send the reasoning back with only the last N assistant messages; older messages are sent without it. The session keeps all of it |
-| `preserve_thinking` | true for a server on this machine, false for any other | Send `chat_template_kwargs.preserve_thinking: true` |
-
-Each assistant message in the trajectory keeps a timing record in `extra.timing`: the total time,
-the time to the first token, and the server's own `timings` object when it sends one. The
-trajectory's `model_stats` adds up `cache_read_tokens` and `reasoning_tokens`, so a run's cache hit
-rate can be read from the file.
-
-## Effort
-
-`effort` in the config, `--effort` on the command line and `/effort` in a session set how much the
-model thinks. The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`, and
-`default` sends nothing. Each model maker reads effort in a different field and takes a different
-set of levels, so Umbra looks the model up in this table:
-
-| Models | Field sent | Levels | The model's own default |
-|---|---|---|---|
-| Claude Fable, Mythos, Opus and Sonnet 5.x, Haiku 5.5, Opus 4.7 and 4.8 | `output_config.effort` | low, medium, high, xhigh, max | high; medium for Opus 5.5 and Haiku 5.5 |
-| Claude Opus 4.6 and Sonnet 4.6 | `output_config.effort` | low, medium, high, max | high |
-| Claude Opus 4.5 | `output_config.effort` | low, medium, high | high |
-| GPT-6 Astra and Sol | `reasoning_effort` | low, medium, high, xhigh, max | medium |
-| Other GPT-6 models | `reasoning_effort` | none, low, medium, high, xhigh, max | medium |
-| GPT-5.5 and GPT-5.6 | `reasoning_effort` | low, medium, high, xhigh, max | medium |
-| GPT-5.2, 5.3 and 5.4 | `reasoning_effort` | none, low, medium, high, xhigh | none |
-| GPT-5.1 | `reasoning_effort` | none, low, medium, high | none |
-| GPT-5 | `reasoning_effort` | minimal, low, medium, high | medium |
-| o1, o3, o4, and OpenAI's open weight models | `reasoning_effort` | low, medium, high | medium |
-| GLM 5.3 and later | `reasoning_effort` | low, high, max | max |
-| GLM 5.2 | `reasoning_effort` | none, minimal, low, medium, high, xhigh, max | max |
-| Earlier GLM models | `thinking.type`, disabled or enabled | none, high | high |
-| DeepSeek | `reasoning_effort`, and `thinking.type = disabled` for none | none, low, high, max | high |
-| Kimi K3 | `reasoning_effort` | low, high, max | max |
-| Kimi K2 | `thinking.type`, disabled or enabled | none, high | high |
-| Gemini 2.5 | `reasoning_effort` | none, low, medium, high | |
-| Gemini 3 and later | `reasoning_effort` | low, medium, high | |
-| Qwen on Alibaba Model Studio | `enable_thinking` and `thinking_budget` | none, low, medium, high | high |
-| Any model on a server on this machine that is not in this table, and Qwen or GLM there | `chat_template_kwargs.enable_thinking` and the [reasoning budget](#a-reasoning-budget-for-one-reply) | none, low, medium, high | |
-| Any model through OpenRouter | `reasoning.effort` | the model's levels from this table, or all seven for a model not in it | |
-
-Claude models before Opus 4.5, Sonnet 4.5 and Haiku 4.5, and the GPT-4 models, take no level, so
-nothing is sent for them.
-
-On a server on this machine, and on Model Studio, the levels stand for thinking and a reasoning
-budget:
-
-| Level | Thinking | Reasoning budget |
-|---|---|---|
-| none | off | none |
-| low | on | 2,000 tokens |
-| medium | on | 8,000 tokens |
-| high | on | none |
-
-A model that is not in the table gets a guess: `low` to `max` as `output_config.effort` for an
-`anthropic` provider, `low`, `medium` and `high` as `reasoning_effort` for any other OpenAI
-compatible server. `/effort` says when the levels are a guess and takes any of the seven.
-
-A level the model does not take is sent as the nearest level the model takes below it, so `xhigh`
-is `high` on GPT-5.1. A level that asks for some thinking is never sent as `none`: `low` on a model
-that only turns thinking on or off turns it on. After `/model` switches to a model that takes a
-different set, a notice says which level is sent:
-
-```text
-· effort xhigh is high for fake/gpt-5.1
-```
-
-The session title and the memory notes are asked for without the effort level.
+**Another OpenAI compatible server.** Add a provider with `kind = "openai"` and its `base_url`, as
+in the example above. Use `extra_body` for any option the server reads that Umbra has no setting for.
 
 ## Provider settings
+
+Set these under `[providers.<name>]`, or with `umbra config set providers.<name>.<setting> <value>`.
+The settings for a server on your machine, such as the reasoning budget and the reply limit, are in
+[Local models](local-models.md#settings-for-a-local-server).
 
 | Setting | Meaning |
 |---|---|
 | `kind` | `anthropic`, `openai` or `replay` |
 | `base_url` | The API's base URL |
-| `api_key_env` | The environment variable holding the key |
-| `api_key` | The key itself. Prefer `api_key_env`, so the key is not stored in a file. |
+| `api_key_env` | The environment variable that holds the key |
+| `api_key` | The key itself. Prefer `api_key_env`, so the key is not stored in a file |
 | `auth` | Anthropic only: `auto`, `api_key` or `claude_code` |
 | `headers` | Extra request headers |
-| `max_tokens` | The reply length limit. For a server on this machine Umbra sends 16,000 when this is not set, because llama.cpp's own default of 8192 can be used up by thinking alone. Other OpenAI compatible servers get no limit unless this is set. Anthropic gets the model's largest output (128,000 for current Claude models) when the request streams, and 16,000 otherwise. |
+| `max_tokens` | The most tokens one reply may have. The default for each provider is in [Default reply length](#default-reply-length) |
 | `temperature` | Only sent when set |
-| `effort` | Anthropic only: `low`, `medium`, `high`, `xhigh` or `max`. The top level `effort` setting, `--effort` and `/effort` override it. See [Effort](#effort) |
-| `input_cost_per_mtok`, `output_cost_per_mtok` | Dollars per million tokens, for a model Umbra has no price for |
+| `effort` | Anthropic only: `low`, `medium`, `high`, `xhigh` or `max`. The top level `effort` setting, `--effort` and `/effort` override it. See [Thinking effort](effort.md) |
+| `input_cost_per_mtok`, `output_cost_per_mtok` | Dollars per million tokens. Both must be set. See [Cost and usage](cost.md#set-a-price) |
 | `extra_body` | Fields added to every request body |
-| `max_retries` | Retries after the first attempt (default 9) |
-| `stream` | Stream replies (default true). Set it to false for an OpenAI compatible server that rejects `stream` or `stream_options`, or for a proxy in front of Anthropic that cannot pass an event stream through. |
-| `send_reasoning` | OpenAI compatible servers only: send the streamed reasoning back with each assistant message (default true) |
-| `reasoning_history` | OpenAI compatible servers only, with `send_reasoning`: send the reasoning back with only the last N assistant messages of the history (default unset, every message). A long turn then carries less text in each request, and the server's prompt cache starts again from the oldest message that changed |
-| `preserve_thinking` | OpenAI compatible servers only: send `chat_template_kwargs.preserve_thinking: true` (default true for a server on this machine) |
-| `reply_limit` | OpenAI compatible servers only: the `max_tokens` of an ordinary reply, below `max_tokens`. A reply cut at this limit while the model was still thinking is kept in the history with its reasoning and without its text or tool calls, the model is told "Your thinking reached the limit for one reply. Act now: send the next command, or the final answer if you are finished.", and the next request has the normal `max_tokens`. Compaction summaries always have the normal `max_tokens`. Unset or `0` means no reply limit, and `thinking = "off"` turns it off. On the local Qwen model the eval suite uses, a limit of 4,000 lowered reasoning tokens by about 15% and the hard tier pass rate by about 7 points, so it is not on by default. After a cut reply with no reasoning in it, the limit is not sent again for the rest of the session, because a model that does not think gains nothing from it. |
-| `reply_limit_resend` | `thinking_off` (the default) asks the reply after a cut with `chat_template_kwargs.enable_thinking: false`, so it acts on the thinking it already did. `thinking_on` leaves thinking on. |
-| `reasoning_budget` | OpenAI compatible servers only: the most reasoning tokens one reply may spend. Umbra sends it in the field named by `reasoning_budget_field`, and a server that supports it ends the thinking at that many tokens inside the same reply. See [a reasoning budget for one reply](#a-reasoning-budget-for-one-reply). Unset or `0` sends nothing. |
-| `reasoning_budget_after_change` | The reasoning budget once the current turn has changed a file, in place of `reasoning_budget`. Unset or `0` keeps `reasoning_budget` for the whole turn |
-| `reasoning_budget_field` | The request field that carries `reasoning_budget`: `thinking_budget` (the default, NInfer) or `thinking_token_budget` (vLLM) |
+| `max_retries` | Retries after the first attempt. The default is 9. See [Retries](#retries) |
+| `stream` | Stream replies. The default is true. See [Streaming and Ctrl+C](#streaming-and-ctrlc) |
+| `context_window` | The model's context window in tokens. Only providers of the `openai` kind read it. See [Local models](local-models.md#the-context-window) |
 | `replay_file` | Replay only: the script file |
+
+### Default reply length
+
+| Provider | Default `max_tokens` |
+|---|---|
+| `anthropic` | The model's largest output (128,000 for the four models in Umbra's list) when the request streams, and 16,000 otherwise |
+| `openai` kind, server on your machine | 16,000, because llama.cpp's own default of 8,192 can be used up by thinking alone |
+| `openai` kind, any other server | None. The server decides |
 
 ## Testing a provider
 
@@ -331,105 +315,153 @@ shows one line for each:
 1. Credentials: which credential was found (an API key from the config, an environment variable, or
    the Claude Code login and when it expires). The value is never shown. A token sent to a host
    other than `api.anthropic.com` names that host.
-2. Reachability: for an OpenAI compatible server, `GET <base_url>/models` with the HTTP status, the
-   time taken and the number of models listed. For llama.cpp, `GET /props` is also tried and shows
-   the loaded model and the context size. For an Anthropic provider whose `base_url` is another
-   host, `GET <base_url>` with no credential, which passes when the host answers with any status.
-   An Anthropic provider on `api.anthropic.com` skips this step.
+2. Reachability: for an `openai` kind server, `GET <base_url>/models` with the HTTP status, the time
+   taken and the number of models listed. For llama.cpp, `GET /props` is also tried and shows the
+   loaded model and the context size. For an Anthropic provider whose `base_url` is another host,
+   `GET <base_url>` with no credential, which passes when the host answers with any status. An
+   Anthropic provider on `api.anthropic.com` skips this step.
 3. Completion: a one message "Say hello." request to the provider's model, with the time taken and
    the first 60 characters of the reply, or the HTTP status and the first line of the error.
 
 `umbra setup` runs the same three steps before it saves a model. `umbra setup --check-only -m
-<model>` runs them and saves nothing, so checking a model does not change the default:
+<model>` runs them and saves nothing, so checking a model does not change the default. Without a
+credential, `umbra setup` stops before the steps and exits with 1:
 
 ```text
-$ umbra setup --check-only -m anthropic/claude-haiku-5-5
-Testing anthropic/claude-haiku-5-5...
-  [ok]     credentials: Claude Code login, expires in 5h 12m, sent to 127.0.0.1
-  [ok]     reachability: 127.0.0.1 answered HTTP 401 in 9 ms
-  [failed] completion: HTTP 401 from 127.0.0.1: {"message":"Unauthorized","errorType":"UNAUTHORIZED"}
+$ umbra setup --check-only -m openai/gpt-5
+Umbra cannot use openai/gpt-5 yet: no API key for provider 'openai': set OPENAI_API_KEY or api_key in ~/.umbra/config.toml
 ```
+
+When the model answers, the three steps print:
+
+```text
+$ umbra setup --check-only -m llama/qwen3.6-27b
+Testing llama/qwen3.6-27b...
+  [ok]     credentials: no key needed for a local server
+  [ok]     reachability: HTTP 200 in 4 ms, 1 models; llama.cpp: qwen3.6-27b.gguf, context 32768
+  [ok]     completion: answered in 0.0 s: Hello.
+```
+
+When a step fails, the line starts with `[failed]` and the exit status is 1. `umbra setup` then
+prints `Not saved: <model> did not pass the test, so the default model is unchanged. Pass --no-test
+to save it without the test.` `--check-only` and `--no-test` cannot be used together, and
+`--check-only` needs `-m`.
 
 ## Streaming and Ctrl+C
 
 Every request runs on a worker thread, and Umbra checks for Ctrl+C every 100 ms while it waits, so
 an interrupt never waits for the model to finish.
 
-OpenAI compatible servers are streamed by default (`"stream": true` with
+Servers of the `openai` kind are streamed by default (`"stream": true` with
 `"stream_options": {"include_usage": true}`). Umbra joins the chunks, tool call deltas included, into
 the same reply a whole response would have given, so the trajectory looks the same either way. When
 you press Ctrl+C, Umbra drops the stream, which closes the connection at the next chunk, and
-llama.cpp and NInfer stop generating. Without streaming the server would keep generating the
-abandoned reply, and a server with one slot would make the next request wait for it.
+llama.cpp and NInfer stop generating. Without streaming, the server would keep generating the
+abandoned reply, and a server with one slot would make the next request wait for it. Set
+`stream = false` for a server that rejects `stream` or `stream_options`.
 
 Anthropic requests are streamed too. Umbra joins the Messages API events (`message_start`,
-`content_block_start`, the text, thinking, signature and tool input deltas, `message_delta`) into
-the reply the API sends without streaming, so the trajectory looks the same either way. A reply is
-used only after `message_stop`. An `error` event in the middle of a stream, such as
-`overloaded_error`, and a stream that ends before `message_stop` are retried like any other failed
-request, and the part of the reply that arrived is dropped. A request that gets no reply at all,
-as when the other end closed an idle kept alive connection, is sent again at once on a new
-connection, without the retry delay. On Ctrl+C Umbra drops the stream, which
-closes the connection. With `stream = false` the request waits for the whole reply, and on Ctrl+C
-the API finishes the abandoned reply, up to `max_tokens`, and its cost is not added to the run's
-total.
+`content_block_start`, the text, thinking, signature and tool input deltas, `message_delta`) into the
+reply the API sends without streaming. A reply is used only after `message_stop`. An `error` event
+in the middle of a stream, such as `overloaded_error`, and a stream that ends before `message_stop`
+are retried like any other failed request, and the part of the reply that arrived is dropped. A
+request that gets no reply at all, as when the other end closed an idle connection that was kept
+open, is sent again at once on a new connection, without the retry delay. On Ctrl+C Umbra drops the
+stream, which closes the connection. With `stream = false` the request waits for the whole reply.
+On Ctrl+C the API finishes the abandoned reply, up to `max_tokens`, and its cost is not added to the
+run's total. Set `stream = false` for a proxy in front of Anthropic that cannot pass an event stream
+through.
 
-Each call's `timing` in the trajectory has `total_ms`, `first_token_ms` (the first text, thinking,
-signature or tool input) and, for Anthropic, `first_event_ms` (the first delta of any kind, which is
-usually a thinking token estimate).
-
-## Images
-
-| Provider | A user message with images | A tool result with images |
-|---|---|---|
-| `anthropic` | `image` blocks with a base64 `source`, then the text | `tool_result.content` holds the text block and the image blocks |
-| `openai` | `image_url` parts with `data:` URLs, then the text | The `tool` message keeps the text. A user message with every image of that step, starting `Images returned by the tools above:`, follows the last tool message, because a `tool` message can only hold text. |
-
-A llama.cpp server reads images only when it runs with a vision projector (`--mmproj`). NInfer's
-gateway on this machine reads them. A server that cannot read images answers the request with an
-error, and the run ends with `ModelError`.
+Each call's `timing` in the trajectory (`extra.timing` on the assistant message) has `total_ms` and
+`first_token_ms`, the time to the first text, thinking, signature or tool input. For Anthropic it
+also has `first_event_ms`, the time to the first delta of any kind, which is usually a thinking token
+estimate. A server's own `timings` object, which shows its prompt cache, stays in
+`extra.response.timings`.
 
 ## Retries
 
-A call that fails with HTTP 408, 409, 429 or 5xx, or never reaches the server, is retried after 4,
-8, 16, 32 seconds and then every 60 seconds, up to 10 attempts in all. These are mini-swe-agent's
-numbers. Ctrl+C during a wait stops the retries. Authentication errors, bad requests and unknown models fail at once. A run whose model
-call still fails ends with the exit status `ModelError`.
+A call that fails with HTTP 408, 409, 429 or 5xx, or never reaches the server, is retried. The waits
+are 4, 8, 16 and 32 seconds, then 60 seconds for each retry after that. `max_retries` sets how many
+retries follow the first attempt, and the default is 9, so a call is tried up to 10 times. These are
+mini-swe-agent's numbers. `UMBRA_RETRY_BASE_MS` changes the first wait, which is 4,000
+milliseconds. Each retry prints one line on stderr:
 
-## Cost
+```text
+$ umbra -m busy/m "say hello"
+❯ say hello
+umbra: model call failed (HTTP 503 from 127.0.0.1: {"error":"overloaded"}), retrying in 4.0s
+umbra: model call failed (HTTP 503 from 127.0.0.1: {"error":"overloaded"}), retrying in 8.0s
 
-Cost is worked out from the token counts in each reply and a price table, in dollars per million
-tokens:
+✖ Stopped: model call failed: HTTP 503 from 127.0.0.1: {"error":"overloaded"}
+```
 
-| Model | Input | Output | Cache read | Cache write |
-|---|---|---|---|---|
-| `claude-fable-5-1` | 10.00 | 50.00 | 0.25 | 12.50 |
-| `claude-fable-5`, which covers `claude-fable-5-2` | 10.00 | 50.00 | 1.00 | 12.50 |
-| `claude-opus-5-5` | 4.00 | 20.00 | 0.20 | 5.00 |
-| `claude-sonnet-5-5` | 2.00 | 10.00 | 0.20 | 2.50 |
-| `claude-haiku-5-5` | 0.10 | 0.50 | 0.01 | 0.125 |
+That run used a provider named `busy` that points at a server answering HTTP 503 to every request, with
+`max_retries = 2`. Ctrl+C during a wait stops the retries. Authentication errors, bad
+requests and unknown models fail at once. A run whose model call still fails ends with the exit
+status `ModelError`. [Common questions and troubleshooting](troubleshooting.md) explains a server
+that is not reachable and a missing credential.
 
-Older Claude models are in the table too (`src/services/providers/pricing.rs`). A model with no
-price, such as a local one, costs 0. Set `input_cost_per_mtok` and `output_cost_per_mtok` to track
-the cost of any other paid model.
+A request can also be too long for the model. Umbra treats an HTTP 400 or 413 whose text contains
+one of these phrases as a context length error, and does not retry it: `prompt is too long`,
+`context length`, `context_length_exceeded`, `maximum context`, `exceeds the available context size`,
+`too many tokens` or `context window`. When compaction is on, Umbra summarizes the session once and
+sends the request again. See [Long sessions and compaction](compaction.md). A local server that
+words this error in another way is not recognized, and the call fails as an ordinary HTTP 400.
 
-## Replay scripts
+Each request has a time limit for the whole call, from sending the request to the last byte of the
+reply. The limit is 600 seconds for the `anthropic` kind and 1,800 seconds for the `openai` kind. A
+call that passes the limit fails as a network error and is retried.
 
-A replay script is a JSON array. Each entry is the model's next reply: a string for text mode, or
-an object with `content` and `tool_calls`.
+## The prompt cache
+
+Anthropic keeps the start of a request in a cache for a short time, and a request that begins with
+the same text reads that part from the cache at a lower price than new input. Umbra marks up to four
+places in each request to the `anthropic` provider with `cache_control: {"type": "ephemeral"}`.
+This is the one description of the markers.
+
+| Marker | Where it goes | Why |
+|---|---|---|
+| 1 | The end of the system text that is the same in every session | A session started in another folder reads the tools and the fixed instructions from the cache. The working directory and the other lines that differ between sessions (the `<system_information>` part of the system prompt and what follows it) go in a system block after this marker |
+| 2 | The task message while nothing has been masked. When compaction has kept a first part of the history, the end of that part instead | The text up to the task survives a compaction that rewrites later messages |
+| 3 | The user message that holds the newest masked output, once compaction has masked one | A later mask pass changes only newer outputs, so the request after it reads the masked part from the cache. On the request where a mask pass moved this point, the old point keeps its marker too, because the API looks for an earlier cache entry only 20 blocks back from a marker |
+| 4 | The newest message, when it is a user message | The next request reads everything before its new part |
+
+The system text gets its marker only when the other markers leave room, so a request never has
+more than four. Assistant messages are never marked, because thinking blocks go back exactly as
+received. Compaction is described in [Long sessions and compaction](compaction.md), and a mask
+pass is the step that replaces an old command output with a short note.
+
+This is the start of a real request to a Claude model, with the long texts cut. The system text has
+the first marker, and the only message is both the task and the newest message, so it has one:
 
 ```json
-[
-  { "content": "Looking around.", "tool_calls": [{ "name": "bash", "arguments": { "command": "ls" } }] },
-  { "content": "Done.", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT" } }] }
-]
+{
+  "model": "claude-haiku-5-5",
+  "max_tokens": 128000,
+  "stream": true,
+  "output_config": { "effort": "high" },
+  "system": [
+    { "type": "text", "text": "You are Umbra, a coding ...", "cache_control": { "type": "ephemeral" } },
+    { "type": "text", "text": "<system_information> Win..." }
+  ],
+  "messages": [
+    { "role": "user", "content": [ { "type": "text", "text": "say hello", "cache_control": { "type": "ephemeral" } } ] }
+  ]
+}
 ```
 
-```bash
-umbra -m replay/script.json -y "anything"
-```
+Each later call reads the previous call's tokens from the cache. A reply reports them as cache read
+tokens and cache write tokens, and [Cost and usage](cost.md) shows what they cost.
 
-An object can also have `"sleep_ms"`, which makes that call wait like a slow model; Ctrl+C ends the
-wait. `{"error": {"status": 400, "body": "prompt is too long"}}` makes the call fail the way a server
-would. With `UMBRA_REPLAY_RECORD=<file>` every request is added to the file as one JSON line, with
-each message's images listed by type, size and source instead of their data.
+Servers of the `openai` kind get no cache markers. A server that caches the start of a prompt does
+so on its own, and reports the cached part as `cached_tokens`, which Umbra counts as cache read
+tokens. For a local model, Umbra sends the reasoning of earlier replies back unchanged so that the
+history matches what the server generated. See [Local models](local-models.md#reasoning-and-the-prompt-cache).
+
+## Related pages
+
+- [Local models](local-models.md): llama.cpp, Ollama and other servers on your machine, the context window, the reasoning budget and the reply limit.
+- [Thinking effort](effort.md): `/effort`, `--effort` and what each level sends.
+- [Cost and usage](cost.md): the price table, what the status bar shows and the weekly usage.
+- [Images](images.md): how an image reaches each provider.
+- [Repository and building](repository.md): replay scripts.

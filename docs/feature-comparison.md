@@ -1,9 +1,12 @@
 # Feature comparison
 
-This page compares what Umbra 0.8.0 does with four other coding agents, feature by feature. The
-Umbra column is what this release does, checked against the code and the tests. The other columns
-come from each project's own documentation as of November 2026. The last column, pi 1.3.0, holds only
-what the suite in `evals/` measured, and says `not measured` for every other row.
+This page compares what Umbra 1.3.0 does with four other coding agents, feature by feature. The
+comparison is dated December 6, 2026. The Umbra column is what release 1.3.0 does, checked against
+the source code on that date. The columns for mini-swe-agent, Claude Code, Codex CLI and opencode
+come from each project's own documentation as of November 2026, and were not checked again on
+December 6. The last column, pi 1.3.0, holds only what the suite in `evals/` measured, and says
+`not measured` for every other row. [The eval status](../evals/STATUS.md) says how each measurement
+is made and has the current numbers.
 
 | Feature | Umbra | mini-swe-agent | Claude Code | Codex CLI | opencode | pi 1.3.0 |
 |---|---|---|---|---|---|---|
@@ -21,7 +24,7 @@ what the suite in `evals/` measured, and says `not measured` for every other row
 | Reads mini-swe-agent YAML configs | yes | yes | no | no | no | not measured |
 | Anthropic models | yes | yes, through LiteLLM | yes | no | yes | not measured |
 | OpenAI compatible servers (llama.cpp, Ollama, vLLM) | yes | yes, through LiteLLM | no | yes | yes | not measured |
-| Prompt caching | yes, Anthropic | yes | yes | yes | yes | cache hit rate 82.4% in the 61 task run |
+| Prompt caching | yes, with cache breakpoints on the anthropic provider. See [Models and credentials](providers.md) | yes | yes | yes | yes | cache hit rate 82.4% in the 61 task run |
 | Retries with backoff | yes | yes | yes | yes | yes | not measured |
 | CLAUDE.md, AGENTS.md, GEMINI.md and rule files | yes, all of them | no | CLAUDE.md, AGENTS.md | AGENTS.md | AGENTS.md, CLAUDE.md | not measured |
 | `@path` imports in instruction files | yes | no | yes | no | no | not measured |
@@ -33,14 +36,14 @@ what the suite in `evals/` measured, and says `not measured` for every other row
 | MCP config from other tools' files | yes | no | no | no | no | not measured |
 | MCP OAuth sign in | no | no | yes | yes | yes | not measured |
 | Rules that apply only to some file paths | no, only rules for every file | no | yes | no | no | not measured |
-| Context compaction | yes: mask old outputs, then summarize | no | yes | yes | yes | compaction tasks passed in 44.4% of runs |
+| Context compaction | yes: mask old outputs, then summarize. See [Long sessions and compaction](compaction.md) | no | yes | yes | yes | compaction tasks passed in 44.4% of runs |
 | Subagents | no | no | yes | yes | yes | not measured |
 | Hooks | yes, nine events, with approval for project hooks and persistent hooks. See [Hooks](hooks.md) | no | yes | yes | yes | through an extension; 49 of 52 conformance scenarios, see below |
 | Plan mode | no | no | yes | not documented | yes | not measured |
 | Todo list tool | no | no | yes | yes | yes | not measured |
 | Web fetch and web search | no | no | yes | yes | yes | not measured |
 | Image input | yes (`-i`, typed paths, MCP images) | optional | yes | yes | yes | not measured |
-| Paste an image from the clipboard | no | no | yes | yes | yes | not measured |
+| Paste an image from the clipboard | no. Umbra never reads the clipboard, and an image file path you paste or type is attached | no | yes | yes | yes | not measured |
 | Resume a past session | yes (`--resume`, `--continue`, `--fork`, `--at`) | no | yes | yes | yes | session tasks passed in 95.2% of runs |
 | Ctrl+C stops the current step and asks for a comment | yes | yes | yes, with Esc | yes, with Esc | yes, with Esc | not measured |
 | Full screen terminal interface | yes | no | yes | yes | yes | not measured |
@@ -63,6 +66,9 @@ browser.
 | MCP OAuth sign in | A server that takes a token in a header, such as `headers = { Authorization = "Bearer ${TOKEN}" }` |
 
 ## Hooks measured against Claude Code and pi
+
+The numbers in this section and the next come from the eval suite. [The eval status](../evals/STATUS.md)
+and [the eval README](../evals/README.md) say how the suite runs and how a result is judged.
 
 `node evals/run.mjs conformance` runs 52 hook scenarios on each agent with a scripted model, so
 every agent gets the same replies. pi has no command hooks, so its column comes from an extension

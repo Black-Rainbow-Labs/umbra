@@ -45,14 +45,16 @@ The rules for writing a page are in [Writing style](docs/writing-style.md). The 
 
 - Short declarative sentences in American English, in the present tense, about the current release.
 - Example output is copied from a real run of the current release, never typed from memory.
-- No em dashes, no words joined by hyphens, no idioms, and none of the phrases in
+- No em dashes, no en dashes, no words joined by hyphens, no idioms, and none of the phrases in
   [`docs/style-rules.txt`](docs/style-rules.txt).
 - No ticket numbers such as `task-1234` in `README.md`, `docs/` or `AGENTS.md`. Say what the change
-  did. Commit messages and the design documents under `tasks/` may name tickets.
+  did. Commit messages and the design documents under `tasks/` may name tickets. The test does not
+  search for ticket numbers, so check this one yourself.
 
-`cargo test --test documentation` checks the index, every relative link and anchor, and the banned
-phrases. It cannot check that a sentence is still true. That is the job of the change that made it
-false.
+`cargo test --test documentation` checks `README.md` and every page in `docs/`: each page is in the
+index, every relative link and anchor resolves, and no page uses a banned phrase, a dash or words
+joined by a hyphen. It cannot check that a sentence is still true. That is the job of the change
+that made it false.
 
 ## Releasing
 
