@@ -134,17 +134,6 @@ impl AcpEvents {
     }
 }
 
-/// The ACP `plan` update for a step list. Umbra's `doing` and `done` are ACP's `in_progress` and
-/// `completed`.
-/// @param steps - the whole list
-pub fn plan_update(steps: &[crate::models::plan::PlanStep]) -> Value {
-    let entries: Vec<Value> = steps.iter().map(|s| {
-        let status = match s.status.as_str() { "doing" => "in_progress", "done" => "completed", _ => "pending" };
-        json!({ "content": s.step, "priority": "medium", "status": status })
-    }).collect();
-    json!({ "sessionUpdate": "plan", "entries": entries })
-}
-
 /// The person's answer to a permission request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission {
@@ -236,11 +225,6 @@ impl AgentEvents for AcpEvents {
         } else {
             self.send(json!({ "sessionUpdate": "agent_thought_chunk", "content": text_block(&format!("{label}: {text}")) }));
         }
-    }
-
-    /// Sends the step list as the editor's plan: the whole list each time.
-    fn plan(&mut self, steps: &[crate::models::plan::PlanStep]) {
-        self.send(plan_update(steps));
     }
 
     /// Sends the context use and the cost.

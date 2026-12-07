@@ -1,6 +1,5 @@
 //! Plan mode: `--plan-only`, `--plan`, the plan guard, the saved plan, approval on resume,
-//! the checklist reminders, and a default session that
-//! is unchanged. Runs the real binary against scripted model replies.
+//! and a default session that is unchanged. Runs the real binary against scripted model replies.
 
 mod common;
 
@@ -100,23 +99,6 @@ fn plan_without_a_terminal_approves_itself_and_carries_on() {
     let trajectory = read_trajectory(&traj);
     assert_eq!(trajectory["info"]["submission"], "Finished.");
     assert!(trajectory["messages"].as_array().unwrap().iter().any(|m| m["content"].as_str().is_some_and(|c| c.starts_with("The plan is approved. Carry it out."))));
-}
-
-#[test]
-fn the_checklist_is_sent_again_on_schedule_and_after_nothing_else() {
-    let scratch = setup("plan-remind");
-    scratch.write("plan.toml", "[plan]\ntracking = \"checklist\"\nremind_every = 2\n");
-    let mut replies = vec![json!("- [ ] one\n- [ ] two")];
-    replies.extend((0..5).map(|i| bash(&format!("echo {i}"))));
-    replies.push(json!("Finished."));
-    let model = replay_model(&scratch, "plan.json", &json!(replies));
-    let output = run(&scratch, &["-m", &model, "-c", &slash(&scratch.path("plan.toml")), "--plan", "-o", &slash(&scratch.path("run.traj.json")), "two steps"]);
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
-    let requests = recorded_requests(&scratch.path("requests.jsonl"));
-    let last_is_reminder = |r: &Value| r["messages"].as_array().unwrap().last().unwrap()["content"].as_str().is_some_and(|t| t.starts_with("The approved plan again"));
-    let reminded: Vec<usize> = requests.iter().enumerate().filter(|(_, r)| last_is_reminder(r)).map(|(i, _)| i).collect();
-    // Request 0 plans; requests 1 and 2 follow the approval; the plan comes back before 3 and 5.
-    assert_eq!(reminded, vec![3, 5], "{} requests", requests.len());
 }
 
 /// Replaces the parts of a recorded request that depend on the machine: the path of the umbra

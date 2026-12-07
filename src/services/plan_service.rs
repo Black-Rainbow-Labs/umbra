@@ -1,12 +1,12 @@
-//! Plan mode: the messages a planning session sends, saving the plan, approval, the reminders that
-//! send a checklist plan again during the work.
+//! Plan mode: the messages a planning session sends, saving the plan, approval, and sending the
+//! plan again after a compaction.
 //!
 //! Free functions over `PlanInfo`, the state saved in the session file. A reply with no command
 //! ends the turn in plan mode as it does everywhere else: while planning, that reply is the plan.
 
 use std::path::Path;
 
-use crate::models::plan::{PlanConfig, PlanInfo, PlanPhase, PlanStep};
+use crate::models::plan::{PlanConfig, PlanInfo, PlanPhase};
 use crate::repositories::plan_repository::{plan_path, read_plan, write_plan};
 
 /// The approval Umbra sends when a plan approves itself, the same text the eval's approval phase sends.
@@ -32,7 +32,7 @@ pub fn enter_planning(info: &mut PlanInfo, request: &str, config: &PlanConfig) -
 /// @param config - the `[plan]` settings
 pub fn planning_message(config: &PlanConfig) -> String {
     let guard = if config.guard == "prompt" { "" } else { " Umbra refuses edits and commands that write while you plan." };
-    let steps = if config.tracking == "checklist" { "the steps in order, as a checklist with one line per step starting with `- [ ]`" } else { "the steps in order" };
+    let steps = "the steps in order";
     format!("Plan this request before doing it. While you plan, no file may change: read files, search, and run tests or builds as you need, but do not edit, create, move or delete anything.{guard} When you know enough, reply with the plan and no command. That reply ends planning, and the plan waits for approval. For this request, this replaces the instruction not to stop and describe a plan.\n\nThe plan says: how you read the request, and if the request or the code can be read more than one way, each reading and the question that decides between them, instead of choosing one yourself; the files you will change; {steps}; and how you will check each step.")
 }
 
@@ -87,26 +87,6 @@ pub fn approve(info: &mut PlanInfo, text: &str) -> String {
 /// files a step depends on are read again, and nothing made for the work stays in the project.
 pub const APPROVAL_NOTE: &str = "Where this message or the project's documents differ from your plan, follow them, not the plan. This approval settles every question the plan left open: where this message does not answer one, follow the request's wording, or else your plan's default, and do the work. Before you change a file, read again the code and documents the step depends on. When you finish, leave no backup copies or helper files in the project.";
 
-/// Returns true when tracking sends the plan again during the work.
-/// @param config - the `[plan]` settings
-pub fn tracking_on(config: &PlanConfig) -> bool {
-    config.tracking == "checklist"
-}
-
-/// The plan sent again before a model call, or None when nothing is due: tracking must be on, the
-/// session must be doing the work of an approved plan, and `remind_every` requests must have
-/// passed since the last one.
-/// @param info - the session's plan state
-/// @param config - the `[plan]` settings
-/// @param requests_since - model requests since the approval or the last reminder
-pub fn reminder(info: &PlanInfo, config: &PlanConfig, requests_since: u32) -> Option<String> {
-    if !tracking_on(config) || requests_since < config.remind_every.max(1) || info.phase == PlanPhase::Planning {
-        return None;
-    }
-    let closing = "In your next reply, say in one line which steps are done, and send the command for the next step. Do not reply without a command until every step is done and checked.";
-    (info.phase == PlanPhase::Executing && !info.text.is_empty()).then(|| format!("The approved plan again, so you keep to it:\n\n{}\n\n{closing}", info.text))
-}
-
 /// The plan sent after a compaction, so the shorter context still holds it, or None.
 /// @param info - the session's plan state
 pub fn after_compaction(info: &PlanInfo) -> Option<String> {
@@ -116,32 +96,9 @@ pub fn after_compaction(info: &PlanInfo) -> Option<String> {
     }
 }
 
-/// Reads the `- [ ]` and `- [x]` lines of a checklist plan as steps.
-/// @param text - the plan
-pub fn checklist_steps(text: &str) -> Vec<PlanStep> {
-    text.lines().filter_map(|line| {
-        let line = line.trim_start();
-        let (status, rest) = if let Some(rest) = line.strip_prefix("- [ ]") { ("pending", rest) } else { ("done", line.strip_prefix("- [x]").or_else(|| line.strip_prefix("- [X]"))?) };
-        Some(PlanStep { step: rest.trim().to_string(), status: status.into() })
-    }).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reminder_waits_for_the_interval_and_tracking() {
-        let mut info = PlanInfo { phase: PlanPhase::Executing, text: "- [ ] one".into(), ..Default::default() };
-        let mut config = PlanConfig::default();
-        assert_eq!(reminder(&info, &config, 20), None);
-        config.tracking = "checklist".into();
-        config.remind_every = 5;
-        assert_eq!(reminder(&info, &config, 4), None);
-        assert!(reminder(&info, &config, 5).unwrap().contains("- [ ] one"));
-        info.phase = PlanPhase::Planning;
-        assert_eq!(reminder(&info, &config, 5), None);
-    }
 
     #[test]
     fn approval_sends_the_plain_approval_and_the_note() {

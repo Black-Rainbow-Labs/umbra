@@ -171,7 +171,7 @@ pub struct UmbraConfig {
     pub images: ImagesConfig,
     /// Memory between sessions, on unless `[memory] enabled = false`.
     pub memory: crate::models::memory::MemoryConfig,
-    /// Plan mode: the guard while planning, tracking during the work, and what approval does.
+    /// Plan mode: the guard while planning.
     pub plan: crate::models::plan::PlanConfig,
 }
 

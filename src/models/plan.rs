@@ -14,11 +14,6 @@ pub struct PlanConfig {
     /// How planning keeps files unchanged: `enforce` refuses edits and commands that write, and
     /// reports files changed anyway; `prompt` only asks the model in the planning message.
     pub guard: String,
-    /// How the plan is followed during the work: `off`, or `checklist` (the saved plan is sent
-    /// again on schedule and the model says which steps are done).
-    pub tracking: String,
-    /// With tracking on, the plan is sent again every this many requests.
-    pub remind_every: u32,
     /// Set for one run by `--plan` or `--plan-only`. Never read from or written to a file.
     #[serde(skip)]
     pub start: PlanStart,
@@ -37,16 +32,14 @@ pub enum PlanStart {
 }
 
 impl Default for PlanConfig {
-    /// The guard on, tracking off, a reminder every 8 requests when tracking is turned on.
+    /// The guard on.
     fn default() -> Self {
-        PlanConfig { guard: "enforce".into(), tracking: "off".into(), remind_every: 8, start: PlanStart::None }
+        PlanConfig { guard: "enforce".into(), start: PlanStart::None }
     }
 }
 
 /// The plan guard choices.
 pub const PLAN_GUARDS: &[&str] = &["enforce", "prompt"];
-/// The plan tracking choices.
-pub const PLAN_TRACKING: &[&str] = &["off", "checklist"];
 
 /// Where a session is in plan mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,16 +54,6 @@ pub enum PlanPhase {
     Ready,
     /// The plan was approved and the work is under way.
     Executing,
-}
-
-/// One step of a checklist plan, as an editor is told it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PlanStep {
-    /// What the step does.
-    pub step: String,
-    /// `pending`, `doing` or `done`.
-    pub status: String,
 }
 
 /// The plan state saved in the session file. Written only when the session used plan mode.

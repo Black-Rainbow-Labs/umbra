@@ -205,8 +205,6 @@ pub struct Agent {
     /// While planning with the guard on: the working directory as the last command left it, for
     /// the changed files check.
     plan_snapshot: Option<Snapshot>,
-    /// Model requests since the plan was approved or last sent again, for `plan.remind_every`.
-    plan_requests: u32,
 }
 
 /// What the agent tracks for compaction.
@@ -255,7 +253,7 @@ impl Agent {
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, plan_snapshot: None, plan_requests: 0 };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, plan_snapshot: None };
         agent.rebuild_tools();
         agent
     }
@@ -874,7 +872,6 @@ impl Agent {
             return Ok(exit);
         }
         self.compact_if_needed();
-        self.add_plan_reminder();
         if interrupt::take() {
             return self.interrupted();
         }
@@ -1330,9 +1327,6 @@ impl Agent {
     fn save_plan(&mut self, response: &ModelResponse) -> Step {
         plan_service::save_plan(&mut self.parts.session.plan, &response.content, &self.parts.trajectory_path);
         self.plan_snapshot = None;
-        if self.parts.config.plan.tracking == "checklist" {
-            self.parts.events.plan(&plan_service::checklist_steps(&self.parts.session.plan.text));
-        }
         let file = self.parts.session.plan.file.clone();
         show_event(Tone::Info, "✓", &if file.is_empty() { "plan saved".to_string() } else { format!("plan saved to {file}") });
         self.show_plan_header();
@@ -1486,7 +1480,6 @@ impl Agent {
         plan_service::reload_edited(&mut self.parts.session.plan);
         let message = plan_service::approve(&mut self.parts.session.plan, task);
         self.show_plan_header();
-        self.plan_requests = 0;
         self.add_task_typed(&message, typed, images);
     }
 
@@ -1499,16 +1492,6 @@ impl Agent {
         }
         self.approve_plan("", "", Vec::new());
         true
-    }
-
-    /// Sends the plan again before a model call when tracking is on and `plan.remind_every`
-    /// requests have passed, then counts this request.
-    fn add_plan_reminder(&mut self) {
-        if let Some(text) = plan_service::reminder(&self.parts.session.plan, &self.parts.config.plan, self.plan_requests) {
-            self.push_plan_message(text);
-            self.plan_requests = 0;
-        }
-        self.plan_requests += 1;
     }
 
     /// The plan guard's refusal for an action while planning with `plan.guard = "enforce"`: the

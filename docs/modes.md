@@ -159,9 +159,9 @@ See [The terminal view](terminal.md#commands-that-start-with-).
 
 ### Settings and the default behavior
 
-The `[plan]` table in [Configuration](configuration.md#settings) sets the guard, whether
-Umbra tracks the steps while it works, and how often it reminds the model of the plan. With the defaults and no plan started, the request Umbra sends to the model is the
-same as in earlier releases.
+The `[plan]` table in [Configuration](configuration.md#settings) sets the guard. After a
+compaction, Umbra sends the plan again so the shorter context keeps it. With the defaults and no
+plan started, the request Umbra sends to the model is the same as in earlier releases.
 
 In an editor, `plan` is a third choice in the mode picker. See
 [Editors and ACP](acp.md#plan-mode-in-an-editor).

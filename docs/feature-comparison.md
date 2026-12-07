@@ -59,6 +59,7 @@ browser.
 | Subagents | Run a second Umbra in another terminal, or have the agent run `umbra -q -t "<task>" --exit-immediately` as a command |
 | Hooks | `whitelist_actions` for commands that may run without asking, and confirm mode for the rest |
 | A todo list tool | A plan from plan mode. A `plan` tool that kept a step list was measured on Claude Haiku 5.5, 24 planning tasks at 10 reps, and passed 85.4% against 90.4% without it (95% interval of the difference -10.0 to -0.4), with no gain on the long tasks with ordered steps (62.5% against 75.0%). It was removed |
+| Checklist reminders that send the approved plan again during the work | The approved plan stays in the conversation, and is sent again after a compaction. With the plan written as a checklist and sent again every 8 requests, Claude Haiku 5.5 passed 82.9% of 24 planning tasks at 10 reps against 85.0% for plan mode without it. On the local model, plan mode without reminders lost 5.0 points on the long tasks with ordered steps, less than the 50 points those tasks vary between two sets of runs, so the reminders had no loss to make up. It was removed |
 | Web fetch and web search | An MCP server that offers them |
 | Rules that apply only to some file paths | Umbra reads the rule files that apply to every file. See [Where files are found](discovery.md#rules-for-instruction-files) |
 | MCP OAuth sign in | A server that takes a token in a header, such as `headers = { Authorization = "Bearer ${TOKEN}" }` |
