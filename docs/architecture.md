@@ -251,7 +251,7 @@ every step returns quietly when it fails, because memory never stops a session.
 | `recall_service.rs` | One search over memory that serves the inject step, the `recall` tool and `umbra memory search`. |
 | `block_service.rs` | Writes the memory block that the inject step appends to a user message. |
 | `note_service.rs` | Short dated notes written by `/remember`, the `remember` tool and the extract step, and retired by `/forget`. |
-| `extract_service.rs` | One model call at the end of a session that writes candidate notes. |
+| `extract_service.rs` | One model call at the end of a session that writes candidate notes, the same pass for earlier sessions still waiting for it, and the log of failed passes. |
 | `rule_check_service.rs` | One short model call for each note written as a preference or a convention. |
 | `secret_filter.rs` | Removes keys and tokens from text before it is stored. |
 | `cli_service.rs` | `umbra memory`. |

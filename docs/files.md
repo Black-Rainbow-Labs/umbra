@@ -50,6 +50,7 @@ Each run has a session id, which is the time the session started in milliseconds
 | `control/<id>/` | `state.json` and `requests.jsonl`, which `umbra session` uses to reach a running session. |
 | `memory/memory.rdb` and `memory/memory.rdb-wal.<n>` | The memory store and its write ahead log. |
 | `logs/mcp/<server>.log` | The error output of one MCP server that Umbra starts as a program. |
+| `logs/memory.log` | One line for each memory notes pass that failed, with the session and the reason. |
 | `telemetry/` | The usage statistics client id (`id.txt`), the last feature that started (`breadcrumb.txt`), `crash.txt` after a crash, and requests waiting to be sent (`spool-<process id>-<n>.jsonl`, and `sending-<process id>-<name>` while a process posts one). |
 | `update.json` | The result of the last check for a newer release. |
 | `trusted-hooks.json` | The project folders whose hooks you approved, each with a SHA-256 of the approved hooks. |
@@ -73,6 +74,7 @@ The last three rows hold files you create. Umbra reads them and never writes the
 | `control/<id>/` | When a terminal session starts. Umbra removes it when the session ends, and removes the folders of sessions that ended without cleaning up when the next session starts. | Safe when no session is running. While a session runs, `umbra session` uses this folder. See [Command line](command-line.md). |
 | `memory/` | When memory is on, as sessions are indexed and when you run `/remember`. | Delete the whole folder, never one file of it. All memory is gone, and `umbra memory reindex` builds the session text again from the journals. See [Memory](memory.md). |
 | `logs/mcp/<server>.log` | Each time the server starts. The file is replaced, not added to. | Nothing is lost. The file is the place to look when a server does not connect. |
+| `logs/memory.log` | When a memory notes pass fails. Each failure adds one line. | Nothing is lost. The next failure starts a new file. |
 | `telemetry/` | On each run when usage statistics are on. | Umbra makes a new client id on the next run. See [Usage statistics and privacy](privacy.md). |
 | `update.json` | When Umbra checks for a release, when you run `umbra update --check`, and when you choose **Remind me tomorrow** or **Skip this version**. | The next fullscreen session checks at once, and a version you skipped is offered again. |
 | `trusted-hooks.json` | When you approve a project's hooks. | Umbra asks again before it runs a project's hooks. |

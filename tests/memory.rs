@@ -259,6 +259,26 @@ fn the_extract_pass_stores_good_lines_as_candidates_and_counts_the_line_that_doe
 }
 
 #[test]
+fn a_notes_pass_whose_model_call_fails_is_logged_and_runs_again_when_the_next_session_closes() {
+    let setup = Setup::new("memory-extract-retry", MEMORY_EXTRACT);
+    // The notes pass builds a provider of its own, which replays each script from its first reply.
+    let failing = json!([{ "error": { "status": 400, "body": "the model server is gone" } }]);
+    setup.session("one", &setup.work, failing, &["In this repository money is integer cents, always."]);
+    let log = std::fs::read_to_string(setup.scratch.path("home/.umbra/logs/memory.log")).unwrap_or_default();
+    assert!(log.contains("notes pass failed for session") && log.contains("the model server is gone"), "{log}");
+    let stats = text(&setup.memory(&setup.work, &["stats"]));
+    assert!(stats.contains("extract_failures       1") && stats.contains("extract_notes          0"), "{stats}");
+    let catch_up = json!(["NONE", "convention | project | Money is kept as integer cents in this repository. | money, cents"]);
+    let (_, requests) = setup.session("two", &setup.work, catch_up, &["Say hello."]);
+    assert_eq!(requests.len(), 4, "the chat, this session's notes pass, the one that failed, and the rule check of its note: {requests:?}");
+    assert!(last_content(&requests[2]).contains("money is integer cents"), "{}", last_content(&requests[2]));
+    let stats = text(&setup.memory(&setup.work, &["stats"]));
+    assert!(stats.contains("extract_notes          1"), "{stats}");
+    let (_, requests) = setup.session("three", &setup.work, json!(["NONE"]), &["Say hello again."]);
+    assert_eq!(requests.len(), 2, "no session is still waiting, so the close makes no catch up call: {requests:?}");
+}
+
+#[test]
 fn the_rule_check_keeps_a_standing_rule_pinnable_with_its_keywords_and_makes_a_task_requirement_a_fact() {
     let setup = Setup::new("memory-rule-check", MEMORY_EXTRACT);
     let lines = "convention | project | Every constant name in this repository starts with QX_.\nconvention | project | The Makefile stays simple because the grader checks it.

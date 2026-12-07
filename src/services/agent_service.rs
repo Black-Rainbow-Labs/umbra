@@ -2153,11 +2153,15 @@ impl Agent {
         }
     }
 
-    /// Stores the session in memory when it ends, and runs the extract pass when it is on.
+    /// Stores the session in memory when it ends, and runs the extract pass when it is on. A cancel
+    /// that is still set is cleared first: the ACP server sets the session's cancel flag when the
+    /// editor closes the session, and the notes call would otherwise fail before it is sent. A
+    /// Ctrl+C pressed during the pass still stops it.
     fn close_memory(&mut self) {
         if self.memory.is_none() {
             return;
         }
+        crate::utils::interrupt::take();
         self.save();
         let journal = journal_path(&self.parts.trajectory_path);
         let (id, title, started) = (self.parts.session.id.clone(), self.parts.session.title.clone(), self.parts.session.started_at);

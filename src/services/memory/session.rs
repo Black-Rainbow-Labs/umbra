@@ -287,7 +287,10 @@ impl MemorySession {
         }
     }
 
-    /// Runs the extract pass when `extract = "on_close"`.
+    /// Runs the extract pass when `extract = "on_close"`. A pass whose model call failed leaves the
+    /// session waiting. After a pass that worked, it also runs the pass for up to
+    /// `CATCH_UP_PER_CLOSE` earlier sessions that are still waiting, such as one whose process
+    /// ended before its own pass finished.
     /// @param provider - the model
     /// @param messages - the session's messages
     pub fn extract(&self, provider: &mut dyn crate::services::providers::Provider, messages: &[Message]) {
@@ -295,9 +298,12 @@ impl MemorySession {
             return;
         }
         let ctx = super::extract_service::ExtractContext { store: &self.store, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id, rule_check: self.config.rule_check };
-        if super::extract_service::extract(provider, &ctx, messages).is_ok() {
-            let _ = self.store.mark_extracted(&self.session_id, &super::today());
+        let Ok(outcome) = super::extract_service::extract(provider, &ctx, messages) else { return };
+        if outcome.call_failed {
+            return;
         }
+        let _ = self.store.mark_extracted(&self.session_id, &super::today());
+        let _ = super::extract_service::extract_pending(provider, &self.store, self.features.vectors, &self.session_id, self.config.rule_check, CATCH_UP_PER_CLOSE);
     }
 
     /// The memory stats as JSON, for the trajectory's info block.
@@ -415,6 +421,11 @@ fn singular(word: &str) -> String {
     }
     word[..word.len() - 1].to_string()
 }
+
+/// How many earlier sessions that are still waiting for their notes pass a session's close reads,
+/// after its own pass. Each one is one more model call before the process ends, so the close of a
+/// session stays short and a backlog is read a little at each close.
+const CATCH_UP_PER_CLOSE: usize = 1;
 
 /// Windows stored since the last merge of the search table that make a session's close merge it.
 /// The first search of each process replays every window written since the last merge, and a

@@ -37,6 +37,8 @@ Memory adds no model call before a request. It adds model calls when a session e
   0.5). The call answers `unrelated`, `repeats`, `changes` or `ends`.
 - One rule check call for each new preference or convention note, up to 20 notes after one session.
   `umbra memory extract` has no such limit.
+- One notes call for one earlier session that is still waiting for its notes pass, when there is
+  one. See [Notes](#2-notes).
 
 On a provider that charges for each token, `umbra config set memory.extract off` stops all three
 and keeps the search over earlier sessions.
@@ -359,6 +361,20 @@ such as `convention | project | Money is integer cents. | money, cents, price`. 
 search words that are never shown. A line that repeats an instruction to run something, or that
 describes one task's state, such as a file the assistant saved, is dropped. `/remember` writes a note
 directly.
+
+A session whose notes call failed, or whose process ended before the call finished, stays waiting.
+After a session's own notes pass works, Umbra runs the notes pass for the oldest session that is
+still waiting, one session at each close. `umbra memory extract` runs it for every waiting session at
+once. When a notes call fails, `umbra memory extract` stops there and says which session failed and
+why.
+
+Each failed notes pass adds one line to `~/.umbra/logs/memory.log` with the time in UTC, the session
+id and the reason: the model's error, or the start of a reply that held no note and was not `NONE`.
+`extract_failures` in `umbra memory stats` counts the same failures.
+
+```text
+2026-12-07 20:07:06 notes pass failed for session 1796674026905: the model call failed: HTTP 400: the model server is gone
+```
 
 ### 3. Rule check
 

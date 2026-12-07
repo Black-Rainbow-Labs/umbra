@@ -262,7 +262,7 @@ answers on stdout and writes its own log lines to stderr. Nothing else is writte
 | `session/load` | Opens a saved session and sends its history: your messages, the model's text, each action with its output, each final answer |
 | `session/resume` | Opens a saved session without sending the history |
 | `session/list` | The saved sessions, for `cwd` when given. Each has `sessionId`, `cwd`, `title` and `updatedAt`, a time in UTC. |
-| `session/close` | Cancels the session's turn and stops its MCP servers |
+| `session/close` | Cancels the session's turn, stops its MCP servers, and stores the session in memory with its notes pass |
 | `session/set_mode` | Changes the mode to `confirm`, `yolo`, `refuse` or `plan` |
 | `session/set_model` | Changes the model from the next model call, as `modelId` |
 | `session/set_config_option` | Changes `mode`, `model` or `effort`, as `configId` and `value`. The answer is the new `configOptions`. A level the model does not take is refused. |
@@ -335,5 +335,8 @@ When a turn stops for a limit, Umbra sends one of these as `agent_message_chunk`
 
 ### Shutdown
 
-When the editor closes stdin, Umbra cancels and closes every session and waits at most 10 seconds for
-them to stop their commands, MCP servers and containers.
+When the editor closes stdin, Umbra cancels and closes every session and waits at most 30 seconds for
+them to stop their commands, MCP servers and containers and to store themselves in memory. The wait
+covers the sessions that `session/close` closed earlier as well. A closing session runs the memory
+notes pass, which is one model call. A session whose notes pass did not finish before the process
+ended gets it later. See [Memory](memory.md#2-notes).

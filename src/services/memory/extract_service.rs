@@ -52,7 +52,22 @@ pub struct ExtractOutcome {
     /// Lines left out because they repeat an instruction to run something.
     pub rejected: usize,
     pub failed: bool,
+    /// True when the model call itself failed, so the session gets its notes pass again later.
+    pub call_failed: bool,
+    /// Why the pass failed, which is also written to the memory log.
+    pub error: Option<String>,
     pub calls: u32,
+}
+
+/// How a run of the notes pass over waiting sessions went.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct PendingOutcome {
+    /// The sessions whose notes pass finished.
+    pub sessions: usize,
+    /// The notes stored.
+    pub notes: usize,
+    /// Why the run stopped early: a model call failed, and the session it was for is still waiting.
+    pub error: Option<String>,
 }
 
 /// One parsed line.
@@ -141,8 +156,11 @@ pub fn extract(provider: &mut dyn Provider, ctx: &ExtractContext, messages: &[Me
     outcome.calls += 1;
     let reply = match provider.complete(&request, &[]) {
         Ok(response) => response.content,
-        Err(_) => {
+        Err(error) => {
             outcome.failed = true;
+            outcome.call_failed = true;
+            outcome.error = Some(format!("the model call failed: {}", error.message.trim()));
+            log_failure(ctx.session_id, outcome.error.as_deref().unwrap_or(""));
             record(ctx.store, &outcome);
             return Ok(outcome);
         }
@@ -150,6 +168,11 @@ pub fn extract(provider: &mut dyn Provider, ctx: &ExtractContext, messages: &[Me
     let (lines, skipped, failed) = parse_lines(&reply);
     outcome.skipped_lines = skipped;
     outcome.failed = failed;
+    if failed {
+        let start: String = reply.trim().chars().take(200).collect();
+        outcome.error = Some(format!("the reply had no note line and was not NONE: {start}"));
+        log_failure(ctx.session_id, outcome.error.as_deref().unwrap_or(""));
+    }
     for line in lines {
         store_line(provider, ctx, &line, &mut outcome)?;
     }
@@ -227,17 +250,22 @@ fn compare(provider: &mut dyn Provider, old: &str, new: &str) -> String {
     ["repeats", "changes", "ends", "unrelated"].into_iter().find(|label| reply.contains(label)).unwrap_or("unrelated").to_string()
 }
 
-/// Runs the notes pass over every indexed session that has not had one, oldest first, and returns
-/// how many sessions it read and how many notes it stored. This is how sessions that ended before
-/// the pass could run, or ended in a process that had no model, get their notes later.
+/// Runs the notes pass over the indexed sessions that have not had one, oldest first, up to
+/// `limit` of them. This is how sessions whose pass failed, or that ended in a process that had
+/// no model, get their notes later. A session whose model call fails stays waiting, and the run
+/// stops there, because the next call would most likely fail the same way.
 /// @param provider - the model
 /// @param store - the memory store
 /// @param vectors - true to store vectors with the notes
 /// @param skip_id - a session to leave for later, such as the running one
 /// @param rule_check - run the rule check over the new pinnable notes
-pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors: bool, skip_id: &str, rule_check: bool) -> Result<(usize, usize)> {
-    let (mut sessions, mut notes) = (0, 0);
+/// @param limit - the most sessions to read
+pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors: bool, skip_id: &str, rule_check: bool, limit: usize) -> Result<PendingOutcome> {
+    let mut done = PendingOutcome::default();
     for (session, journal) in store.sessions_to_extract()? {
+        if done.sessions >= limit {
+            break;
+        }
         if session.id == skip_id || journal.is_empty() {
             continue;
         }
@@ -245,11 +273,35 @@ pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors
         let messages: Vec<Message> = messages.into_iter().map(|(_, m)| m).collect();
         let ctx = ExtractContext { store, vectors, project: &session.project, session_id: &session.id, rule_check };
         let outcome = extract(provider, &ctx, &messages)?;
+        if outcome.call_failed {
+            done.error = Some(format!("session {}: {}", session.id, outcome.error.unwrap_or_default()));
+            break;
+        }
         store.mark_extracted(&session.id, &super::today())?;
-        sessions += 1;
-        notes += outcome.stored;
+        done.sessions += 1;
+        done.notes += outcome.stored;
     }
-    Ok((sessions, notes))
+    Ok(done)
+}
+
+/// Appends one line to `~/.umbra/logs/memory.log` saying which session's notes pass failed and
+/// why. A log that cannot be written is ignored, because memory never stops a session.
+/// @param session_id - the session the pass read
+/// @param reason - why it failed
+pub fn log_failure(session_id: &str, reason: &str) {
+    use std::io::Write;
+    let folder = crate::utils::paths::umbra_home().join("logs");
+    let _ = std::fs::create_dir_all(&folder);
+    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(folder.join("memory.log")) else { return };
+    let reason = reason.replace(['\n', '\r'], " ");
+    let _ = writeln!(file, "{} notes pass failed for session {session_id}: {reason}", log_time());
+}
+
+/// The current time as `YYYY-MM-DD HH:MM:SS` in UTC, for the memory log.
+fn log_time() -> String {
+    let seconds = crate::services::agent_service::now_seconds() as u64;
+    let clock = seconds % 86_400;
+    format!("{} {:02}:{:02}:{:02}", crate::utils::dates::day_string(seconds as f64), clock / 3600, clock % 3600 / 60, clock % 60)
 }
 
 /// Adds the pass's counts to the store's stats.

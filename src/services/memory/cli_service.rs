@@ -201,7 +201,8 @@ fn extract(store: &MemoryStore, cwd: &Path, extra: &[std::path::PathBuf]) -> Res
     let mut provider = crate::services::providers::create_provider(&full, &full.model)?;
     provider.set_reply_kind(crate::services::providers::ReplyKind::Summary);
     let vectors = full.memory.vectors != "off" && store.embedding_works();
-    let (sessions, notes) = super::extract_service::extract_pending(provider.as_mut(), store, vectors, "", full.memory.rule_check)?;
+    let pending = super::extract_service::extract_pending(provider.as_mut(), store, vectors, "", full.memory.rule_check, usize::MAX)?;
+    let (sessions, notes) = (pending.sessions, pending.notes);
     let (checked, rules) = if full.memory.rule_check { super::rule_check_service::check_pending(provider.as_mut(), store, vectors, usize::MAX)? } else { (0, 0) };
     if notes > 0 || checked > 0 {
         store.compact()?;
@@ -209,6 +210,10 @@ fn extract(store: &MemoryStore, cwd: &Path, extra: &[std::path::PathBuf]) -> Res
     println!("Read {sessions} session(s) and stored {notes} candidate note(s).");
     if full.memory.rule_check {
         println!("Checked {checked} pinnable note(s): {rules} standing rule(s), {} made project facts.", checked - rules);
+    }
+    if let Some(error) = &pending.error {
+        println!("Stopped early. The notes pass for {error}. That session and the ones after it are still waiting.");
+        return Ok(1);
     }
     Ok(0)
 }

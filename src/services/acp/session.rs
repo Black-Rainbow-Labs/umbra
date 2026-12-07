@@ -50,6 +50,9 @@ pub struct ServerShared {
     pub args: AcpArgs,
     pub shows: ClientShows,
     pub sessions: Mutex<HashMap<String, SessionHandle>>,
+    /// The threads of sessions that `session/close` closed. Each one may still be storing its
+    /// session in memory and running the notes pass, so the server waits for them before it exits.
+    pub closing: Mutex<Vec<JoinHandle<()>>>,
 }
 
 /// Starts a session thread and hands it the request that opens the session: `session/new`,

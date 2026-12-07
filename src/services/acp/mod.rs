@@ -33,8 +33,9 @@ use wire::{error_from, RpcError, Wire, INVALID_PARAMS, INVALID_REQUEST, METHOD_N
 /// The ACP version Umbra speaks.
 pub const PROTOCOL_VERSION: u64 = 1;
 
-/// How long the sessions get to stop once the editor closes stdin.
-const SHUTDOWN_WAIT: Duration = Duration::from_secs(10);
+/// How long the sessions get to stop once the editor closes stdin. A closing session runs its
+/// memory notes pass, which is one model call and can take this long on a slow local model.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(30);
 
 /// Serves ACP on stdin and stdout until the editor closes stdin. Returns the exit code.
 /// @param args - the `umbra acp` options
@@ -121,7 +122,7 @@ impl Server {
     fn initialize(&mut self, params: &Value) -> Value {
         let capabilities = &params["clientCapabilities"];
         let shows = ClientShows { notices: capabilities["session"]["notices"].is_object() };
-        self.shared = Some(Arc::new(ServerShared { wire: self.wire.clone(), args: self.args.clone(), shows, sessions: Mutex::new(Default::default()) }));
+        self.shared = Some(Arc::new(ServerShared { wire: self.wire.clone(), args: self.args.clone(), shows, sessions: Mutex::new(Default::default()), closing: Mutex::new(Vec::new()) }));
         let mut methods = vec![json!({ "id": "umbra-config", "name": "Use Umbra's configured model", "description": "Uses the model in ~/.umbra/config.toml or the -m option, with ANTHROPIC_API_KEY, your Claude Code login, another provider's API key, or a local model server", "type": "agent" })];
         // `auth.terminal` is the protocol's flag; `_meta["terminal-auth"]` is the older one some
         // clients still send, which also wants the whole command line in the method's `_meta`.
@@ -188,8 +189,9 @@ impl Server {
         }
     }
 
-    /// After stdin closes: cancels and closes every session and waits a while for them to stop
-    /// their commands, MCP servers and containers.
+    /// After stdin closes: cancels and closes every session, and waits a while for them and for
+    /// the sessions `session/close` already closed to stop their commands, MCP servers and
+    /// containers and to finish their memory notes pass.
     fn shutdown(&mut self) {
         self.wire.abandon_pending();
         let Some(shared) = &self.shared else { return };
@@ -198,8 +200,10 @@ impl Server {
             handle.shared.cancel.store(true, Ordering::SeqCst);
             let _ = handle.sender.send(Command::Close);
         }
+        let mut threads: Vec<_> = handles.into_iter().map(|h| h.thread).collect();
+        threads.append(&mut shared.closing.lock().unwrap_or_else(|e| e.into_inner()));
         let deadline = Instant::now() + SHUTDOWN_WAIT;
-        while handles.iter().any(|h| !h.thread.is_finished()) && Instant::now() < deadline {
+        while threads.iter().any(|t| !t.is_finished()) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -270,14 +274,19 @@ fn list(params: &Value) -> Value {
 }
 
 /// Answers `session/close`: cancels the session's turn, and its thread stops the environment and
-/// the MCP servers and ends.
+/// the MCP servers, runs the memory notes pass and ends. The thread is kept so the server waits
+/// for it when stdin closes.
 /// @param shared - the server's shared state
 /// @param params - the session id
 fn close(shared: &ServerShared, params: &Value) -> Result<Value, RpcError> {
     let session_id = params["sessionId"].as_str().unwrap_or("");
-    if let Some(handle) = shared.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id) {
+    let removed = shared.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
+    if let Some(handle) = removed {
         handle.shared.cancel.store(true, Ordering::SeqCst);
         let _ = handle.sender.send(Command::Close);
+        let mut closing = shared.closing.lock().unwrap_or_else(|e| e.into_inner());
+        closing.retain(|t| !t.is_finished());
+        closing.push(handle.thread);
     }
     Ok(json!({}))
 }

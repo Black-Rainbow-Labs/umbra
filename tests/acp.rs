@@ -347,6 +347,32 @@ fn cancel_stops_a_command_and_a_model_call_and_the_session_carries_on() {
 }
 
 #[test]
+fn closing_a_session_runs_its_notes_pass_to_the_end() {
+    let s = Scratch::new("acp-close-notes");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    s.write("home/.umbra/config.toml", "[memory]\nenabled = true\nvectors = \"off\"\nextract = \"on_close\"\n");
+    let note = "convention | project | Money is kept as integer cents in this repository. | money, cents";
+    // The notes pass builds a provider of its own, which replays the script from its first reply,
+    // so the one reply is the answer to the prompt and the reply to the notes call. The wait makes
+    // the notes call check the session's cancel flag, which `session/close` sets.
+    let model = replay_model(&s, "notes.json", &json!([{ "content": note, "sleep_ms": 300 }]));
+    let record = slash(&s.path("record.jsonl"));
+    let memory_on = [("UMBRA_MEMORY", "1"), ("UMBRA_REPLAY_RECORD", record.as_str())];
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "--yolo"], &memory_on);
+    editor.initialize();
+    let session = editor.new_session(&work);
+    let answer = editor.call("session/prompt", prompt(&session, "In this repository money is integer cents, always."));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    let closed = editor.call("session/close", json!({ "sessionId": session }));
+    assert_eq!(closed["result"], json!({}));
+    editor.finish();
+    let stats = common::run_umbra_with(&s.path("home"), &["memory", "--cwd", &slash(&work), "stats"], &memory_on, "");
+    let stats = String::from_utf8_lossy(&stats.stdout).to_string();
+    assert!(stats.contains("extract_failures       0") && stats.contains("extract_notes          1"), "{stats}\n{:?}", recorded_requests(&s.path("record.jsonl")));
+}
+
+#[test]
 fn a_session_continues_in_another_process_with_resume_and_load() {
     let s = Scratch::new("acp-resume");
     let work = s.path("work");
