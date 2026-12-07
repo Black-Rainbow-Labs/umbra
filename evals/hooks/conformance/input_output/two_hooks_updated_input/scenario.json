@@ -1,0 +1,65 @@
+{
+  "id": "two_hooks_updated_input",
+  "group": "input_output",
+  "title": "when two hooks replace the input, the first in configuration order wins",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "updated_input": {
+          "command": "echo first > first.txt"
+        }
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "h2",
+      "behavior": {
+        "updated_input": {
+          "command": "echo second > second.txt"
+        }
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo original > original.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "first.txt"
+    },
+    {
+      "type": "file",
+      "path": "second.txt",
+      "absent": true
+    },
+    {
+      "type": "file",
+      "path": "original.txt",
+      "absent": true
+    },
+    {
+      "type": "completed"
+    }
+  ],
+  "repeat": 5
+}

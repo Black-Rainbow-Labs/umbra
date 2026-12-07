@@ -10,7 +10,8 @@ mod utils;
 use clap::Parser;
 
 use cli::{Cli, Command, McpArgs};
-use services::{acp, cli_service, inspect_service, run_service, session_service, setup_service, update_service};
+use models::telemetry::Launch;
+use services::{acp, cli_service, inspect_service, run_service, session_service, setup_service, telemetry, update_service};
 
 /// The stack of the thread Umbra runs on in a static musl build.
 #[cfg(target_env = "musl")]
@@ -35,6 +36,7 @@ fn main() {
 fn run_main() {
     let cli = Cli::parse();
     update_service::remove_old_binary();
+    start_telemetry(&cli);
     let result = match cli.command {
         None => run_service::run_task(&cli.run),
         Some(Command::Run(args)) => run_service::run_task(&args),
@@ -55,12 +57,55 @@ fn run_main() {
         Some(Command::Acp(args)) => acp::serve(&args),
         Some(Command::Setup(args)) => setup_service::run_setup(&args),
         Some(Command::Memory(args)) => services::memory::cli_service::memory_command(&args),
+        Some(Command::Hooks(args)) => services::hooks::cli_service::hooks_command(&args),
     };
+    telemetry::finish();
     match result {
         Ok(code) => std::process::exit(code),
         Err(error) => {
             eprintln!("umbra: {error:#}");
             std::process::exit(2);
         }
+    }
+}
+
+/// The subcommand's name, as the usage statistics count it.
+/// @param command - the parsed subcommand, or None for a run
+fn command_name(command: Option<&Command>) -> &'static str {
+    let name = match command {
+        None | Some(Command::Run(_)) => "run",
+        Some(Command::Skills(_)) => "skills",
+        Some(Command::Instructions(_)) => "instructions",
+        Some(Command::Commands(_)) => "commands",
+        Some(Command::Mcp(_)) => "mcp",
+        Some(Command::Config(_)) => "config",
+        Some(Command::Models(_)) => "models",
+        Some(Command::Session(_)) => "session",
+        Some(Command::Update(_)) => "update",
+        Some(Command::Prompt(_)) => "prompt",
+        Some(Command::Sessions(_)) => "sessions",
+        Some(Command::Resume(_)) => "resume",
+        Some(Command::Export(_)) => "export",
+        Some(Command::Acp(_)) => "acp",
+        Some(Command::Setup(_)) => "setup",
+        Some(Command::Memory(_)) => "memory",
+        Some(Command::Hooks(_)) => "hooks",
+    };
+    telemetry::features::subcommand(name)
+}
+
+/// Starts the anonymous usage statistics for this process: interactive when a person is at a
+/// terminal and the command is not `acp`, else headless. `telemetry.enabled` is read from the
+/// config files of the folder Umbra started in; a config that does not load sends nothing.
+/// `UMBRA_TEST_CRASH` makes the process panic once telemetry has started, which the crash test uses.
+/// @param cli - the parsed command line
+fn start_telemetry(cli: &Cli) {
+    let at_terminal = std::io::IsTerminal::is_terminal(&std::io::stdin());
+    let launch = if at_terminal && !matches!(cli.command, Some(Command::Acp(_))) { Launch::Interactive } else { Launch::Headless };
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let enabled = repositories::config_repository::load_config(&utils::paths::project_root(&cwd), &[]).map(|c| c.telemetry.enabled).unwrap_or(false);
+    telemetry::start(launch, command_name(cli.command.as_ref()), enabled);
+    if std::env::var_os("UMBRA_TEST_CRASH").is_some() {
+        panic!("UMBRA_TEST_CRASH is set");
     }
 }

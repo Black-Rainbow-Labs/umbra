@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "pre_tool_use", "name": "protect generated files", "tool": "bash|edit", "run": ["node", ".hooks/guard-generated.mjs"], "timeout": 30 }
+  ]
+}

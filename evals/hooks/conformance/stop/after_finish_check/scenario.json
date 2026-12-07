@@ -1,0 +1,53 @@
+{
+  "id": "after_finish_check",
+  "group": "stop",
+  "title": "stop hooks run only after Umbra's finish check has nothing to ask",
+  "prompt": "Run the scripted task.",
+  "agents": [
+    "umbra"
+  ],
+  "hooks": [
+    {
+      "event": "stop",
+      "name": "h1",
+      "behavior": {
+        "block_until_count": 1,
+        "reason": "STOP-AFTER-FINISH-CHECK"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo \"x = 1\" > changed.py"
+        }
+      ]
+    },
+    {
+      "text": "first answer"
+    },
+    {
+      "text": "second answer"
+    },
+    {
+      "text": "third answer"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_after_requests",
+      "hook": "h1",
+      "min_main": 3
+    },
+    {
+      "type": "request_text",
+      "text": "STOP-AFTER-FINISH-CHECK",
+      "where": "last_main"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

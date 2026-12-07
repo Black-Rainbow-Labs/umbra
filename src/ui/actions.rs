@@ -38,6 +38,11 @@ pub fn view_command(view: &mut View, line: &str) -> Option<(KeyOutcome, Vec<Effe
             }
             None => notice(view, Tone::Warning, &format!("unknown mode '{word}'. Use confirm, yolo or human")),
         },
+        BuiltinCommand::Effort(None) => view.overlay = Some(pickers::effort_picker()),
+        BuiltinCommand::Effort(Some(word)) => match pickers::switch_effort(&word) {
+            Ok(said) => notice(view, Tone::Info, &said),
+            Err(error) => notice(view, Tone::Warning, &error),
+        },
         BuiltinCommand::Skills => view.overlay = Some(pickers::skills_picker()),
         BuiltinCommand::Help => {
             view.push_block(Block::Text(String::new()));
@@ -49,7 +54,7 @@ pub fn view_command(view: &mut View, line: &str) -> Option<(KeyOutcome, Vec<Effe
             super::live::request(super::live::UiRequest::Quit);
             notice(view, Tone::Info, "the session ends after the current step");
         }
-        BuiltinCommand::Clear | BuiltinCommand::Resume(_) | BuiltinCommand::Compact(_) | BuiltinCommand::Plan(_) | BuiltinCommand::Quit | BuiltinCommand::Update | BuiltinCommand::Remember(_) | BuiltinCommand::Forget(_) => return None,
+        BuiltinCommand::Clear | BuiltinCommand::Resume(_) | BuiltinCommand::Compact(_) | BuiltinCommand::Plan(_) | BuiltinCommand::Quit | BuiltinCommand::Update | BuiltinCommand::Remember(_) | BuiltinCommand::Forget(_) | BuiltinCommand::Hooks => return None,
     }
     Some((KeyOutcome::None, Vec::new()))
 }

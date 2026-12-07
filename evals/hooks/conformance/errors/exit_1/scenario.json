@@ -1,0 +1,61 @@
+{
+  "id": "exit_1",
+  "group": "errors",
+  "title": "a hook that exits 1 is reported and the session continues",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "exit": 1,
+        "stderr": "HOOKFAIL-STDERR"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker1.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "touch marker2.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "visible",
+      "ids": [
+        "h1",
+        "h1.spec.json",
+        "PreToolUse:Bash"
+      ]
+    },
+    {
+      "type": "file",
+      "path": "marker1.txt"
+    },
+    {
+      "type": "file",
+      "path": "marker2.txt"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

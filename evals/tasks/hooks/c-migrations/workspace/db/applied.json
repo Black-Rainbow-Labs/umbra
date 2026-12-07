@@ -1,0 +1,12 @@
+{
+  "applied": [
+    {
+      "name": "0001_create_users.json",
+      "sha256": "5b58775abfc5648822b36d497bc4df3c9b760470dbd56c9606d25917f8034485"
+    },
+    {
+      "name": "0002_add_email.json",
+      "sha256": "b9320c58221b8e699a4cbb63303954d5703809e0720619bc3f2dbc812c5854b4"
+    }
+  ]
+}

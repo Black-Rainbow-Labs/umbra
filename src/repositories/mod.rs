@@ -2,6 +2,7 @@
 
 pub mod command_repository;
 pub mod config_repository;
+pub mod hook_repository;
 pub mod instruction_repository;
 pub mod journal_codec;
 pub mod journal_repository;
@@ -11,6 +12,7 @@ pub mod plan_repository;
 pub mod scratch_repository;
 pub mod session_repository;
 pub mod skill_repository;
+pub mod telemetry_repository;
 pub mod trajectory_repository;
 
 use std::path::PathBuf;

@@ -34,6 +34,9 @@ pub struct SessionShared {
     pub models: Mutex<Vec<String>>,
     /// True in the `plan` mode: the next prompt is planned before it is done.
     pub plan: AtomicBool,
+    /// The effort setting (`default` when none) and the levels the model in use takes, each with
+    /// what it sends, for the editor's effort option.
+    pub effort: Mutex<(String, Vec<(String, String)>)>,
 }
 
 impl SessionShared {
@@ -41,7 +44,7 @@ impl SessionShared {
     /// @param id - the session id
     /// @param mode - the mode it starts in
     pub fn new(id: &str, mode: Mode) -> Self {
-        SessionShared { id: id.to_string(), mode: Mutex::new(mode), cancel: Arc::new(AtomicBool::new(false)), always: Mutex::new(HashSet::new()), model: Mutex::new(String::new()), models: Mutex::new(Vec::new()), plan: AtomicBool::new(false) }
+        SessionShared { id: id.to_string(), mode: Mutex::new(mode), cancel: Arc::new(AtomicBool::new(false)), always: Mutex::new(HashSet::new()), model: Mutex::new(String::new()), models: Mutex::new(Vec::new()), effort: Mutex::new((String::new(), Vec::new())), plan: AtomicBool::new(false) }
     }
 
     /// True in the `plan` mode.
@@ -234,6 +237,9 @@ impl AgentEvents for AcpEvents {
 
     /// In confirm mode, asks the editor about each action that may not run without asking.
     fn confirm(&mut self, actions: &[Action]) -> Option<Decision> {
+        if self.shared.mode() == Mode::Refuse {
+            return Some(crate::services::interaction_service::refuse_unless_whitelisted(actions, |action| self.allowed_without_asking(action)));
+        }
         if self.shared.mode() != Mode::Confirm {
             return Some(Decision::Run);
         }

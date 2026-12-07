@@ -39,6 +39,9 @@ use crate::utils::screen;
 use crate::utils::status_bar::Phase;
 use crate::utils::interrupt;
 use crate::utils::paths::{absolute_path, project_root, umbra_home};
+use super::hooks::setup::session_hooks;
+use super::hooks::trust::TrustMode;
+use super::hooks::HookSession;
 
 /// Loads the config and applies the options every subcommand shares.
 /// @param common - the shared options
@@ -69,6 +72,9 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
     if config.model.is_empty() {
         config.model = std::env::var("UMBRA_MODEL").unwrap_or_default();
     }
+    if let Some(effort) = &common.effort {
+        config.effort = crate::models::effort::parse_setting(effort).map_err(|e| anyhow::anyhow!(e))?;
+    }
     if common.text {
         config.action_format = ActionFormat::Text;
     }
@@ -86,6 +92,9 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
     }
     config.skills.enabled &= !common.no_skills;
     config.instructions.enabled &= !common.no_instructions;
+    config.hooks.enabled &= !common.no_hooks;
+    config.hooks.trust_this_run = common.trust_project_hooks;
+    config.hooks.extra_files = common.config.clone();
     disable_sources(config, &common.no_source)
 }
 
@@ -112,7 +121,7 @@ fn disable_sources(config: &mut UmbraConfig, names: &[String]) -> Result<()> {
 /// @param args - the run options
 fn apply_run_args(config: &mut UmbraConfig, args: &RunArgs) -> Result<()> {
     if let Some(mode) = &args.mode {
-        config.mode = serde_json::from_value(json!(mode)).with_context(|| format!("unknown mode '{mode}'. Use confirm, yolo or human"))?;
+        config.mode = serde_json::from_value(json!(mode)).with_context(|| format!("unknown mode '{mode}'. Use confirm, yolo, human or refuse"))?;
     }
     if args.yolo {
         config.mode = Mode::Yolo;
@@ -177,8 +186,8 @@ pub fn run_task(args: &RunArgs) -> Result<i32> {
     crate::ui::highlight::set_enabled(config.syntax_highlight);
     enable_status_bar(config.status_bar);
     let interaction = Interaction::new(config.mode, &config.whitelist_actions, config.confirm_exit);
-    if !interaction.interactive && config.mode != Mode::Yolo {
-        bail!("stdin is not a terminal, so Umbra cannot ask before running commands. Pass --yolo to run without asking");
+    if !interaction.interactive && !matches!(config.mode, Mode::Yolo | Mode::Refuse) {
+        bail!("stdin is not a terminal, so Umbra cannot ask before running commands. Pass --yolo to run without asking, or --mode refuse to refuse every command");
     }
     // Before the prompt, so a task is never asked for and then dropped because no model can run it.
     // `umbra resume` with no model configured waits for the picker: the chosen session names the
@@ -303,6 +312,8 @@ pub fn restart_args(args: &RunArgs, session: Option<&str>) -> Vec<String> {
     flag(args.common.text, "--text");
     flag(args.common.no_mcp, "--no-mcp");
     flag(args.common.no_memory, "--no-memory");
+    flag(args.common.no_hooks, "--no-hooks");
+    flag(args.common.trust_project_hooks, "--trust-project-hooks");
     flag(args.common.no_skills, "--no-skills");
     flag(args.common.no_instructions, "--no-instructions");
     let mut pair = |name: &str, value: Option<String>| if let Some(value) = value { argv.extend([name.to_string(), value]) };
@@ -488,7 +499,7 @@ fn share_with_view(config: &UmbraConfig, cwd: &Path, context: &RunContext, mcp: 
     live::set_mcp_origins(context.mcp_servers.iter().map(|d| (d.name.clone(), d.origin.display().to_string())).collect());
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
     let mode = serde_json::to_value(config.mode).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
-    live::set_header(HeaderInfo { version: env!("CARGO_PKG_VERSION").into(), model: super::providers::resolve_model(config, &config.model), folder: display_folder(&cwd.to_string_lossy(), home.as_deref()), cwd: cwd.to_path_buf(), mode, skills: context.skills.len(), mcp_enabled: config.mcp.enabled, reveal_from: None });
+    live::set_header(HeaderInfo { version: env!("CARGO_PKG_VERSION").into(), model: super::providers::resolve_model(config, &config.model), folder: display_folder(&cwd.to_string_lossy(), home.as_deref()), cwd: cwd.to_path_buf(), mode, effort: super::providers::effort::shown_level(config, &config.model), skills: context.skills.len(), mcp_enabled: config.mcp.enabled, reveal_from: None });
     usage_service::start(config, &config.model);
 }
 
@@ -683,7 +694,8 @@ pub fn print_prompt(args: &PromptArgs) -> Result<()> {
         config.model = "replay/none".into();
     }
     let context = load_run_context(&config, &discovery_context(&config, &cwd));
-    let task = expand_slash_command(&args.task_words.join(" "), &context);
+    let given = args.task.clone().unwrap_or_else(|| args.task_words.join(" "));
+    let task = expand_slash_command(&given, &context);
     let interaction = Interaction::new(Mode::Yolo, &[], false);
     let session = AgentSession { session: SessionInfo::default(), trajectory_path: PathBuf::new(), need_provider: false, events: Box::new(NoEvents), mcp: None };
     let agent = build_agent(config, &cwd, &context, interaction, session)?;
@@ -727,7 +739,11 @@ pub fn build_agent(mut config: UmbraConfig, cwd: &Path, context: &RunContext, in
     vars["unattended"] = json!(interaction.unattended);
     vars["provider_kind"] = provider.describe()["provider"].clone();
     let config_record = json!({ "agent": { "mode": config.mode, "action_format": config.action_format, "step_limit": config.step_limit, "cost_limit": config.cost_limit, "compaction": config.compaction }, "model": provider.describe(), "environment": environment.describe(), "mcp_servers": mcp.connected(), "skills": context.skills.len(), "instruction_files": context.instructions.iter().map(|i| i.path.display().to_string()).collect::<Vec<_>>() });
-    Ok(Agent::new(AgentParts { config, provider, environment, mcp, interaction, context: context.clone(), vars, trajectory_path: run.trajectory_path, config_record, cwd: cwd.to_path_buf(), session: run.session, events: run.events }))
+    let run_mode = if !interaction.interactive && !interaction.unattended { "acp" } else if interaction.interactive { "terminal" } else { "print" };
+    let trust = if config.hooks.trust_this_run { TrustMode::TrustThisRun } else if at_terminal { TrustMode::Ask } else { TrustMode::Skip };
+    let hook_session = HookSession { session_id: run.session.id.clone(), project_dir: project_root(cwd), transcript_path: run.trajectory_path.clone(), run_mode: run_mode.into() };
+    let hooks = session_hooks(&config, cwd, hook_session, trust);
+    Ok(Agent::new(AgentParts { config, provider, environment, mcp, interaction, context: context.clone(), vars, trajectory_path: run.trajectory_path, config_record, cwd: cwd.to_path_buf(), session: run.session, events: run.events, hooks }))
 }
 
 /// The MCP servers for an agent: the ones already started, or new ones. A run with no terminal

@@ -9,7 +9,7 @@ import { basePhases, planArmPhases } from "../services/planArm.mjs";
 export const EVALS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // EVAL_TASKS_DIR points the runner at another tasks folder, for a task being rewritten while a run uses this one.
 export const TASKS_DIR = process.env.EVAL_TASKS_DIR ? path.resolve(process.env.EVAL_TASKS_DIR) : path.join(EVALS_DIR, "tasks");
-const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory", "plan"];
+const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory", "hooks", "plan"];
 // Categories a default run leaves out and a run with --category runs: the plan tier (task-3158)
 // is measured on its own, so the 61 task suite stays the same 61 tasks.
 const OWN_RUN_CATEGORIES = ["plan"];
@@ -40,7 +40,8 @@ export function loadAllTasks(tasksDir = TASKS_DIR) {
 export function loadTask(dir, category) {
   const raw = readJson(path.join(dir, "task.json"));
   if (raw.id !== path.basename(dir)) throw new Error(`task id ${raw.id} does not match folder ${dir}`);
-  return { stepLimit: 60, timeoutSeconds: 300, largeFixtures: [], ...raw, category, dir };
+  const hooks = readJson(path.join(dir, "hooks.json"), null);
+  return { stepLimit: 60, timeoutSeconds: 300, largeFixtures: [], ...raw, category, dir, hooks, group: raw.group || null };
 }
 
 /**
@@ -58,7 +59,9 @@ export function selectTasks(tasks, filters) {
   // The memory category is left out of a default run and runs when it is named (task-2987).
   // A memory scenario E0 dropped runs only when it is named by id.
   const ownRun = (task) => OWN_RUN_CATEGORIES.includes(task.category) && filters.category !== task.category;
-  return tasks.filter((task) => !task.dropped && !ownRun(task)).filter((task) => (!task.excludeFromDefault || (task.category === "memory" && filters.category === "memory")) && (!filters.category || task.category === filters.category));
+  // The hooks tier is left out of a default run and runs when its category is named (task-3172).
+  const named = (task) => ["memory", "hooks"].includes(task.category) && filters.category === task.category;
+  return tasks.filter((task) => !task.dropped && !ownRun(task)).filter((task) => (!task.excludeFromDefault || named(task)) && (!filters.category || task.category === filters.category));
 }
 
 /**

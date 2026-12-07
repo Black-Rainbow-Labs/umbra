@@ -1,0 +1,7 @@
+{
+  "files": "src/",
+  "max_line": 100,
+  "deny_calls": ["unwrap(", "expect(", "panic!", "todo!", "unimplemented!", "println!", "eprintln!"],
+  "deny_numeric_casts": true,
+  "require_docs_on_pub": true
+}

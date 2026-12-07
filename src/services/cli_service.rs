@@ -56,7 +56,9 @@ pub fn config_command(args: &ConfigArgs) -> Result<i32> {
     }
 }
 
-/// Prints every setting in the schema: path, value, where it comes from and its help.
+/// Prints every setting in the schema: path, value, where it comes from and its help. Settings
+/// under a name, such as `providers.<name>.base_url`, are listed for each provider, named model
+/// and MCP server the config files define.
 /// @param prefix - only paths that start with this
 /// @param file - the file options
 /// @param as_json - print JSON
@@ -65,14 +67,13 @@ fn config_list(prefix: Option<&str>, file: &ConfigFileArgs, as_json: bool) -> Re
     let cwd = working_folder(&file.cwd)?;
     let (user, project) = (umbra_home().join("config.toml"), mcp_settings::project_file(&cwd));
     let mut rows = Vec::new();
-    for spec in settings().iter().filter(|s| !s.path.contains('*') && prefix.is_none_or(|p| s.path.starts_with(p))) {
-        let value = display_value(spec, current_value(&config, spec.path).as_ref());
-        let origin = match value_origin(spec.path, &user, &project) {
+    for (path, value, help) in list_entries(&config).into_iter().filter(|(path, _, _)| prefix.is_none_or(|p| path.starts_with(p))) {
+        let origin = match value_origin(&path, &user, &project) {
             Origin::Default => "default",
             Origin::User => "user",
             Origin::Project => "project",
         };
-        rows.push((spec.path, value, origin, spec.help));
+        rows.push((path, value, origin, help));
     }
     if as_json {
         let list: Vec<Value> = rows.iter().map(|(path, value, origin, help)| json!({ "key": path, "value": value, "from": origin, "help": help })).collect();
@@ -83,6 +84,37 @@ fn config_list(prefix: Option<&str>, file: &ConfigFileArgs, as_json: bool) -> Re
         println!("{path:<38} {:<24} {origin:<8} {help}", if value.is_empty() { "(empty)".to_string() } else { value });
     }
     Ok(0)
+}
+
+/// The settings `umbra config list` prints, as path, shown value and help: every setting without
+/// a name in it, then each provider's settings, each named model's settings and each MCP server
+/// in the config. A provider shows its kind, base URL and auth, and any other setting it sets.
+/// @param config - the merged config of the files
+fn list_entries(config: &UmbraConfig) -> Vec<(String, String, &'static str)> {
+    let shown = |spec: &crate::models::settings_schema::SettingSpec, path: &str| display_value(spec, current_value(config, path).as_ref());
+    let mut entries: Vec<(String, String, &'static str)> = settings().iter().filter(|s| !s.path.contains('*')).map(|spec| (spec.path.to_string(), shown(spec, spec.path), spec.help)).collect();
+    for name in config.providers.keys() {
+        for spec in settings().iter().filter(|s| s.path.starts_with("providers.*.")) {
+            let path = spec.path.replacen('*', name, 1);
+            let value = shown(spec, &path);
+            let anthropic = config.providers.get(name).is_some_and(|p| p.kind == "anthropic");
+            let always = ["providers.*.kind", "providers.*.base_url"].contains(&spec.path) || (anthropic && spec.path == "providers.*.auth");
+            if always || !value.is_empty() {
+                entries.push((path, value, spec.help));
+            }
+        }
+    }
+    for name in config.models.named.keys() {
+        for spec in settings().iter().filter(|s| s.path.starts_with("models.*.")) {
+            let path = spec.path.replacen('*', name, 1);
+            entries.push((path.clone(), shown(spec, &path), spec.help));
+        }
+    }
+    for (name, server) in &config.mcp_servers {
+        let target = server["command"].as_str().or_else(|| server["url"].as_str()).unwrap_or("").to_string();
+        entries.push((format!("mcp_servers.{name}"), target, "An MCP server defined in this config. `umbra mcp` lists every server found, from every file."));
+    }
+    entries
 }
 
 /// Prints one setting's value: a string as it is, anything else as JSON. A secret is masked.
@@ -115,6 +147,9 @@ fn config_set(key: &str, value: Option<&str>, file: &ConfigFileArgs) -> Result<i
         Some(text) => Some(parse_value(key, text)?),
         None => None,
     };
+    if let Some(Value::String(provider)) = parsed.as_ref().filter(|_| is_named_model_provider(key)) {
+        check_provider_name(provider, &files_config(file)?)?;
+    }
     let before = std::fs::read_to_string(&path).ok();
     write_changes(&path, &[(key.to_string(), parsed.clone())])?;
     if let Err(error) = files_config(file) {
@@ -129,6 +164,23 @@ fn config_set(key: &str, value: Option<&str>, file: &ConfigFileArgs) -> Result<i
         None => println!("{key} removed from {}", path.display()),
     }
     Ok(0)
+}
+
+/// Returns true for `models.<name>.provider`.
+/// @param key - the setting path
+fn is_named_model_provider(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('.').collect();
+    parts.len() == 3 && parts[0] == "models" && parts[2] == "provider"
+}
+
+/// Refuses a provider name that no `[providers.<name>]` in the config files defines.
+/// @param provider - the typed provider name
+/// @param config - the merged config of the files
+fn check_provider_name(provider: &str, config: &UmbraConfig) -> Result<()> {
+    if config.providers.contains_key(provider) {
+        return Ok(());
+    }
+    bail!("no provider named {provider}. Choose one of: {}", config.providers.keys().cloned().collect::<Vec<_>>().join(", "))
 }
 
 /// Turns typed text into a setting's value: the schema's parser when the setting has a spec,
@@ -166,7 +218,7 @@ pub fn list_models(args: &InspectArgs) -> Result<i32> {
     let (config, _) = super::run_service::prepare_config(&args.common)?;
     let known = crate::models::model_catalog::KNOWN_MODELS;
     if args.json {
-        let named: Vec<Value> = config.models.named.iter().map(|(name, m)| json!({ "name": name, "provider": m.provider, "model": m.model, "label": m.label })).collect();
+        let named: Vec<Value> = config.models.named.iter().map(|(name, m)| json!({ "name": name, "provider": m.provider, "model": m.model, "label": m.label, "problem": named_model_problem(&config, m) })).collect();
         let known: Vec<Value> = known.iter().map(|m| json!({ "label": m.label, "kind": m.kind, "model": m.model, "context_window": m.context_window })).collect();
         println!("{}", serde_json::to_string_pretty(&json!({ "default": config.model, "named": named, "listed": config.models.listed, "known": known }))?);
         return Ok(0);
@@ -174,8 +226,12 @@ pub fn list_models(args: &InspectArgs) -> Result<i32> {
     println!("default  {}", if config.model.is_empty() { "(none; run umbra setup)" } else { &config.model });
     if !config.models.named.is_empty() {
         println!("\nnamed models ([models.<name>] in the config)");
+        let width = config.models.named.keys().map(|name| name.chars().count()).max().unwrap_or(0).max(16);
         for (name, model) in &config.models.named {
-            println!("  {name:<16} {}/{}", model.provider, model.model);
+            match named_model_problem(&config, model) {
+                Some(problem) => println!("  {name:<width$} not usable: {problem}. Set it with umbra config set models.{name}.<provider|model> <value>"),
+                None => println!("  {name:<width$} {}/{}", model.provider, model.model),
+            }
         }
     }
     if !config.models.listed.is_empty() {
@@ -189,6 +245,17 @@ pub fn list_models(args: &InspectArgs) -> Result<i32> {
         println!("  {:<12} {:<10} {}", model.label, model.kind, model.model);
     }
     Ok(0)
+}
+
+/// Why a named model cannot be used: a missing provider or model, or a provider that no
+/// `[providers.<name>]` defines. None when it can be used.
+/// @param config - the merged config
+/// @param model - the named model
+fn named_model_problem(config: &UmbraConfig, model: &crate::models::config::NamedModel) -> Option<String> {
+    if let Some(problem) = model.problem() {
+        return Some(problem.to_string());
+    }
+    (!config.providers.contains_key(&model.provider)).then(|| format!("no provider named {}", model.provider))
 }
 
 /// Runs `umbra session` and its subcommands.
@@ -208,8 +275,12 @@ pub fn session_command(args: &SessionArgs) -> Result<i32> {
         SessionAction::Model { name } => (ControlRequest::Model { name: name.clone() }, format!("the model changes to {name} from the next model call")),
         SessionAction::Mode { mode } => match crate::ui::overlay::pickers::parse_mode(mode) {
             Some(_) => (ControlRequest::Mode { mode: mode.clone() }, format!("the mode changes to {mode} before the next model call")),
-            None => bail!("unknown mode '{mode}'. Use confirm, yolo or human"),
+            None => bail!("unknown mode '{mode}'. Use confirm, yolo, human or refuse"),
         },
+        SessionAction::Effort { level } => {
+            crate::models::effort::parse_setting(level).map_err(|e| anyhow::anyhow!(e))?;
+            (ControlRequest::Effort { level: level.clone() }, format!("the effort changes to {level} from the next model call"))
+        }
         SessionAction::Mcp { state, name } => {
             let on = match state.as_str() {
                 "on" | "enable" => true,
@@ -235,7 +306,8 @@ fn print_status(dir: &Path, as_json: bool) -> Result<i32> {
         println!("{}", serde_json::to_string_pretty(&state)?);
         return Ok(0);
     }
-    println!("session  {}\nfolder   {}\nmodel    {}\nmode     {}", state.id, state.cwd, state.model, state.mode);
+    let effort = if state.effort.is_empty() { "default" } else { state.effort.as_str() };
+    println!("session  {}\nfolder   {}\nmodel    {}\neffort   {effort}\nmode     {}", state.id, state.cwd, state.model, state.mode);
     if state.mcp.is_empty() {
         println!("mcp      none");
     }

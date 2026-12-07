@@ -62,6 +62,12 @@ impl DockerEnvironment {
 }
 
 impl Environment for DockerEnvironment {
+    /// Adds variables to the environment of every later command.
+    /// @param vars - the variables
+    fn add_env(&mut self, vars: &std::collections::BTreeMap<String, String>) {
+        self.config.env.extend(vars.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+
     /// Runs one command in the container.
     /// @param command - the shell command text
     fn execute(&mut self, command: &str) -> Observation {

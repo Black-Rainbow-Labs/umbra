@@ -1,0 +1,7 @@
+[
+  { "id": "P0001", "sku": "FUR-001", "name": "Pine Bookshelf", "category": "furniture", "price_cents": 8900, "stock": 14, "tags": ["storage", "wood"], "added": "2026-03-14" },
+  { "id": "P0002", "sku": "LIG-002", "name": "Brass Floor Lamp", "category": "lighting", "price_cents": 12450, "stock": 6, "tags": ["brass", "living"], "added": "2026-03-20" },
+  { "id": "P0003", "sku": "FUR-003", "name": "Folding Table", "category": "furniture", "price_cents": 5995, "stock": 31, "tags": ["folding", "kitchen"], "added": "2026-04-02" },
+  { "id": "P0004", "sku": "ACC-004", "name": "Cable Tray", "category": "accessories", "price_cents": 1850, "stock": 120, "tags": ["office"], "added": "2026-05-09" },
+  { "id": "P0005", "sku": "LIG-005", "name": "Clip Reading Light", "category": "lighting", "price_cents": 2200, "stock": 45, "tags": ["clip", "reading"], "added": "2026-06-21" }
+]

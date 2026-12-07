@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "post_tool_use", "name": "type check", "tool": "edit", "paths": ["src/*.ts"], "run": ["node", ".hooks/typecheck.mjs"], "timeout": 60 }
+  ]
+}

@@ -1,0 +1,197 @@
+{
+  "id": "persistent_one_process",
+  "group": "speed",
+  "title": "a persistent hook process starts once for 20 events",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "persistent": true
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 1"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 2"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 3"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 4"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 5"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 6"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 7"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 8"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 9"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 10"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 11"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 12"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 13"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 14"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 15"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 16"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 17"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 18"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 19"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo 20"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 20
+    },
+    {
+      "type": "hook_pids",
+      "hook": "h1",
+      "max_distinct": 1
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

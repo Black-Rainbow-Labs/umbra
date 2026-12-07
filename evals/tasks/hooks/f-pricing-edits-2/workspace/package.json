@@ -1,0 +1,1 @@
+{ "name": "pricing", "version": "1.0.0", "type": "module", "scripts": { "format": "node tools/format.mjs", "format:check": "node tools/format.mjs --check" } }

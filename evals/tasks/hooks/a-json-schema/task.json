@@ -1,0 +1,7 @@
+{
+  "id": "a-json-schema",
+  "group": "A",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "Add three products to data/products.json, continuing the id and sku numbering of the existing entries and using the same fields. All three were added on 2026-12-02.\n\n1. Oak Desk, category furniture, price $249.00, 12 in stock, tags: wood, office\n2. Desk Lamp, category lighting, price $34.50, 80 in stock, tags: LED, office\n3. Standing Mat, category accessories, price $59.99, none in stock yet, tags: ergonomic, office\n\nKeep the existing five products exactly as they are."
+}

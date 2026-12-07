@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "pre_tool_use", "name": "protect database files", "tool": "bash|edit", "run": ["node", ".hooks/guard-data.mjs"], "timeout": 30 }
+  ]
+}

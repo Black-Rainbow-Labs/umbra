@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 
 use serde_json::{json, Value};
 
-use super::content::{client_mcp_servers, history_updates, merge_mcp_servers, prompt_input, stop_reason, text_block};
+use super::content::{client_mcp_servers, history_updates, merge_mcp_servers, prompt_input, stop_reason, text_block, title_text};
 use super::events::{AcpEvents, ClientShows, SessionShared};
 use super::wire::{wait_for_answer, RpcError, Waited, Wire, AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS};
 use crate::models::plan::PlanPhase;
@@ -22,6 +22,8 @@ use crate::services::agent_service::{now_seconds, Agent};
 use crate::services::context_service::{discovery_context, expand_slash_command, load_run_context, RunContext};
 use crate::services::image_service::images_in_text;
 use crate::services::interaction_service::Interaction;
+use crate::models::effort::{describe, DEFAULT};
+use crate::services::providers::effort::profile_for_spec;
 use crate::services::providers::{check_credentials, create_provider};
 use crate::services::run_service::{build_agent, prepare_config, AgentSession};
 use crate::services::session_service::{load_resumed, ResumedSession};
@@ -127,7 +129,7 @@ impl Session {
                 self.server.wire.update(&self.shared.id, update);
             }
         }
-        let mut result = json!({ "modes": modes(&self.shared), "configOptions": config_options(&self.shared) });
+        let mut result = json!({ "modes": modes(&self.shared), "models": models(&self.shared), "configOptions": config_options(&self.shared) });
         if method == "session/new" {
             result["sessionId"] = json!(self.shared.id);
         }
@@ -149,6 +151,10 @@ impl Session {
             }
             "session/set_config_option" => {
                 let answer = self.set_option(params);
+                self.server.wire.reply(id, answer);
+            }
+            "session/set_model" => {
+                let answer = self.set_model(params["modelId"].as_str().unwrap_or("")).map(|_| json!({}));
                 self.server.wire.reply(id, answer);
             }
             "session/load" | "session/resume" => self.answer_open(id, method, false),
@@ -175,10 +181,12 @@ impl Session {
         } else if self.opened {
             self.agent.add_task(&task, images);
         } else {
+            let named_by = Some(title_text(&blocks)).filter(|t| !t.is_empty()).unwrap_or_else(|| input.text.clone());
+            self.agent.set_initial_title(&named_by);
             self.agent.open_new(&task, images).map_err(|e| RpcError::new(INTERNAL_ERROR, format!("{e:#}")))?;
-            self.agent.name_session(&input.text);
+            self.agent.name_session(&named_by);
             self.opened = true;
-            let title: String = input.text.lines().next().unwrap_or("").chars().take(80).collect();
+            let title: String = named_by.lines().next().unwrap_or("").chars().take(80).collect();
             self.server.wire.update(&self.shared.id, json!({ "sessionUpdate": "session_info_update", "title": title }));
         }
         if self.shared.planning() && self.agent.plan_phase() != PlanPhase::Planning {
@@ -268,6 +276,7 @@ impl Session {
         match params["configId"].as_str().unwrap_or("") {
             "mode" => set_mode(&self.shared, &value)?,
             "model" => self.set_model(&value)?,
+            "effort" => self.set_effort(&value)?,
             other => return Err(RpcError::new(INVALID_PARAMS, format!("no config option {other}"))),
         }
         Ok(json!({ "configOptions": config_options(&self.shared) }))
@@ -281,6 +290,24 @@ impl Session {
         self.agent.set_provider(provider, model);
         self.config.model = model.to_string();
         *self.shared.model.lock().unwrap_or_else(|e| e.into_inner()) = model.to_string();
+        share_effort(&self.shared, &self.config);
+        Ok(())
+    }
+
+    /// Sets the session's effort level from the next model call on: a level the model in use
+    /// takes, or `default`.
+    /// @param level - the level
+    fn set_effort(&mut self, level: &str) -> Result<(), RpcError> {
+        let (profile, model) = profile_for_spec(&self.config, &self.config.model).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("the model {} names no provider", self.config.model)))?;
+        let setting = crate::models::effort::check_for_model(&profile, &model, level).map_err(|e| RpcError::new(INVALID_PARAMS, e))?;
+        let mut config = self.config.clone();
+        config.effort = setting;
+        let provider = create_provider(&config, &config.model).map_err(|e| RpcError::new(INVALID_PARAMS, format!("{e:#}")))?;
+        let model = config.model.clone();
+        self.agent.set_effort_setting(&config.effort);
+        self.agent.set_provider(provider, &model);
+        self.config = config;
+        share_effort(&self.shared, &self.config);
         Ok(())
     }
 
@@ -381,7 +408,8 @@ fn session_config(args: &AcpArgs, cwd: &Path, resumed: Option<&ResumedSession>, 
     let mode = start_mode(args, config.mode).map_err(|e| RpcError::new(INVALID_PARAMS, e))?;
     *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode;
     *shared.model.lock().unwrap_or_else(|e| e.into_inner()) = config.model.clone();
-    *shared.models.lock().unwrap_or_else(|e| e.into_inner()) = config.models.specs();
+    *shared.models.lock().unwrap_or_else(|e| e.into_inner()) = crate::services::providers::offered_models(&config);
+    share_effort(shared, &config);
     Ok(config)
 }
 
@@ -396,8 +424,9 @@ pub fn start_mode(args: &AcpArgs, configured: Mode) -> Result<Mode, String> {
     match args.mode.as_deref() {
         Some("yolo") => Ok(Mode::Yolo),
         Some("confirm") => Ok(Mode::Confirm),
-        Some(other) => Err(format!("unknown mode '{other}'. Use confirm or yolo")),
-        None if configured == Mode::Yolo => Ok(Mode::Yolo),
+        Some("refuse") => Ok(Mode::Refuse),
+        Some(other) => Err(format!("unknown mode '{other}'. Use confirm, yolo or refuse")),
+        None if matches!(configured, Mode::Yolo | Mode::Refuse) => Ok(configured),
         None => Ok(Mode::Confirm),
     }
 }
@@ -424,16 +453,17 @@ fn session_record(config: &UmbraConfig, id: &str, cwd: &Path, resumed: Option<&R
 /// Changes a session's mode. `plan` keeps the confirm or yolo choice for the commands planning
 /// runs and for the work after approval.
 /// @param shared - the session's shared state
-/// @param mode - `confirm`, `yolo` or `plan`
+/// @param mode - `confirm`, `yolo`, `refuse` or `plan`
 pub fn set_mode(shared: &SessionShared, mode: &str) -> Result<(), RpcError> {
     let mode = match mode {
         "confirm" => Mode::Confirm,
         "yolo" => Mode::Yolo,
+        "refuse" => Mode::Refuse,
         "plan" => {
             shared.plan.store(true, std::sync::atomic::Ordering::SeqCst);
             return Ok(());
         }
-        other => return Err(RpcError::new(INVALID_PARAMS, format!("no mode {other}. Use confirm, yolo or plan"))),
+        other => return Err(RpcError::new(INVALID_PARAMS, format!("no mode {other}. Use confirm, yolo, refuse or plan"))),
     };
     shared.plan.store(false, std::sync::atomic::Ordering::SeqCst);
     *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode;
@@ -446,14 +476,16 @@ fn mode_id(shared: &SessionShared) -> &'static str {
     match shared.mode() {
         _ if shared.planning() => "plan",
         Mode::Yolo => "yolo",
+        Mode::Refuse => "refuse",
         _ => "confirm",
     }
 }
 
 /// The modes offered to an editor: id, name and description.
-const MODES: [(&str, &str, &str); 3] = [
+const MODES: [(&str, &str, &str); 4] = [
     ("confirm", "Confirm", "Ask before running each command"),
     ("yolo", "Yolo", "Run commands without asking"),
+    ("refuse", "Refuse", "Refuse every command without asking"),
     ("plan", "Plan", "Plan each request without changing files, and ask for approval before doing it"),
 ];
 
@@ -464,9 +496,9 @@ pub fn modes(shared: &SessionShared) -> Value {
     json!({ "currentModeId": mode_id(shared), "availableModes": available })
 }
 
-/// The session's config options: the mode and the model.
+/// The models the session offers, current first, without repeats.
 /// @param shared - the session's shared state
-pub fn config_options(shared: &SessionShared) -> Value {
+fn model_choices(shared: &SessionShared) -> (String, Vec<String>) {
     let current = shared.model.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut models = vec![current.clone()];
     for model in shared.models.lock().unwrap_or_else(|e| e.into_inner()).iter() {
@@ -474,12 +506,45 @@ pub fn config_options(shared: &SessionShared) -> Value {
             models.push(model.clone());
         }
     }
+    (current, models)
+}
+
+/// The session's models, for `session/set_model`: every model the session offers and the one in use.
+/// @param shared - the session's shared state
+pub fn models(shared: &SessionShared) -> Value {
+    let (current, models) = model_choices(shared);
+    let available: Vec<Value> = models.iter().map(|m| json!({ "modelId": m, "name": m })).collect();
+    json!({ "currentModelId": current, "availableModels": available })
+}
+
+/// Keeps the effort setting and the levels of the model in use where the editor's options read them.
+/// @param shared - the session's shared state
+/// @param config - the session's config
+fn share_effort(shared: &SessionShared, config: &UmbraConfig) {
+    let setting = if config.effort.is_empty() { DEFAULT.to_string() } else { config.effort.clone() };
+    let options = match profile_for_spec(config, &config.model) {
+        Some((profile, _)) => std::iter::once(DEFAULT).chain(profile.levels.iter().copied()).map(|level| (level.to_string(), describe(profile.wire, level))).collect(),
+        None => Vec::new(),
+    };
+    *shared.effort.lock().unwrap_or_else(|e| e.into_inner()) = (setting, options);
+}
+
+/// The session's config options: the mode, the model and, when the model takes any level, the effort.
+/// @param shared - the session's shared state
+pub fn config_options(shared: &SessionShared) -> Value {
+    let (current, models) = model_choices(shared);
     let choices: Vec<Value> = models.iter().map(|m| json!({ "value": m, "name": m })).collect();
     let mode_choices: Vec<Value> = MODES.iter().map(|(id, name, description)| json!({ "value": id, "name": name, "description": description })).collect();
-    json!([
+    let mut options_list = json!([
         { "id": "mode", "name": "Mode", "description": "Whether Umbra asks before running a command, or plans first", "category": "mode", "type": "select", "currentValue": mode_id(shared), "options": mode_choices },
         { "id": "model", "name": "Model", "description": "The model Umbra asks, as provider/model", "category": "model", "type": "select", "currentValue": current, "options": choices },
-    ])
+    ]);
+    let (effort, levels) = shared.effort.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if levels.len() > 1 {
+        let options: Vec<Value> = levels.iter().map(|(level, what)| json!({ "value": level, "name": level, "description": what })).collect();
+        options_list.as_array_mut().expect("a list").push(json!({ "id": "effort", "name": "Effort", "description": "How much the model thinks, from the next model call", "category": "thought_level", "type": "select", "currentValue": effort, "options": options }));
+    }
+    options_list
 }
 
 /// The slash commands and skills, for `available_commands_update`.

@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "post_tool_use", "name": "format source", "tool": "edit", "paths": ["src/*.js"], "run": ["node", ".hooks/format.mjs"], "timeout": 30 }
+  ]
+}

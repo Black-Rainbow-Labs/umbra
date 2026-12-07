@@ -2,6 +2,7 @@
 //! trajectory back.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
@@ -51,18 +52,78 @@ pub fn save_index(entry: &SessionIndexEntry) -> Result<()> {
     Ok(())
 }
 
-/// Reads every index entry, newest first. Unreadable files are skipped.
+/// Removes a session id's reserved index file when it is still empty, because the session ended
+/// before it wrote its entry, as when an editor opens a session and closes it without a prompt.
+/// @param id - the session id
+pub fn release_unused_id(id: &str) {
+    let path = sessions_dir().join(format!("{id}.json"));
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() == 0) {
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// How old an empty reserved index file must be before a listing removes it. A session writes its
+/// entry at its first step, so one this old belongs to a session that ended without one.
+const STALE_RESERVATION: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Reads every index entry, newest first. Unreadable files are skipped. An entry that a session
+/// stopped updating, because it was killed or closed in the middle of a turn, is brought up to
+/// date from its journal. An empty reserved file older than a day is removed.
 pub fn list_sessions() -> Vec<SessionIndexEntry> {
     let Ok(entries) = std::fs::read_dir(sessions_dir()) else { return Vec::new() };
-    let mut sessions: Vec<SessionIndexEntry> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+    let paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    let mut sessions: Vec<SessionIndexEntry> = paths
+        .iter()
+        .filter(|p| !remove_if_stale_reservation(p))
         .filter_map(|p| std::fs::read_to_string(p).ok())
         .filter_map(|text| serde_json::from_str(&text).ok())
+        .map(refreshed_from_journal)
         .collect();
     sessions.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
     sessions
+}
+
+/// Removes an index file that is empty and older than `STALE_RESERVATION`, and answers whether it
+/// was one.
+/// @param path - an index file
+fn remove_if_stale_reservation(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    let old = meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|age| age >= STALE_RESERVATION);
+    if meta.len() == 0 && old {
+        let _ = std::fs::remove_file(path);
+        return true;
+    }
+    false
+}
+
+/// Brings an unfinished entry up to date when its journal was written after it: the model calls,
+/// the cost, the message count and the time come from the journal, and the entry is saved so the
+/// journal is read only once. A finished entry, or one whose journal is missing or older, is
+/// returned as it is.
+/// @param entry - an index entry
+fn refreshed_from_journal(entry: SessionIndexEntry) -> SessionIndexEntry {
+    if !entry.exit_status.is_empty() || entry.journal.is_empty() {
+        return entry;
+    }
+    let Some(written) = modified_seconds(Path::new(&entry.journal)) else { return entry };
+    if written <= entry.updated_at + 2.0 {
+        return entry;
+    }
+    let Ok(trajectory) = super::journal_repository::load_journal(Path::new(&entry.journal)) else { return entry };
+    let stats = &trajectory.info.model_stats;
+    let mut fresh = SessionIndexEntry { api_calls: stats.api_calls, cost: stats.instance_cost, messages: trajectory.messages.len(), updated_at: written, ..entry };
+    if fresh.title.is_empty() {
+        fresh.title = trajectory.info.session.title.clone();
+    }
+    let _ = save_index(&fresh);
+    fresh
+}
+
+/// When a file was last written, in seconds since 1970.
+/// @param path - the file
+fn modified_seconds(path: &Path) -> Option<f64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    modified.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs_f64())
 }
 
 /// The sessions whose working folder is `cwd`, newest first.
@@ -113,6 +174,22 @@ fn normalize(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_empty_reservation_is_removed_and_a_written_entry_is_kept() {
+        let folder = std::env::temp_dir().join(format!("umbra-reservation-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (empty, written) = (folder.join("1.json"), folder.join("2.json"));
+        std::fs::write(&empty, "").unwrap();
+        std::fs::write(&written, "{}").unwrap();
+        let old = std::time::SystemTime::now() - STALE_RESERVATION - Duration::from_secs(60);
+        for path in [&empty, &written] {
+            std::fs::File::options().write(true).open(path).unwrap().set_modified(old).unwrap();
+        }
+        assert!(remove_if_stale_reservation(&empty) && !empty.exists());
+        assert!(!remove_if_stale_reservation(&written) && written.exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 
     #[test]
     fn compares_folders_without_caring_about_slashes() {

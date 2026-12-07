@@ -1,0 +1,48 @@
+{
+  "id": "over_limit_is_cut",
+  "group": "context",
+  "title": "hook text over the limit is cut and a file holds the full text",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context_chars": 12000,
+        "context": "TAILMARK"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "cut_text",
+      "filler": "C",
+      "full_length": 12000
+    },
+    {
+      "type": "full_text_in_file",
+      "filler": "C",
+      "full_length": 12000,
+      "informational": true
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

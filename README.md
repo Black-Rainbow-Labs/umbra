@@ -9,14 +9,15 @@ It reads the instruction files, skills, slash commands and MCP servers you alrea
 Code, Codex, Gemini CLI, opencode, Cursor, Copilot, Windsurf and Cline, so it knows your project on
 the first run. It shows every command before it runs, lets you steer it while it works, and saves
 every session so it can be picked up later, in the terminal or in an editor that speaks the
-[Agent Client Protocol](https://agentclientprotocol.com).
+[Agent Client Protocol](https://agentclientprotocol.com). [The glossary](docs/glossary.md) explains
+every term this page uses.
 
 ```text
 $ umbra -m anthropic/claude-haiku-5-5 "two tests fail. find out why and fix it"
 ```
 
-**Documentation:** [umbra.ing/docs](https://umbra.ing/docs) has every
-chapter with pictures and clips of the real program. The reference pages are in [docs/](docs/README.md).
+**Documentation:** [umbra.ing/docs](https://umbra.ing/docs) has every chapter with pictures and
+clips of the real program. The reference pages are in [docs/](docs/README.md).
 
 ## Install
 
@@ -32,88 +33,71 @@ curl -fsSL https://raw.githubusercontent.com/Black-Rainbow-Labs/umbra/main/insta
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Black-Rainbow-Labs/umbra/main/install.ps1 | iex"
 ```
 
-Both scripts download the build for your machine from the
-[latest GitHub release](https://github.com/Black-Rainbow-Labs/umbra/releases/latest), check it
-against the release's `SHA256SUMS`, and install it into your home folder (`~/.local/bin`, or
-`%LOCALAPPDATA%\Programs\umbra` on Windows). Neither needs administrator rights. On Windows, Umbra
-runs commands with Git Bash, so install [Git for Windows](https://gitforwindows.org) too.
+Neither command needs administrator rights. On Windows, install [Git for Windows](https://gitforwindows.org)
+too, because Umbra runs commands with Git Bash. [Getting started](docs/getting-started.md) lists the
+supported platforms, installing one version, Homebrew and cargo, and having a coding agent install
+Umbra for you.
 
-| Other ways | Command |
-|---|---|
-| Homebrew, macOS and Linux | `brew install black-rainbow-labs/umbra/umbra` |
-| cargo, from source | `cargo install --git https://github.com/Black-Rainbow-Labs/umbra --locked` |
-| A download | the `.tar.gz` or `.zip` for your machine from the [releases page](https://github.com/Black-Rainbow-Labs/umbra/releases/latest) |
-| An editor | pick Umbra from the editor's ACP agent list. See [Editors and ACP](docs/acp.md) |
-
-**To have a coding agent install it for you**, paste this to the agent:
-
-```text
-Install Umbra, the coding agent from https://github.com/Black-Rainbow-Labs/umbra.
-On macOS or Linux run: curl -fsSL https://raw.githubusercontent.com/Black-Rainbow-Labs/umbra/main/install.sh | sh
-On Windows run in PowerShell: irm https://raw.githubusercontent.com/Black-Rainbow-Labs/umbra/main/install.ps1 | iex
-On Windows, check that Git for Windows is installed, because Umbra runs commands with Git Bash.
-Then run `umbra --version` to check it is on the PATH, and run
-`umbra setup --model anthropic/claude-haiku-5-5 --no-test` (or another provider/model I name) to save the model.
-To add it to an editor that speaks ACP, the command is `umbra` with the argument `acp`.
-```
-
-## Quick start
+## Your first task
 
 ```bash
 umbra setup                                    # choose a provider and model, saved in ~/.umbra/config.toml
 umbra "create sum.py that prints the sum of 1 to 100, run it, and tell me the result"
-umbra -m local/qwen "create sum.py that prints the sum of 1 to 100"   # a local model on llama-server, port 8080
 ```
 
 If you are signed in to Claude Code, Umbra uses that login for Claude. Otherwise set
-`ANTHROPIC_API_KEY`, or the key of the provider you chose.
+`ANTHROPIC_API_KEY`, or the key of the provider you chose. A local llama.cpp or Ollama server needs
+no key.
 
-Umbra shows each command before it runs and waits for Enter. Type a reason instead to refuse it, or
-`/y` to run the rest without asking. Add `-y` to start in that mode. [Getting started](docs/getting-started.md)
-walks through a first session.
-
-See what Umbra found on your machine before you run anything:
-
-```bash
-umbra instructions    # instruction files, in the order the model reads them
-umbra skills          # every skill and where it came from
-umbra mcp --connect   # MCP servers and their tools
-umbra prompt "fix the failing test"   # the exact prompt a task would get
-```
+Umbra shows each command before it runs and waits. Press Enter to run it, type a reason to refuse
+it, or type `/y` to run the rest without asking. `umbra -y` starts in that mode. When the model
+replies without a command, the turn ends, and you type your next message or press Enter on the
+empty line to end the session. [Getting started](docs/getting-started.md) shows what the screen
+looks like at each step and lists what Umbra found on your machine before you run anything.
 
 ## What it does
 
-| | |
-|---|---|
-| **Two tools, one list** | The model has `bash` and `edit`, an exact text replacement in an existing file. The folder and exported variables carry over from one command to the next. The whole conversation is one list of messages, saved as a session journal and exported in mini-swe-agent's trajectory format. [How it works](docs/how-it-works.md) |
-| **Your setup** | `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor, Copilot, Windsurf and Cline rules, skills from every tool's folders, slash commands, and MCP servers from `.mcp.json`, Claude Desktop, Codex, Gemini, opencode, Cursor and VS Code. [Where files are found](docs/discovery.md) |
-| **Confirm, yolo and human** | See each command before it runs, run them all, or type them yourself. `--docker <image>` runs every command in a container. [Modes](docs/modes.md) |
-| **The fullscreen view** | A transcript with collapsed command groups and syntax colors, an input line that is always there, pickers, an MCP panel, a configuration modal, and a status bar with the context use, agent time, cost and weekly usage. [The terminal view](docs/terminal.md) |
-| **Ctrl+C and steering** | Ctrl+C stops the command or model call and asks for a comment. A line typed while the agent works reaches it before its next call. [Sessions, Ctrl+C and images](docs/sessions.md) |
-| **Sessions** | Saved after every step. `umbra resume` opens a picker with a title and a summary for each, and `--fork` continues a copy. [Sessions](docs/sessions.md#sessions) |
-| **Long sessions** | Near 80% of the context window, old outputs are masked, then the middle is summarized. Large MCP tool sets are sent by name behind `tool_search`. [Architecture](docs/architecture.md#compaction) |
-| **Images** | `-i shot.png`, an image path typed in a task, and images an MCP tool returns. [Images](docs/sessions.md#images) |
-| **Editors** | `umbra acp` runs in Zed, the JetBrains IDEs and Unluminous, with modes, a model picker, sessions shared with the terminal, and Stop. [Editors and ACP](docs/acp.md) |
-| **Its own command line** | `umbra config set`, `umbra mcp disable`, `umbra session model` and `umbra update`, which the agent can run to change its own settings and session. [Command line](docs/command-line.md) |
+Every row links the page that explains the feature. [The documentation index](docs/README.md) lists
+every page.
 
-## Choosing a model
-
-| Provider | Example | What it talks to | Credential |
-|---|---|---|---|
-| `anthropic` | `anthropic/claude-haiku-5-5` | Anthropic Messages API | `ANTHROPIC_API_KEY`, or your Claude Code login |
-| `local` | `local/qwen` | `http://localhost:8080/v1` (llama.cpp) | none |
-| `ollama` | `ollama/llama3` | `http://localhost:11434/v1` | none |
-| `openai` | `openai/gpt-5` | OpenAI | `OPENAI_API_KEY` |
-| `openrouter` | `openrouter/anthropic/claude-sonnet-5-5` | OpenRouter | `OPENROUTER_API_KEY` |
-
-Any other OpenAI compatible server is one entry in the config. See [Models](docs/providers.md).
+| Feature | What it gives you | Page |
+|---|---|---|
+| The loop and its two tools | The model has `bash` and `edit`, an exact text replacement in an existing file. The folder and exported variables carry over from one command to the next. | [How it works](docs/how-it-works.md) |
+| Your setup | `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor, Copilot, Windsurf and Cline rules, skills, slash commands and MCP servers from the tools you already use. | [Where files are found](docs/discovery.md) |
+| Skills and slash commands | Write a folder of instructions the model reads when a task matches, or a Markdown file that becomes a `/` command. | [Skills](docs/skills.md), [Slash commands](docs/slash-commands.md) |
+| MCP | Add tools from any MCP server, and start, stop and check them from a panel. | [MCP](docs/mcp.md) |
+| Confirm, yolo, human and refuse | See each command before it runs, run them all, type them yourself, or refuse them all. | [Modes](docs/modes.md) |
+| Where commands run | The local shell, a persistent shell, or a Docker container with `--docker <image>`, and a guard that refuses a path outside the working folder. | [Where commands run](docs/environment.md) |
+| The fullscreen view | A transcript with collapsed command groups, an input line that is always there, pickers, a configuration view and a status bar with the context use, agent time, cost and weekly usage. | [The terminal view](docs/terminal.md) |
+| Replies drawn in the terminal | Markdown, footnotes, math, Mermaid diagrams and syntax colors. | [How replies are drawn](docs/rendering.md) |
+| Ctrl+C and steering | Ctrl+C stops the command or model call and asks for a comment. A line typed while the agent works reaches it before its next call. | [Ctrl+C and steering](docs/interrupting.md) |
+| Sessions | Saved after every step. `umbra resume` opens a picker, and `--fork` continues a copy. | [Sessions](docs/sessions.md) |
+| Long sessions | Near 80% of the context window, Umbra replaces old command outputs with a short note, then summarizes the middle of the conversation. | [Long sessions and compaction](docs/compaction.md) |
+| Memory between sessions | Notes and the text of earlier sessions, searched and added to a new session. | [Memory](docs/memory.md) |
+| Hooks | Commands that run before and after tool calls and at the end of a turn, and can block a call. | [Hooks](docs/hooks.md) |
+| Images | `-i shot.png`, an image path typed in a task, and images an MCP tool returns. | [Images](docs/images.md) |
+| Models | Claude, OpenAI, OpenRouter and any server that speaks the OpenAI protocol. | [Models and credentials](docs/providers.md), [Local models](docs/local-models.md) |
+| Thinking effort and cost | Set how much the model thinks, and see what a task costs. | [Thinking effort](docs/effort.md), [Cost and usage](docs/cost.md) |
+| Editors | `umbra acp` runs in Zed, the JetBrains IDEs and Unluminous, with modes, a model picker, sessions shared with the terminal, and Stop. | [Editors and ACP](docs/acp.md) |
+| Its own command line | `umbra setup`, `umbra config set`, `umbra models`, `umbra mcp disable`, `umbra memory`, `umbra hooks`, `umbra session model`, `umbra export` and `umbra update`. The agent can run them to change its own settings and session. | [Command line](docs/command-line.md), [Configuration](docs/configuration.md) |
+| Files Umbra keeps | Every file in `~/.umbra` and in a project, and whether it is safe to delete. | [Files Umbra keeps](docs/files.md) |
+| Problems | The messages Umbra prints and what to do about each. | [Common questions and troubleshooting](docs/troubleshooting.md) |
 
 ## What it leaves out
 
-Subagents, hooks, plan mode, a todo list tool, web search and dedicated file editing tools are not
-in this version, to keep the loop as small and easy to follow as mini-swe-agent's. An MCP server can
-supply several of them. [Feature comparison](docs/feature-comparison.md) has the full table against
-mini-swe-agent, Claude Code, Codex CLI and opencode.
+Subagents, a todo list tool and web search are not in this version, to keep the loop as
+small and easy to follow as mini-swe-agent's. An MCP server can supply several of them.
+[Feature comparison](docs/feature-comparison.md) has the full table against mini-swe-agent, Claude
+Code, Codex CLI and opencode.
+
+## Usage statistics
+
+Umbra sends anonymous usage statistics: the events `app_open`, `feature`, `feature_error`,
+`app_crash` and `app_close`, which say which commands and tools are used and how often they fail.
+They never hold a prompt, a reply, code, a file name, a path or an error message. The first run
+prints one line about them. `telemetry.enabled = false` in `~/.umbra/config.toml`, the **Usage
+statistics** toggle in `/config`, or `UMBRA_TELEMETRY=off` turns them off. They are never sent when
+`CI` is set. [Usage statistics and privacy](docs/privacy.md) lists every event and value.
 
 ## Working on Umbra
 

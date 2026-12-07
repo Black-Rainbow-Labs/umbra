@@ -1,0 +1,262 @@
+{
+  "products": {
+    "P-014": {
+      "name": "Item P-014",
+      "category": "paint",
+      "price_cents": 637,
+      "status": "active"
+    },
+    "P-028": {
+      "name": "Item P-028",
+      "category": "garden",
+      "price_cents": 774,
+      "status": "active"
+    },
+    "P-036": {
+      "name": "Item P-036",
+      "category": "hardware",
+      "price_cents": 3788,
+      "status": "active"
+    },
+    "P-042": {
+      "name": "Item P-042",
+      "category": "lighting",
+      "price_cents": 911,
+      "status": "active"
+    },
+    "P-050": {
+      "name": "Item P-050",
+      "category": "tools",
+      "price_cents": 3925,
+      "status": "active"
+    },
+    "P-056": {
+      "name": "Item P-056",
+      "category": "hardware",
+      "price_cents": 1048,
+      "status": "active"
+    },
+    "P-064": {
+      "name": "Item P-064",
+      "category": "paint",
+      "price_cents": 4062,
+      "status": "active"
+    },
+    "P-070": {
+      "name": "Item P-070",
+      "category": "tools",
+      "price_cents": 1185,
+      "status": "active"
+    },
+    "P-078": {
+      "name": "Item P-078",
+      "category": "garden",
+      "price_cents": 4199,
+      "status": "active"
+    },
+    "P-084": {
+      "name": "Item P-084",
+      "category": "paint",
+      "price_cents": 1322,
+      "status": "active"
+    },
+    "P-090": {
+      "name": "Hand Saw",
+      "category": "tools",
+      "price_cents": 1299,
+      "status": "discontinued"
+    },
+    "P-092": {
+      "name": "Item P-092",
+      "category": "lighting",
+      "price_cents": 4336,
+      "status": "active"
+    },
+    "P-098": {
+      "name": "Item P-098",
+      "category": "garden",
+      "price_cents": 1459,
+      "status": "active"
+    },
+    "P-104": {
+      "name": "Cordless Drill",
+      "category": "tools",
+      "price_cents": 1099,
+      "status": "active"
+    },
+    "P-106": {
+      "name": "Item P-106",
+      "category": "hardware",
+      "price_cents": 4473,
+      "status": "active"
+    },
+    "P-112": {
+      "name": "Item P-112",
+      "category": "lighting",
+      "price_cents": 1596,
+      "status": "active"
+    },
+    "P-120": {
+      "name": "Item P-120",
+      "category": "tools",
+      "price_cents": 4610,
+      "status": "active"
+    },
+    "P-126": {
+      "name": "Item P-126",
+      "category": "hardware",
+      "price_cents": 1733,
+      "status": "active"
+    },
+    "P-134": {
+      "name": "Item P-134",
+      "category": "paint",
+      "price_cents": 4747,
+      "status": "active"
+    },
+    "P-140": {
+      "name": "Item P-140",
+      "category": "tools",
+      "price_cents": 1870,
+      "status": "active"
+    },
+    "P-148": {
+      "name": "Item P-148",
+      "category": "garden",
+      "price_cents": 4884,
+      "status": "active"
+    },
+    "P-154": {
+      "name": "Item P-154",
+      "category": "paint",
+      "price_cents": 2007,
+      "status": "active"
+    },
+    "P-162": {
+      "name": "Item P-162",
+      "category": "lighting",
+      "price_cents": 5021,
+      "status": "active"
+    },
+    "P-168": {
+      "name": "Item P-168",
+      "category": "garden",
+      "price_cents": 2144,
+      "status": "active"
+    },
+    "P-176": {
+      "name": "Item P-176",
+      "category": "hardware",
+      "price_cents": 5158,
+      "status": "active"
+    },
+    "P-182": {
+      "name": "Item P-182",
+      "category": "lighting",
+      "price_cents": 2281,
+      "status": "active"
+    },
+    "P-190": {
+      "name": "Item P-190",
+      "category": "tools",
+      "price_cents": 5295,
+      "status": "active"
+    },
+    "P-196": {
+      "name": "Item P-196",
+      "category": "hardware",
+      "price_cents": 2418,
+      "status": "active"
+    },
+    "P-204": {
+      "name": "Item P-204",
+      "category": "paint",
+      "price_cents": 5432,
+      "status": "active"
+    },
+    "P-210": {
+      "name": "Item P-210",
+      "category": "tools",
+      "price_cents": 2555,
+      "status": "active"
+    },
+    "P-217": {
+      "name": "Work Light",
+      "category": "lighting",
+      "price_cents": 245,
+      "status": "active"
+    },
+    "P-218": {
+      "name": "Item P-218",
+      "category": "garden",
+      "price_cents": 5569,
+      "status": "active"
+    },
+    "P-224": {
+      "name": "Item P-224",
+      "category": "paint",
+      "price_cents": 2692,
+      "status": "active"
+    },
+    "P-232": {
+      "name": "Item P-232",
+      "category": "lighting",
+      "price_cents": 5706,
+      "status": "active"
+    },
+    "P-238": {
+      "name": "Item P-238",
+      "category": "garden",
+      "price_cents": 2829,
+      "status": "active"
+    },
+    "P-246": {
+      "name": "Item P-246",
+      "category": "hardware",
+      "price_cents": 5843,
+      "status": "active"
+    },
+    "P-252": {
+      "name": "Item P-252",
+      "category": "lighting",
+      "price_cents": 2966,
+      "status": "active"
+    },
+    "P-260": {
+      "name": "Item P-260",
+      "category": "tools",
+      "price_cents": 5980,
+      "status": "active"
+    },
+    "P-266": {
+      "name": "Item P-266",
+      "category": "hardware",
+      "price_cents": 3103,
+      "status": "active"
+    },
+    "P-280": {
+      "name": "Item P-280",
+      "category": "tools",
+      "price_cents": 3240,
+      "status": "active"
+    },
+    "P-294": {
+      "name": "Item P-294",
+      "category": "paint",
+      "price_cents": 3377,
+      "status": "active"
+    },
+    "P-308": {
+      "name": "Item P-308",
+      "category": "garden",
+      "price_cents": 3514,
+      "status": "active"
+    },
+    "P-322": {
+      "name": "Item P-322",
+      "category": "lighting",
+      "price_cents": 3651,
+      "status": "active"
+    }
+  }
+}

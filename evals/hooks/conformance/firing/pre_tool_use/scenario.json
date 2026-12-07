@@ -1,0 +1,66 @@
+{
+  "id": "pre_tool_use",
+  "group": "firing",
+  "title": "pre_tool_use fires once per tool call with the tool name and input",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo first"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo second"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 2
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "index": 0,
+      "fields": {
+        "hook_event_name": "PreToolUse",
+        "tool_name": {
+          "regex": "^bash$",
+          "flags": "i"
+        },
+        "tool_input.command": "echo first",
+        "tool_use_id|tool_call_id": {
+          "exists": true
+        },
+        "session_id": {
+          "exists": true
+        },
+        "cwd": {
+          "exists": true
+        }
+      }
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

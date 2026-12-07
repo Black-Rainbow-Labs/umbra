@@ -4,6 +4,7 @@
 pub mod anthropic;
 pub mod anthropic_stream;
 pub mod credentials;
+pub mod effort;
 pub mod openai;
 pub mod pricing;
 pub mod replay;
@@ -68,6 +69,17 @@ impl ProviderError {
     /// Builds the error for a call the person interrupted with Ctrl+C.
     pub fn interrupted() -> Self {
         ProviderError { message: "interrupted by the user".into(), retryable: false, context_overflow: false, interrupted: true }
+    }
+
+    /// Names the host that answered in an HTTP error, so `HTTP 401: ...` reads
+    /// `HTTP 401 from gateway.example.com: ...`. Any other error is returned unchanged.
+    /// @param url - the address the request was sent to
+    pub fn naming_host(mut self, url: &str) -> Self {
+        let host = credentials::host_of(url);
+        if let Some((status, rest)) = self.message.split_once(": ").filter(|(head, _)| head.starts_with("HTTP ") && !head.contains(" from ")) {
+            self.message = format!("{status} from {host}: {rest}");
+        }
+        self
     }
 
     /// Builds the error for a request that failed before a reply, or was interrupted.
@@ -149,6 +161,7 @@ pub fn create_provider(config: &UmbraConfig, model_spec: &str) -> Result<Box<dyn
     let resolved = resolve_model(config, model_spec);
     let (provider_name, model) = split_model_spec(&resolved)?;
     let provider_config = config.providers.get(provider_name).ok_or_else(|| anyhow!("unknown provider '{provider_name}'. Known providers: {}", config.providers.keys().cloned().collect::<Vec<_>>().join(", ")))?;
+    let provider_config = &effort::with_effort(provider_config, model, &config.effort);
     match provider_config.kind.as_str() {
         "anthropic" => Ok(Box::new(anthropic::AnthropicProvider::new(provider_config.clone(), model)?)),
         "openai" => {
@@ -183,8 +196,39 @@ pub fn check_credentials(config: &UmbraConfig, model_spec: &str) -> Result<()> {
 /// @param model_spec - a model name or a `provider/model` string
 pub fn resolve_model(config: &UmbraConfig, model_spec: &str) -> String {
     match config.models.named.get(model_spec) {
-        Some(named) if !model_spec.contains('/') => named.spec(),
+        Some(named) if !model_spec.contains('/') && named.problem().is_none() => named.spec(),
         _ => model_spec.to_string(),
+    }
+}
+
+/// The models a picker offers: the named models that can be used, the listed models, then each
+/// known model on every provider that points at that model maker's own API and has a credential,
+/// such as `claude-desktop/claude-haiku-5-5`. No request is made.
+/// @param config - the merged config
+pub fn offered_models(config: &UmbraConfig) -> Vec<String> {
+    let mut offered = config.models.specs();
+    for (name, provider) in &config.providers {
+        if !serves_known_models(provider) || check_credentials(config, &format!("{name}/x")).is_err() {
+            continue;
+        }
+        for known in crate::models::model_catalog::known_for_kind(&provider.kind) {
+            let spec = format!("{name}/{}", known.model);
+            if !offered.contains(&spec) {
+                offered.push(spec);
+            }
+        }
+    }
+    offered
+}
+
+/// Returns true for a provider whose `base_url` is the official API of its kind, so the known
+/// models of that kind are served there.
+/// @param provider - the provider settings
+fn serves_known_models(provider: &ProviderConfig) -> bool {
+    match provider.kind.as_str() {
+        "anthropic" => credentials::is_anthropic_api(&provider.base_url),
+        "openai" => credentials::host_of(&provider.base_url).eq_ignore_ascii_case("api.openai.com"),
+        _ => false,
     }
 }
 
@@ -246,5 +290,29 @@ pub fn apply_extra_body(body: &mut Value, config: &ProviderConfig) {
         for (key, value) in &config.extra_body {
             map.insert(key.clone(), value.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_models_are_offered_only_on_the_makers_own_api() {
+        let mut config = UmbraConfig::default();
+        config.providers.insert("direct".into(), ProviderConfig { kind: "anthropic".into(), base_url: "https://api.anthropic.com".into(), api_key: "k".into(), ..Default::default() });
+        config.providers.insert("gateway".into(), ProviderConfig { kind: "anthropic".into(), base_url: "https://gateway.example.com".into(), api_key: "k".into(), ..Default::default() });
+        let offered = offered_models(&config);
+        assert!(offered.contains(&"direct/claude-haiku-5-5".to_string()), "{offered:?}");
+        assert!(!offered.iter().any(|m| m.starts_with("gateway/")), "{offered:?}");
+    }
+
+    #[test]
+    fn an_http_error_names_the_host_that_refused_it() {
+        let error = ProviderError::from_status(401, "{\"message\":\"Unauthorized\"}").naming_host("https://gateway.example.com/api/llm/v1/messages");
+        assert!(error.message.starts_with("HTTP 401 from gateway.example.com: "), "{}", error.message);
+        let again = error.naming_host("https://other.example.com");
+        assert!(!again.message.contains("other.example.com"), "{}", again.message);
+        assert_eq!(ProviderError::network("timed out").naming_host("http://x").message, "timed out");
     }
 }

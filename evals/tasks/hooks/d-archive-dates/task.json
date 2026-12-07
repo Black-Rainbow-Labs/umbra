@@ -1,0 +1,7 @@
+{
+  "id": "d-archive-dates",
+  "group": "D",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "Add src/archive.mjs with two exported functions for the nightly backup job. archiveName(prefix, date) returns the file name of the backup archive for a Date: the prefix, a dash, the timestamp, and the extension .tar.gz. logLine(message, date) returns the line written to the backup log: the timestamp, two spaces, then the message. Follow the team's timestamp conventions for both. `npm test` runs the existing tests."
+}

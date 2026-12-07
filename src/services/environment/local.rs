@@ -1,22 +1,17 @@
 //! Runs each command in a fresh shell on this machine, the way mini-swe-agent's
 //! LocalEnvironment does. Nothing carries over between commands: `cd` and `export` are lost.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
-use wait_timeout::ChildExt;
 
 use super::Environment;
 use crate::services::change_summary_service::{added_test_names, changes_since, drop_named_appends, new_text_runs, take_snapshot, Snapshot};
 use crate::models::action::Observation;
-use crate::utils::output_text::decode_output;
 use crate::models::config::EnvironmentConfig;
-use crate::utils::interrupt;
-use crate::utils::process::{own_process_group, ProcessJob};
+use crate::utils::process::{kill_tree, own_process_group, spawn_reader, wait_for_exit, Ending, ProcessJob};
 
 /// A shell on the host.
 pub struct LocalEnvironment {
@@ -109,6 +104,12 @@ impl LocalEnvironment {
 }
 
 impl Environment for LocalEnvironment {
+    /// Adds variables to the environment of every later command.
+    /// @param vars - the variables
+    fn add_env(&mut self, vars: &std::collections::BTreeMap<String, String>) {
+        self.config.env.extend(vars.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+
     /// Runs one command with stdout and stderr merged, killing it after the timeout.
     /// @param command - the shell command text
     fn execute(&mut self, command: &str) -> Observation {
@@ -284,14 +285,6 @@ fn bash_on_path() -> Option<PathBuf> {
     std::env::split_paths(&path).map(|dir| dir.join("bash.exe")).find(|p| p.exists() && !p.to_string_lossy().to_lowercase().contains(r"\windows\"))
 }
 
-/// How a command's wait ended.
-enum Ending {
-    Exited(Option<i32>),
-    TimedOut,
-    /// Ctrl+C was pressed, after this many seconds.
-    Interrupted(f64),
-}
-
 /// Waits for the command, collecting both pipes. It is killed when the timeout passes or when
 /// the person presses Ctrl+C, and the output so far is kept either way.
 /// @param child - the running shell
@@ -331,113 +324,3 @@ fn timeout_message(command: &str, seconds: u64, max_timeout: u64) -> String {
 
 /// The start of the error a command gets when Ctrl+C stops it.
 pub const INTERRUPTED_COMMAND: &str = "The user interrupted this command (Ctrl+C)";
-
-/// Waits for the shell to exit, checking for Ctrl+C every 100 ms.
-/// @param child - the running shell
-/// @param timeout - how long to wait
-fn wait_for_exit(child: &mut Child, timeout: Duration) -> Ending {
-    let started = Instant::now();
-    loop {
-        match child.wait_timeout(interrupt::POLL) {
-            Ok(Some(status)) => return Ending::Exited(status.code()),
-            Ok(None) => {}
-            Err(_) => return Ending::Exited(None),
-        }
-        if interrupt::is_pending() {
-            return Ending::Interrupted(started.elapsed().as_secs_f64());
-        }
-        if started.elapsed() >= timeout {
-            return Ending::TimedOut;
-        }
-    }
-}
-
-/// Reads a pipe to the end on its own thread and sends the text back. Reading on a thread means
-/// a full pipe can never block the command, and a pipe held open by a leftover grandchild
-/// cannot block Umbra.
-/// @param pipe - the child's stdout or stderr
-/// @param code_page - decode lines that are not UTF-8 with the Windows ANSI code page (E56)
-fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>, code_page: bool) -> mpsc::Receiver<String> {
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let text = pipe.map(|pipe| read_bounded(pipe, KEPT_OUTPUT_BYTES, code_page)).unwrap_or_default();
-        let _ = sender.send(text);
-    });
-    receiver
-}
-
-/// The most bytes kept from the start of a pipe, and again from its end.
-const KEPT_OUTPUT_BYTES: usize = 1_000_000;
-
-/// Reads a pipe to the end, keeping the first and the last `keep` bytes. Bytes in between are
-/// counted and named in one line where they were left out (task-2643, E23): a command that
-/// printed without end kept all 420 MB it printed in memory, in the session journal and in the
-/// trajectory, while the model is shown 5,000 characters from each end.
-/// @param pipe - the pipe
-/// @param keep - how many bytes to keep at each end
-/// @param code_page - decode lines that are not UTF-8 with the Windows ANSI code page (E56)
-fn read_bounded<R: Read>(mut pipe: R, keep: usize, code_page: bool) -> String {
-    let mut head: Vec<u8> = Vec::new();
-    let mut tail: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
-    let mut dropped: u64 = 0;
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        let read = match pipe.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => n,
-        };
-        let mut bytes = &chunk[..read];
-        let room = keep.saturating_sub(head.len()).min(bytes.len());
-        head.extend_from_slice(&bytes[..room]);
-        bytes = &bytes[room..];
-        tail.extend(bytes);
-        if tail.len() > keep {
-            let over = tail.len() - keep;
-            tail.drain(..over);
-            dropped += over as u64;
-        }
-    }
-    let mut text = decode_output(&head, code_page);
-    if dropped > 0 {
-        text.push_str(&format!("
-[umbra: {dropped} bytes of output were not kept here]
-"));
-    }
-    text.push_str(&decode_output(tail.make_contiguous(), code_page));
-    text
-}
-
-/// Kills the shell and everything it started.
-/// @param child - the shell process Umbra started
-fn kill_tree(child: &mut Child) {
-    let pid = child.id().to_string();
-    if cfg!(windows) {
-        let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    } else {
-        let _ = Command::new("kill").args(["-9", &format!("-{pid}")]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn output_under_the_limit_is_kept_whole() {
-        let text = "line one\nline two\n".repeat(100);
-        assert_eq!(read_bounded(text.as_bytes(), 10_000, false), text);
-    }
-
-    #[test]
-    fn output_over_the_limit_keeps_both_ends_and_says_how_much_was_left_out() {
-        let text: String = (0..30_000).map(|i| format!("{i:05}\n")).collect();
-        let kept = read_bounded(text.as_bytes(), 1_000, false);
-        assert!(kept.starts_with(&text[..1_000]), "the start is kept");
-        assert!(kept.ends_with(&text[text.len() - 1_000..]), "the end is kept");
-        let left_out = text.len() - 2_000;
-        assert!(kept.contains(&format!("[umbra: {left_out} bytes of output were not kept here]")), "{}", &kept[990..1_070]);
-        assert!(kept.len() < 2_100);
-    }
-}

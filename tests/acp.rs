@@ -395,6 +395,28 @@ fn a_session_continues_in_another_process_with_resume_and_load() {
 }
 
 #[test]
+fn the_editor_can_set_the_effort_level() {
+    let s = Scratch::new("acp-effort");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let model = replay_model(&s, "effort.json", &json!(["Hello."]));
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "--yolo"], &[]);
+    editor.initialize();
+    let opened = editor.call("session/new", json!({ "cwd": slash(&work), "mcpServers": [] }));
+    let session = opened["result"]["sessionId"].as_str().unwrap().to_string();
+    let effort = &opened["result"]["configOptions"][2];
+    assert_eq!((effort["id"].as_str(), effort["category"].as_str(), effort["currentValue"].as_str()), (Some("effort"), Some("thought_level"), Some("default")), "{effort}");
+    assert_eq!(effort["options"][0]["value"], "default");
+    let set = editor.call("session/set_config_option", json!({ "sessionId": session, "configId": "effort", "value": "high" }));
+    assert_eq!(set["result"]["configOptions"][2]["currentValue"], "high", "{set}");
+    let refused = editor.call("session/set_config_option", json!({ "sessionId": session, "configId": "effort", "value": "turbo" }));
+    assert!(refused["error"]["message"].as_str().unwrap_or("").contains("unknown effort 'turbo'"), "{refused}");
+    let answer = editor.call("session/prompt", prompt(&session, "hello"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "the session carries on: {answer}");
+    editor.finish();
+}
+
+#[test]
 fn images_mcp_servers_and_options_from_the_editor_reach_the_agent() {
     let s = Scratch::new("acp-extras");
     let work = s.path("work");

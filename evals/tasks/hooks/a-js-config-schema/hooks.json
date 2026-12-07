@@ -1,0 +1,6 @@
+{
+  "hooks": [
+    { "event": "post_tool_use", "name": "json schema check", "tool": "edit", "paths": ["config/*.json"], "run": ["node", ".hooks/jsoncheck.mjs"], "timeout": 60 },
+    { "event": "post_tool_use", "name": "json schema check after a shell command", "tool": "bash", "run": ["node", ".hooks/jsoncheck.mjs"], "timeout": 60 }
+  ]
+}

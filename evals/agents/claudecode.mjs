@@ -6,6 +6,8 @@ import path from "node:path";
 import { readJsonl, writeJson } from "../src/utils/files.mjs";
 import { readAccessToken, cleanChildEnv } from "../src/utils/anthropicAuth.mjs";
 import { CLAUDE_COMPACT_WINDOW } from "../src/utils/config.mjs";
+import { claudeHooksObject, wrapperContext } from "../hooks/tier/tierHooks.mjs";
+import { HOOK_LOG_NAME, countHookLog } from "../hooks/tier/hookRun.mjs";
 
 export const name = "claudecode";
 export const CLAUDE_BIN = process.env.CLAUDE_CODE_BIN || "claude";
@@ -17,12 +19,22 @@ const MALFORMED_PATTERNS = [/InputValidationError/, /No such tool available/, /E
  * Writes the isolated CLAUDE_CONFIG_DIR: a settings file that turns off what a person's setup
  * would add (updates, the co author line on commits), so the run measures Claude Code as shipped
  * with no CLAUDE.md, hooks, skills, plugins, memory or MCP servers of the person who runs it.
- * @param homeDir - the cell's agent home
+ * @param input - the AdapterInput
  */
-function writeConfigDir(homeDir) {
-  fs.mkdirSync(homeDir, { recursive: true });
-  const settings = path.join(homeDir, "settings.json");
-  if (!fs.existsSync(settings)) writeJson(settings, { autoUpdates: false, includeCoAuthoredBy: false, autoMemoryEnabled: false });
+function writeConfigDir(input) {
+  fs.mkdirSync(input.homeDir, { recursive: true });
+  const base = { autoUpdates: false, includeCoAuthoredBy: false, autoMemoryEnabled: false };
+  writeJson(path.join(input.homeDir, "settings.json"), { ...base, ...hookSettings(input) });
+}
+
+/**
+ * Returns the hook part of the settings file. A run with hooks off sets `disableAllHooks`, so no hook
+ * from any settings file loads. A hooks arm gets the task's hooks as settings.json hooks.
+ * @param input - the AdapterInput
+ */
+function hookSettings(input) {
+  if (!input.hooksOn) return { disableAllHooks: true };
+  return input.hooks ? { hooks: claudeHooksObject(input.hooks, wrapperContext(input)) } : {};
 }
 
 /**
@@ -34,6 +46,7 @@ function writeConfigDir(homeDir) {
 function launchEnv(input) {
   const env = { ...cleanChildEnv(), CLAUDE_CONFIG_DIR: input.homeDir, ANTHROPIC_BASE_URL: input.proxyBaseUrl, CLAUDE_CODE_OAUTH_TOKEN: readAccessToken(), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" };
   if (input.contextWindow) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(CLAUDE_COMPACT_WINDOW);
+  if (input.hooksOn && input.hooks) env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP = "3";
   return env;
 }
 
@@ -44,7 +57,7 @@ function launchEnv(input) {
  * @param input - the AdapterInput
  */
 export function buildLaunch(input) {
-  writeConfigDir(input.homeDir);
+  writeConfigDir(input);
   // The planning phase of the approve arm (task-3158) runs in Claude Code's plan mode, which works
   // in print mode: the model reads, writes its plan file under the config folder and ends the turn
   // without editing. The approval phase resumes with permissions skipped as usual.
@@ -54,7 +67,7 @@ export function buildLaunch(input) {
   if (input.resume?.mode === "branch") args.push("--resume-session-at", branchEntry(input.homeDir, input.resume), "--fork-session");
   if (input.resume?.mode === "fork") args.push("--fork-session");
   args.push("--", input.prompt);
-  const artifacts = { eventsPath: path.join(input.phaseDir, "stdout.log"), homeDir: input.homeDir };
+  const artifacts = { eventsPath: path.join(input.phaseDir, "stdout.log"), homeDir: input.homeDir, hookLog: input.hooksOn && input.hooks ? path.join(input.phaseDir, HOOK_LOG_NAME) : null };
   return { command: CLAUDE_BIN, args, env: launchEnv(input), cwd: input.workspaceDir, artifacts };
 }
 
@@ -137,5 +150,6 @@ export function readArtifacts(launch) {
     sessionRef, ...checkSessionFile(sessionStoreFile(launch.artifacts.homeDir, sessionRef)),
     malformedToolCalls: malformed, agentExitStatus: result?.subtype || null, toolCalls: results.length, compactions,
     agentVersion: init?.claude_code_version || null, agentCostUsd: result?.total_cost_usd ?? null, agentTurns: result?.num_turns ?? null,
+    ...(launch.artifacts.hookLog ? countHookLog(launch.artifacts.hookLog) : {}),
   };
 }

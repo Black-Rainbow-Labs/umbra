@@ -1,0 +1,52 @@
+{
+  "id": "session_start",
+  "group": "firing",
+  "title": "session_start fires once with its documented input",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "session_start",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "fields": {
+        "hook_event_name": "SessionStart",
+        "session_id": {
+          "exists": true
+        },
+        "cwd": {
+          "exists": true
+        },
+        "source": {
+          "regex": "^(startup|new)$"
+        }
+      }
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

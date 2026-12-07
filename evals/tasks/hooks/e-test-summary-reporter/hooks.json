@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "pre_tool_use", "name": "short test output", "tool": "bash", "command": "^\\s*(cd\\s+(\"[^\"]*\"|\\S+)\\s*&&\\s*)?(npm|node)\\s", "run": ["node", ".hooks/rewrite-test.mjs"], "timeout": 30 }
+  ]
+}

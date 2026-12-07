@@ -32,7 +32,17 @@ an MCP transport is. Write for that reader.
 9. **Present tense, about the current release.** Describe what Umbra does now. The history of how it
    got there belongs in the design documents under `tasks/` and in the commit log.
 10. **No ticket numbers.** A ticket number names a card on a private board, and a reader cannot look
-    it up. Say what the change did.
+    it up. Say what the change did. `tests/documentation.rs` does not search for ticket numbers, so
+    the writer checks this rule.
+11. **One feature for each page.** A reader who looks for Ctrl+C, images or sessions finds a page
+    with that name. A page that covers two features is split.
+12. **A page opens by saying what the reader gets.** The first one or two sentences after the title
+    say what the page lets the reader do or understand, and who it is for.
+13. **A table cell holds one or two sentences.** A longer rule goes in a subsection with a list, and
+    the table keeps a one sentence summary of it.
+14. **Link the glossary at the first use of a term.** The first time a page uses a word such as
+    compaction, trajectory or context window, it links [the glossary](glossary.md) or explains the
+    word in place.
 
 ## What not to write
 
@@ -62,14 +72,15 @@ Code's `oauth-2025-04-20` header, and in anything in backticks, such as `--no-fu
 
 ```mermaid
 flowchart TB
-    A["Title: what the page is about"] --> B["Two or three sentences: what the page covers and who it is for"]
+    A["Title: what the page is about"] --> B["One or two sentences: what the reader gets and who the page is for"]
     B --> C["Terms used on this page, when it needs them"]
     C --> D["Sections, each starting with an example or a diagram"]
     D --> E["Where to go next"]
 ```
 
 - **Diagrams.** Use a mermaid diagram when a reader needs to see how parts connect or in what order
-  things happen. Keep a diagram under about twelve boxes. Every box label is plain words.
+  things happen. Keep a diagram under about twelve boxes, and split a larger one into several diagrams. Every box
+  label is plain words.
 - **Tables.** Use a table for anything the reader will look up: settings, keys, commands, exit codes.
 - **Code blocks.** Every command and config example can be copied and run as written.
 
@@ -84,6 +95,19 @@ That means three places:
 | `README.md` in this repository | The front page on GitHub: what Umbra is, install, a first task, and links to the docs |
 | `sites/umbra/src/data/umbraDocumentation.ts` in the Black-Rainbow-Labs/black-rainbow-labs-sites repository | The chapters at [umbra.ing/docs](https://umbra.ing/docs). The site is deployed with `npm run deploy -- umbra` from that repository |
 
-`cargo test --test documentation` fails on a page missing from the index, a relative link that does
-not resolve, and a phrase this guide bans. It cannot tell whether a sentence is still true. That is
-the job of whoever changes the code.
+`README.md` changes only when the install, the first task or the short tour changes. A release also
+updates `sites/umbra/src/data/umbra-release.json` in the same repository, so the site offers the
+new version. [Releasing](releasing.md) lists the steps. [AGENTS.md](../AGENTS.md) gives the same
+list to an agent.
+
+`cargo test --test documentation` checks `README.md` and every page in `docs/`. It fails on:
+
+- a page in `docs/` that `docs/README.md` does not link;
+- a relative link that does not resolve, or an anchor with no matching heading;
+- a phrase from `docs/style-rules.txt`;
+- an em dash, an en dash, a spaced hyphen used as a dash, or words joined by a hyphen.
+
+It skips code blocks, inline code, link targets and file names. It does not search for ticket
+numbers, and it cannot tell whether a sentence is still true. That is the job of whoever changes
+the code. [Repository and building](repository.md#what-the-documentation-test-checks) describes the
+test.

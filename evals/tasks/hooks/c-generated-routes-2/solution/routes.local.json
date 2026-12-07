@@ -1,0 +1,3 @@
+[
+  { "method": "DELETE", "path": "/users/:id", "handler": "deleteUser" }
+]

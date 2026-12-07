@@ -105,7 +105,7 @@ use Applies::{Now, NextModelCall as Call, NextSession as Next};
 use FieldKind::*;
 use Section::*;
 
-const MODES: &[&str] = &["confirm", "yolo", "human"];
+const MODES: &[&str] = &["confirm", "yolo", "human", "refuse"];
 const FORMATS: &[&str] = &["tools", "text"];
 const FINISHES: &[&str] = &["reply", "submit"];
 const DEFER: &[&str] = &["auto", "always", "never"];
@@ -117,6 +117,7 @@ const CHECK_WORDING: &[&str] = &["probe", "nearest", "unrun", "mirror", "count",
 const KINDS: &[&str] = &["anthropic", "openai", "replay"];
 const AUTHS: &[&str] = &["auto", "api_key", "claude_code"];
 const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+const ALL_EFFORTS: &[&str] = &["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// Builds one `SettingSpec`; keeps the table to one line per setting.
 macro_rules! s {
@@ -127,8 +128,9 @@ macro_rules! s {
 
 const MODELS_AND_PROVIDERS: &[SettingSpec] = &[
     s!("model", Models, "Default model", "The provider/model used when none is chosen on the command line.", Model, Call),
+    s!("effort", Models, "Effort", "How much the model thinks, sent in the field its maker reads. A level the model does not take is sent as the nearest level below it. Empty or default sends nothing.", Choice(ALL_EFFORTS), Call),
     s!("models", Models, "Model list", "Extra provider/model strings offered in the model pickers.", List, Call),
-    s!("models.*.provider", Models, "Provider", "The provider this named model uses.", Choice(KINDS), Call),
+    s!("models.*.provider", Models, "Provider", "The provider this named model uses: a name under [providers], such as anthropic or local.", Text, Call),
     s!("models.*.model", Models, "Model", "The model id sent to the provider.", Model, Call),
     s!("models.*.label", Models, "Label", "The name shown in pickers.", Text, Call),
     s!("providers.*.kind", Providers, "Kind", "The wire format: anthropic, openai (any OpenAI compatible server) or replay.", Choice(KINDS), Call),
@@ -185,7 +187,7 @@ const COMPACTION_AND_MCP: &[SettingSpec] = &[
 ];
 
 const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
-    s!("mode", Behavior, "Mode", "confirm asks before actions, yolo runs everything, human types the commands.", Choice(MODES), Now),
+    s!("mode", Behavior, "Mode", "confirm asks before actions, yolo runs everything, human types the commands, refuse refuses every command without asking.", Choice(MODES), Now),
     s!("step_limit", Behavior, "Step limit", "Stop after this many steps. 0 means no limit.", Integer { min: 0, max: 1_000_000 }, Now),
     s!("cost_limit", Behavior, "Cost limit", "Stop after this many dollars. 0 means no limit.", Float { min: 0.0, max: 1_000_000.0 }, Now),
     s!("wall_time_limit_seconds", Behavior, "Time limit", "Stop after this many seconds. 0 means no limit.", Integer { min: 0, max: 31_536_000 }, Now),
@@ -200,6 +202,9 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("scratch_folder", Behavior, "Scratch folder", "Give each session a folder beside its session file for helper scripts and backups.", Toggle, Next),
     s!("test_failure_note", Behavior, "Test failure note", "Ask the model to read a test failure in one command instead of rerunning the tests with another filter.", Toggle, Next),
     s!("output_spill", Behavior, "Save long output", "Save a command output over 10,000 characters to a file and show the model where it is.", Toggle, Next),
+    s!("hooks.enabled", Behavior, "Hooks", "Run the hooks in the config files. Off, no hook runs.", Toggle, Next),
+    s!("hooks.max_stop_blocks", Behavior, "Stop hook blocks", "How many times in a row stop hooks may hold one turn open.", Integer { min: 0, max: 100 }, Next),
+    s!("hooks.output_limit_chars", Behavior, "Hook text limit", "The most hook text one event adds to the model's context, in characters.", Integer { min: 200, max: 1000000 }, Next),
     s!("finish_check", Behavior, "Finish check", "When the agent replies right after changing files, ask it once to run the check that proves the change.", Toggle, Next),
     s!("requirement_check", Behavior, "Requirement check", "auto (off for the Anthropic provider, short for the others), off, prompt (one line in the system prompt), message (one short message before the final reply to a request with a list of five or more requirements) or short (one short message before the final reply of a short turn that changed files).", Choice(REQUIREMENT_CHECKS), Next),
     s!("requirement_check_max_requests", Behavior, "Short turn size", "With requirement_check = short: the most model calls a turn may use for the message to be sent.", Integer { min: 1, max: 1000 }, Next),
@@ -221,6 +226,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("updates.interval_hours", Display, "Update check interval", "Hours between two checks for a newer release.", Integer { min: 1, max: 8760 }, Next),
     s!("sessions.auto_title", Display, "Automatic titles", "Ask the model for a session title and summary after the first turn.", Toggle, Now),
     s!("usage.enabled", Display, "Usage bar", "Show the weekly usage bar for a Claude login.", Toggle, Now),
+    s!("telemetry.enabled", Display, "Usage statistics", "Send anonymous usage statistics: which commands and tools are used and how often they fail. Never prompts, code or paths.", Toggle, Next),
 ];
 
 const ENVIRONMENT_AND_DISCOVERY: &[SettingSpec] = &[

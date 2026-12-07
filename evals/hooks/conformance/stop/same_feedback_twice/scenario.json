@@ -1,0 +1,39 @@
+{
+  "id": "same_feedback_twice",
+  "group": "stop",
+  "title": "the same stop feedback twice in a row ends the turn",
+  "prompt": "Run the scripted task.",
+  "stopCap": 3,
+  "hooks": [
+    {
+      "event": "stop",
+      "name": "h1",
+      "behavior": {
+        "decision": "block",
+        "reason": "STOP-SAME-FEEDBACK"
+      }
+    }
+  ],
+  "script": [
+    {
+      "text": "again",
+      "repeat": true
+    }
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "request_count",
+      "kind": "main",
+      "max": 2
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "max": 2
+    }
+  ],
+  "loop_breaker": true
+}

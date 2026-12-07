@@ -167,7 +167,8 @@ impl OpenAiProvider {
     fn send(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
         let url = format!("{}/chat/completions", self.config.base_url.trim_end_matches('/'));
         let started = Instant::now();
-        let (raw, first_token) = if self.streaming() { self.send_streaming(&url, body, started)? } else { (self.send_whole(&url, body)?, None) };
+        let sent = if self.streaming() { self.send_streaming(&url, body, started) } else { self.send_whole(&url, body).map(|raw| (raw, None)) };
+        let (raw, first_token) = sent.map_err(|error| error.naming_host(&url))?;
         if let Some(error) = raw.get("error").filter(|e| !e.is_null()) {
             if is_overflow_text(&error.to_string()) {
                 return Err(ProviderError { message: format!("server error: {error}"), retryable: false, context_overflow: true, interrupted: false });

@@ -1,0 +1,49 @@
+{
+  "id": "user_prompt_submit",
+  "group": "firing",
+  "title": "user_prompt_submit fires once and carries the prompt",
+  "prompt": "Please run the scripted task now.",
+  "hooks": [
+    {
+      "event": "user_prompt_submit",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "fields": {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": {
+          "equals": "Please run the scripted task now."
+        },
+        "session_id": {
+          "exists": true
+        }
+      }
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

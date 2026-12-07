@@ -9,16 +9,20 @@ import { runPhase } from "./phaseService.mjs";
 import { taskPhases, importTaskModule } from "../repositories/taskRepository.mjs";
 import { writeCellResult } from "../repositories/runRepository.mjs";
 import { copyTree, removeCreatedTree, readJsonl, snapshotTree, changedFiles } from "../utils/files.mjs";
-import { UPSTREAM, WORK_ROOT, WINDOW_RULE } from "../utils/config.mjs";
+import { UPSTREAM, WORK_ROOT, WINDOW_RULE, hooksOn } from "../utils/config.mjs";
 import { refuseInstructionLeak, refuseLeakedRequest } from "./instructionLeak.mjs";
 import { reachedTaskDefinitions } from "./scorecardCells.mjs";
 import * as memory from "./memoryCell.mjs";
+import { hookFolderFor } from "../utils/hookFolder.mjs";
 import { PLAN_ARM } from "./planArm.mjs";
 
 /**
  * Creates the agent's workspace outside the repository, so the agent cannot find the
  * verifier or the solution by searching upward, and fills it from the task. The folder name is
- * a hash, so the path names neither the task nor the agent. It is not under the system temp
+ * a hash, so the path names neither the task nor the agent. A hooks task's `.hooks/` folder is
+ * taken out of the workspace in every arm, so no agent can read what the hooks would say. With
+ * hooks on it is copied first to the `hooks` folder next to the workspace, where the hooks run
+ * it from. It is not under the system temp
  * folder, because Git Bash shows that folder as /tmp, a path that pi's file tools cannot open.
  * @param task - the EvalTask
  * @param scratchName - a unique name for this cell
@@ -28,6 +32,8 @@ export async function prepareWorkspace(task, scratchName) {
   removeCreatedTree(root);
   const workspaceDir = path.join(root, "workspace");
   copyTree(path.join(task.dir, "workspace"), workspaceDir);
+  if (task.hooks && hooksOn()) copyTree(path.join(workspaceDir, ".hooks"), hookFolderFor(workspaceDir));
+  if (task.hooks) removeCreatedTree(path.join(workspaceDir, ".hooks"));
   const generator = await importTaskModule(task, "generate.mjs");
   if (generator) await generator.generate(workspaceDir, { seed: task.seed ?? 2614 });
   return { root, workspaceDir };
@@ -249,6 +255,15 @@ function planFields(phases) {
 }
 
 /**
+ * Adds one numeric field over the phase results.
+ * @param phases - the phase results
+ * @param field - the field name
+ */
+function sumOf(phases, field) {
+  return phases.reduce((sum, p) => sum + (p[field] || 0), 0);
+}
+
+/**
  * Combines the verifier verdict, phase results and request records into result.json. A task
  * with a context window fails when any request went over that window, unless the window rule is
  * off (`WINDOW_RULE`).
@@ -268,6 +283,8 @@ function buildCellResult(input) {
     exitCodes: phases.map((p) => p.exitCode), nonzeroExit: phases.some((p) => p.killReason !== "planned-interrupt" && p.exitCode !== 0),
     malformedToolCalls: phases.reduce((sum, p) => sum + (p.malformedToolCalls || 0), 0),
     agentCompactions: phases.reduce((sum, p) => sum + (p.compactions || 0), 0),
+    hooksOn: hooksOn(), group: task.group || null,
+    ...(hooksOn() && task.hooks ? { hookRuns: sumOf(phases, "hookRuns"), hookFailures: sumOf(phases, "hookFailures"), hookBlocks: sumOf(phases, "hookBlocks") } : {}),
     agentVersion: phases.find((p) => p.agentVersion)?.agentVersion || null,
     ...planFields(phases),
     phases, startedAt: input.startedAt, finishedAt: new Date().toISOString(),

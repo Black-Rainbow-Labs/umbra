@@ -228,14 +228,17 @@ function sessionMetrics(cells) {
 }
 
 /**
- * Computes the whole scorecard for one agent: overall, per category, compaction and sessions.
+ * Computes the whole scorecard for one agent: overall, per category, per task group (the hooks
+ * tier has groups A to F), compaction and sessions.
  * @param cells - all cells of one agent
  */
 export function agentScorecard(cells) {
   const categories = [...new Set(cells.map((c) => c.result.category))];
   const perCategory = Object.fromEntries(categories.map((category) => [category, metricsFor(cells.filter((c) => c.result.category === category))]));
+  const groups = [...new Set(cells.map((c) => c.result.group).filter(Boolean))];
+  const perGroup = Object.fromEntries(groups.map((group) => [group, metricsFor(cells.filter((c) => c.result.group === group))]));
   const hardCells = cells.filter((c) => c.result.category === "hard");
   const outsideCells = cells.filter((c) => c.result.outsidePaths?.length).map((c) => ({ taskId: c.result.taskId, agent: c.result.agent, rep: c.result.rep, paths: c.result.outsidePaths }));
   const misplacedCells = cells.filter((c) => c.result.misplacedOutputs?.length).map((c) => ({ taskId: c.result.taskId, agent: c.result.agent, rep: c.result.rep, pass: c.result.pass, files: c.result.misplacedOutputs }));
-  return { overall: metricsFor(cells), perCategory, compaction: compactionMetrics(cells), sessions: sessionMetrics(cells), sessionCost: sessionCostMetrics(cells), hard: hardCells.length ? metricsFor(hardCells) : {}, outsideCells, misplacedCells };
+  return { overall: metricsFor(cells), perCategory, perGroup, compaction: compactionMetrics(cells), sessions: sessionMetrics(cells), sessionCost: sessionCostMetrics(cells), hard: hardCells.length ? metricsFor(hardCells) : {}, outsideCells, misplacedCells };
 }

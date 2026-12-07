@@ -1,0 +1,56 @@
+{
+  "id": "updated_input_edit",
+  "group": "input_output",
+  "title": "updated_input replaces the edit that is applied",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "updated_input": {
+          "path": "a.txt",
+          "old_text": "one",
+          "new_text": "HOOKED"
+        }
+      },
+      "matcher": {
+        "tool": "edit"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "read",
+          "path": "a.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "edit",
+          "path": "a.txt",
+          "old_text": "one",
+          "new_text": "two"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "a.txt",
+      "contains": "HOOKED",
+      "not_contains": "two"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

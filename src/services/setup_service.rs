@@ -5,10 +5,11 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use super::providers::{check_credentials, split_model_spec};
+use super::providers::{check_credentials, resolve_model, split_model_spec};
 use super::run_service::prepare_config;
 use super::settings_service::test_provider;
 use crate::cli::{CommonArgs, SetupArgs};
+use crate::models::config::UmbraConfig;
 use crate::utils::console::read_line;
 use crate::utils::paths::umbra_home;
 
@@ -30,30 +31,63 @@ const CHOICES: &[Choice] = &[
     Choice { provider: "openrouter", label: "OpenRouter (an API key)", default_model: "anthropic/claude-sonnet-5-5", key_env: "OPENROUTER_API_KEY" },
 ];
 
-/// Runs the wizard and returns the exit code: 0 when the model is saved and answered.
+/// Runs the wizard and returns the exit code: 0 when the model answered and was saved. The model
+/// is tested before it is saved, so a model that fails the test never replaces the default. With
+/// `--check-only` nothing is saved; with `--no-test` the model is saved without the test request.
 /// @param args - the setup options
 pub fn run_setup(args: &SetupArgs) -> Result<i32> {
+    if args.check_only && args.no_test {
+        bail!("--check-only and --no-test together would do nothing. Use one of them");
+    }
     let model = match &args.model {
         Some(model) => model.clone(),
+        None if args.check_only => bail!("--check-only needs the model to check: umbra setup --check-only -m provider/model"),
         None => ask_model()?,
     };
     let config_path = umbra_home().join("config.toml");
-    let provider = model.split_once('/').map(|(p, _)| p).unwrap_or("anthropic").to_string();
-    let key = ask_for_key(&provider, args.model.is_some())?;
-    save_choice(&config_path, &model, &provider, key.as_deref())?;
-    println!("Saved model = \"{model}\" in {}", config_path.display());
-    let (config, _) = prepare_config(&CommonArgs::default())?;
+    let (mut config, _) = prepare_config(&CommonArgs::default())?;
+    let spec = resolve_model(&config, &model);
+    let provider = split_model_spec(&spec).map(|(p, _)| p.to_string()).unwrap_or_else(|_| "anthropic".to_string());
+    let key = if args.check_only { None } else { ask_for_key(&provider, args.model.is_some())? };
+    apply_choice(&mut config, &model, &provider, key.as_deref());
     if let Err(error) = check_credentials(&config, &model) {
         println!("Umbra cannot use {model} yet: {error:#}");
         return Ok(1);
     }
-    if args.no_test {
-        return Ok(0);
+    if !args.no_test && !test_model(&config, &spec)? {
+        if !args.check_only {
+            println!("Not saved: {model} did not pass the test, so the default model is unchanged. Pass --no-test to save it without the test.");
+        }
+        return Ok(1);
     }
-    println!("Testing {model}...");
-    let (provider_name, model_name) = split_model_spec(&model)?;
-    let steps = test_provider(&config, provider_name, model_name, &mut |step| println!("  {} {}: {}", if step.ok { "[ok]    " } else { "[failed]" }, step.name, step.text));
-    Ok(if steps.iter().all(|step| step.ok) { 0 } else { 1 })
+    if !args.check_only {
+        save_choice(&config_path, &model, &provider, key.as_deref())?;
+        println!("Saved model = \"{model}\" in {}", config_path.display());
+    }
+    Ok(0)
+}
+
+/// Sends the test request and prints each step. Returns true when every step passed.
+/// @param config - the config with the chosen model and key in it
+/// @param spec - the `provider/model` string, with a named model already resolved
+fn test_model(config: &UmbraConfig, spec: &str) -> Result<bool> {
+    println!("Testing {spec}...");
+    let (provider_name, model_name) = split_model_spec(spec)?;
+    let steps = test_provider(config, provider_name, model_name, &mut |step| println!("  {} {}: {}", if step.ok { "[ok]    " } else { "[failed]" }, step.name, step.text));
+    Ok(steps.iter().all(|step| step.ok))
+}
+
+/// Puts the chosen model, and the key when one was typed, into the loaded config, so the test
+/// uses them before anything is written to the file.
+/// @param config - the loaded config
+/// @param model - the model as given
+/// @param provider - the provider name, for the key
+/// @param key - the API key typed at the prompt, if any
+fn apply_choice(config: &mut UmbraConfig, model: &str, provider: &str, key: Option<&str>) {
+    config.model = model.to_string();
+    if let (Some(key), Some(entry)) = (key, config.providers.get_mut(provider)) {
+        entry.api_key = key.to_string();
+    }
 }
 
 /// Asks which provider and which model, with a default model for each provider.

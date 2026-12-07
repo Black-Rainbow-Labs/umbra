@@ -102,6 +102,8 @@ pub fn umbra_command(home: &Path, args: &[&str]) -> Command {
         .env_remove("UMBRA_FORCE_INTERACTIVE")
         .env_remove("UMBRA_SESSION_ID")
         .env_remove("UMBRA_CONTROL_DIR")
+        .env_remove("UMBRA_TELEMETRY")
+        .env_remove("UMBRA_TELEMETRY_URL")
         .env("UMBRA_UPDATE_CHECK", "0")
         .env("UMBRA_MEMORY", "0");
     command

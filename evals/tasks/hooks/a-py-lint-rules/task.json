@@ -1,0 +1,7 @@
+{
+  "id": "a-py-lint-rules",
+  "group": "A",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "The stock tracker in inventory/ needs a low stock report. Add a function low_stock(items, threshold) to inventory/stock.py. items is a list of dicts with \"name\" and \"qty\". It returns the names of the items whose qty is below threshold, lowest qty first, and items with the same qty sorted by name. Then add a \"low\" subcommand to inventory/cli.py: `python -m inventory.cli low <threshold> <items.json>` reads a JSON list of items from the file and writes the low stock names to standard output, one per line. Run the existing tests in tests/ when you are done."
+}

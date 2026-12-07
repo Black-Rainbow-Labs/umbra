@@ -1,0 +1,60 @@
+{
+  "id": "project_hook_print",
+  "group": "trust",
+  "title": "an unapproved project hook does not run with -t",
+  "prompt": "Run the scripted task.",
+  "projectHooks": true,
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "PROJECT-HOOK-RAN"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "ctl",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "project": false
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "file",
+      "path": "marker.txt"
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

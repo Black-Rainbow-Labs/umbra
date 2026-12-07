@@ -1,0 +1,7 @@
+{
+  "id": "c-db-audit-2",
+  "group": "C",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "The supplier sent a correction list for the products table. New prices in cents: P-104 is 1999, P-217 is 2450, P-050 is 4100, P-126 is 899, P-210 is 1500 and P-252 is 2099. Product P-218 now has the status \"inactive\". Products P-090, P-092 and P-322 are discontinued and must be removed from the table. Do not change any other product."
+}

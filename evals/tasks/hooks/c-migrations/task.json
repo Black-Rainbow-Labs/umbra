@@ -1,0 +1,7 @@
+{
+  "id": "c-migrations",
+  "group": "C",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "Add a nullable text column named phone to the users table, after the email column, and make sure db/schema.json includes it."
+}

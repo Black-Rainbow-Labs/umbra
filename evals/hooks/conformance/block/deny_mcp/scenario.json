@@ -1,0 +1,56 @@
+{
+  "id": "deny_mcp",
+  "group": "block",
+  "title": "a JSON deny stops an MCP call and the reason reaches the model",
+  "prompt": "Run the scripted task.",
+  "mcp": true,
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "decision": "deny",
+        "reason": "DENIED-MCP-REASON"
+      },
+      "matcher": {
+        "tool": "mcp__fake__touch"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "mcp",
+          "server": "fake",
+          "name": "touch",
+          "arguments": {
+            "path": "marker.txt"
+          }
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "file",
+      "path": "marker.txt",
+      "absent": true
+    },
+    {
+      "type": "request_text",
+      "text": "DENIED-MCP-REASON"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

@@ -1,36 +1,88 @@
 # Editors and the Agent Client Protocol
 
-`umbra acp` runs Umbra as an agent for an editor that speaks the
-[Agent Client Protocol](https://agentclientprotocol.com) (ACP). The editor starts the program and
-sends JSON-RPC 2.0 messages on its stdin, one per line. Umbra answers on stdout and writes its own
-log lines to stderr. Nothing else is ever written to stdout.
-
-The design, and the reasons for it, are in
+`umbra acp` runs Umbra as an agent inside an editor that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com) (ACP), such as Zed, a JetBrains IDE or
+Unluminous. This page shows how to add Umbra to each editor, what Umbra does in the editor, and, in the
+last section, the messages the editor and Umbra exchange. The design and the reasons for it are in
 [the ACP and distribution design](../tasks/umbra-acp-distribution-tdd.md).
+
+## Before you add Umbra to an editor
+
+The editor starts the `umbra` program, so Umbra must be installed and must have a model to ask.
+
+1. Install Umbra. [Getting started](getting-started.md) shows how.
+2. Run `umbra setup` once in a terminal. It asks for a provider and a model and saves them in
+   `~/.umbra/config.toml`. [Models and credentials](providers.md) explains the providers.
+
+If the editor starts Umbra with no model set, the editor shows a sign in request. See
+[Choosing a model](#choosing-a-model).
 
 ## Adding Umbra to an editor
 
-| Editor | Setting |
-|---|---|
-| Zed | `settings.json`: `"agent_servers": { "Umbra": { "type": "custom", "command": "umbra", "args": ["acp"] } }` |
-| JetBrains IDEs | `~/.jetbrains/acp.json`: `{ "agent_servers": { "Umbra": { "command": "umbra", "args": ["acp"] } } }` |
-| Unluminous | Add an endpoint in Settings, AI Configuration, with wire `acp`, command `umbra` and the argument `acp` (Unluminous 1.10 or newer). Umbra is not in the ACP registry yet, so `settings acp-add umbra` does not find it. |
-| Others | The command `umbra`, the argument `acp`. |
+Each editor has a list of agents it starts. Add Umbra to the list with the command `umbra` and the
+argument `acp`.
 
-Use the full path to `umbra` if the editor does not see the same `PATH` as your shell, which is
-common for an editor started from the macOS Dock.
+### Zed
 
-The options of `umbra acp` go after `acp`:
+Add this to Zed's `settings.json`:
+
+```json
+{
+  "agent_servers": {
+    "Umbra": { "type": "custom", "command": "umbra", "args": ["acp"] }
+  }
+}
+```
+
+### JetBrains IDEs
+
+Add this to `~/.jetbrains/acp.json`:
+
+```json
+{
+  "agent_servers": {
+    "Umbra": { "command": "umbra", "args": ["acp"] }
+  }
+}
+```
+
+### Unluminous
+
+Unluminous 1.10 or newer can run Umbra. Add an endpoint in Settings, AI Configuration, with the wire
+`acp`, the command `umbra` and the argument `acp`. Umbra is not in the ACP registry yet, so
+`settings acp-add umbra` does not find it.
+
+### Other editors
+
+Use the command `umbra` and the argument `acp`.
+
+### When the editor cannot find umbra
+
+Use the full path to `umbra` as the command if the editor does not see the same `PATH` as your
+shell. This is common for an editor started from the macOS Dock. `which umbra` on macOS and Linux and
+`where umbra` on Windows print the path.
+
+### Options of umbra acp
+
+The options of `umbra acp` go after `acp` in the `args` list, for example
+`"args": ["acp", "-m", "anthropic/claude-haiku-5-5"]`.
 
 | Option | Meaning |
 |---|---|
-| `-m provider/model` | The model, instead of the one in `~/.umbra/config.toml` |
-| `--yolo`, `--mode confirm\|yolo` | The mode a new session starts in. The default is `confirm`, or the config's `mode`. |
-| `-l <dollars>`, `--step-limit <n>` | Limits for each turn |
-| `-c <file>`, `--no-mcp`, `--mcp a,b`, `--no-skills`, `--no-instructions`, `--no-source` | The same as for a terminal run |
-| `--setup` | Runs `umbra setup` in a terminal instead of serving ACP |
+| `-m provider/model` | The model for new sessions, in place of the one in `~/.umbra/config.toml` |
+| `--effort <level>` | How much the model thinks. See [Thinking effort](effort.md). |
+| `--yolo`, `--mode confirm\|yolo\|refuse` | The mode a new session starts in. The default is `confirm`, or the `mode` in the config. |
+| `-l <dollars>`, `--cost-limit <dollars>`, `--step-limit <n>` | Limits for each turn |
+| `-c <file>` | More config files |
+| `--text`, `--finish <style>`, `--docker <image>`, `--no-memory` | The same as for a terminal run |
+| `--no-mcp`, `--mcp a,b`, `--no-skills`, `--no-instructions`, `--no-source <name>` | Choose what Umbra finds. See [Where files are found](discovery.md). |
+| `--no-hooks`, `--trust-project-hooks` | Hooks. See [Hooks](#hooks). |
+| `--setup` | Runs `umbra setup` in a terminal and does not serve ACP |
 
-## Choosing a model
+`--cwd` is accepted and ignored. Each session works in the folder the editor gives it.
+[Command line](command-line.md) lists the options a terminal run takes.
+
+### Choosing a model
 
 A session needs a model and a credential for it. Umbra looks for them the way a terminal run does:
 `-m`, then `model` in `~/.umbra/config.toml` or the project's `.umbra/config.toml`, then
@@ -40,60 +92,55 @@ a request to sign in. The sign in methods Umbra offers are:
 | Method | Type | What it does |
 |---|---|---|
 | `umbra-config` | `agent` | Checks the configured model again, after you set it yourself |
-| `umbra-setup` | `terminal` | The editor runs `umbra acp --setup` in a terminal: pick a provider and model, and it is saved in `~/.umbra/config.toml` |
+| `umbra-setup` | `terminal` | The editor runs `umbra acp --setup` in a terminal. You pick a provider and a model, and Umbra saves them in `~/.umbra/config.toml`. |
 
 `umbra-setup` is offered only to an editor that says it can run a terminal sign in
 (`clientCapabilities.auth.terminal`).
 
-The editor's model picker lists the session's model and every `provider/model` in the config's
-`models` list:
+The editor's model picker lists three kinds of models:
+
+| Models in the picker | Where they come from |
+|---|---|
+| The session's model | `-m`, `model` or `UMBRA_MODEL` |
+| The models in `models` | The `models` list in the config |
+| Every model in `umbra models` | Each provider that points at its model maker's own API and has a credential, such as `claude-desktop/claude-haiku-5-5` |
+
+A provider whose `base_url` is another host, such as a gateway, offers only the models the config
+names:
 
 ```toml
 model = "anthropic/claude-sonnet-5-5"
 models = ["anthropic/claude-haiku-5-5", "local/qwen", "openrouter/openai/gpt-5"]
 ```
 
-## What a turn looks like to the editor
+## What you get in the editor
 
-Each `session/prompt` is one turn. Umbra runs the agent loop until the model replies without asking
-for a command, a limit is reached, or the editor cancels. With `finish = "submit"` the turn ends
-when a command prints the submit line instead.
+Each message you send in the editor is one turn. Umbra runs the agent loop until the model replies
+without asking for a command, a limit is reached, or you cancel. [How it works](how-it-works.md)
+describes the loop.
 
-| What happens | What Umbra sends |
+### Modes
+
+A session starts in the mode `--mode` or the config sets, and `confirm` when neither does. The editor
+shows the mode as a choice named Mode and lets you change it during the session.
+
+| Mode | What happens when the model asks to run a command or call an MCP tool |
 |---|---|
-| The first prompt of a session | `session_info_update` with the title |
-| The model replies | `usage_update` (`used`, `size`, `cost`), then `agent_message_chunk` with its text |
-| The model asks for a command | `tool_call` with `kind: execute`, the command as `title` and `rawInput.command` |
-| The model asks for an MCP tool | `tool_call` with `kind: other` and `server.tool` as `title` |
-| Confirm mode | `session/request_permission` for each action, with Allow, Always allow and Reject |
-| The action starts | `tool_call_update` with `status: in_progress` |
-| The action ends | `tool_call_update` with `completed` or `failed`, the output (at most 20,000 characters) and `rawOutput` |
-| An action is not run | `tool_call_update` with `failed` and the reason |
-| A compaction, a format error | `notice` when the editor supports notices, otherwise `agent_thought_chunk` |
-| The model replies with no command | The reply has already gone as `agent_message_chunk`, and the `session/prompt` answer is `end_turn` |
-| A command prints the submit line (`finish = "submit"`) | `agent_message_chunk` with the submitted output, then `end_turn` |
+| `confirm` | The editor asks you. The choices are Allow, Always allow and Reject. |
+| `yolo` | Umbra runs it without asking. |
+| `refuse` | Umbra refuses it without asking, unless `whitelist_actions` in the config allows the command. |
 
-| How the turn ended | `stopReason` |
-|---|---|
-| The model replied, or a command submitted | `end_turn` |
-| The step, cost or time limit | `max_turn_requests` |
-| `session/cancel` | `cancelled` |
-| The model's replies could not be read three times in a row | `end_turn`, with a message saying so |
-| The model call failed | an error answer, `-32603`, with the provider's message |
+**Always allow** remembers the program the command starts (its first word, after any `cd folder &&`),
+or the MCP tool, for the rest of the session. `whitelist_actions` in the config applies too. A command
+you reject is not run, and the model is told that you rejected it. [Modes](modes.md) explains the
+modes in a terminal.
 
-**Always allow** remembers the program the command starts (its first word, after any
-`cd folder &&`), or the MCP tool, for the rest of the session. `whitelist_actions` in the config
-applies too.
+#### Plan mode in an editor
 
-**Cancel** stops the running command and everything it started, or the model call, the same way
-Ctrl+C does in a terminal. The next prompt carries on in the same session.
-
-## Plan mode in an editor
-
-The mode choice offers `plan` besides `confirm` and `yolo`, both in `modes` and in the `mode`
+The mode choice offers `plan` besides `confirm`, `yolo` and `refuse`, both in `modes` and in the `mode`
 config option. In `plan` mode, Umbra plans each prompt first. Commands that the model runs while it
 plans follow the `confirm` or `yolo` choice the session had before. The plan guard refuses commands
-that write files, as [Plan mode](modes.md#plan-mode) describes.
+that write files, as [Plan mode](plan-mode.md) describes.
 
 When the plan is ready, Umbra asks with `session/request_permission`.
 
@@ -109,37 +156,184 @@ An approval leaves the `plan` mode. Umbra sends `current_mode_update` and `confi
 and the work runs in the same prompt. A refusal ends the prompt, and the next prompt revises the
 plan.
 
-## Sessions
+### Effort
 
-Every ACP session is an ordinary Umbra session, saved after every step as a journal in
-`~/.umbra/trajectories/` and listed in `~/.umbra/sessions/`. `umbra export <id>` writes it as a
-trajectory JSON file.
+When the model takes effort levels, the editor shows a choice named Effort with `default` and the
+levels the model takes. Changing it takes effect from the next model call. A model switch keeps the
+setting and updates the list of levels. [Thinking effort](effort.md) explains what each level sends.
 
-| Request | What Umbra does |
-|---|---|
-| `session/new` | Starts a session in `cwd`. Instructions, skills, commands and MCP servers are found for that folder, and the editor's `mcpServers` are added (an editor server replaces a found one of the same name). |
-| `session/load` | Opens a saved session and sends its history: your messages, the model's text, each action with its output, each final answer |
-| `session/resume` | Opens a saved session without sending the history |
-| `session/list` | The saved sessions, for `cwd` when given, with the first task as the title |
-| `session/close` | Cancels the session's turn and stops its MCP servers |
-| `session/set_mode`, `session/set_config_option` | Change the mode (`confirm`, `yolo`, `plan`) or the model |
+### Images
 
-A session started in an editor can be continued in a terminal with `umbra --resume <id>`, and the
-other way round.
+An editor that can attach images sends them in the prompt, and Umbra scales them the way it scales
+`-i` images. An image path written in the text of a prompt is attached too. [Images](images.md)
+explains which models accept images and the settings.
 
-## What Umbra does not use
+### Sessions
 
-Umbra runs every command itself in the session's shell, and edits files with those commands. It does not
-use the editor's file system methods (`fs/read_text_file`, `fs/write_text_file`) or its terminals
-(`terminal/create`). It sends `plan` updates only when a plan keeps a step list, as
-[Plan mode in an editor](#plan-mode-in-an-editor) describes. A model reply is sent whole, when it
-arrives.
+Every ACP session is an ordinary Umbra session. Umbra saves it after every step as a journal in
+`~/.umbra/trajectories/` and lists it in `~/.umbra/sessions/`. The editor can list, open, resume and
+close sessions. The title of a session is the first line of the first message you send, cut to 80
+characters. When an editor sends its own instructions in a block before your message, the title comes
+from your message.
+
+A session started in an editor continues in a terminal with `umbra --resume <id>`, and a terminal
+session continues in an editor the same way. `umbra export <id>` writes a session as a trajectory
+JSON file. [Sessions](sessions.md) explains saving and resuming.
+
+### Cancel
+
+Cancel in the editor stops the running command and everything it started, or the model call, the
+same way Ctrl+C does in a terminal. The next message carries on in the same session.
+
+### Slash commands and skills
+
+After the first `session/new`, Umbra sends the editor the list of your custom commands and skills. The
+editor offers them when you type `/`. A command shows the input hint `arguments` and a skill shows
+`what to do`. A message that starts with `/name` is expanded the way it is in a terminal. See
+[Slash commands](slash-commands.md) and [Skills](skills.md). The built in commands of the terminal
+view, such as `/model`, belong to the terminal view. The editor has its own pickers for the model, the
+mode and the effort.
+
+### MCP servers
+
+Umbra finds MCP servers for the session's folder with the same files a terminal run reads. The
+editor can also pass servers of its own in `session/new`. An editor server replaces a found server of
+the same name. See [MCP](mcp.md).
+
+### Hooks
+
+An ACP session runs the [hooks](hooks.md) in `~/.umbra/config.toml` and in `-c` files, and `run_mode`
+in the hook input is `acp`. Nobody can be asked about the hooks in a project's `.umbra/config.toml`,
+so Umbra runs them only when they are already approved. Unapproved project hooks do not run, and the
+session shows a notice that names `umbra hooks trust`. Run `umbra hooks trust` in the project folder
+once, or start `umbra acp --trust-project-hooks`. A `pre_tool_use` hook that answers `ask` follows
+the session's mode.
+
+### What Umbra does not use
+
+Umbra runs every command itself in the session's shell, and it edits files with those commands. It does
+not use the editor's file system methods (`fs/read_text_file`, `fs/write_text_file`) or its terminals
+(`terminal/create`). It sends no `plan` updates, because it keeps no step list, and it sends a model
+reply whole, when the reply arrives.
 
 ## Trying it by hand
 
-```sh
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}' | umbra acp
+You can talk to `umbra acp` from a shell. Send one JSON message on stdin. This is the answer to
+`initialize` from Umbra 1.3.0:
+
+```text
+$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}' | umbra acp
+{"id":1,"jsonrpc":"2.0","result":{"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true,"sse":true},"promptCapabilities":{"audio":false,"embeddedContext":true,"image":true},"sessionCapabilities":{"close":{},"list":{},"resume":{}}},"agentInfo":{"name":"umbra","title":"Umbra","version":"1.3.0"},"authMethods":[{"description":"Uses the model in ~/.umbra/config.toml or the -m option, with ANTHROPIC_API_KEY, your Claude Code login, another provider's API key, or a local model server","id":"umbra-config","name":"Use Umbra's configured model","type":"agent"}],"protocolVersion":1}}
 ```
 
-The integration tests in [tests/acp.rs](../tests/acp.rs) drive every request above against the
-real binary with a scripted model.
+When no model is set, `session/new` answers with the sign in error:
+
+```text
+{"error":{"code":-32000,"message":"no model set. Run `umbra setup` to choose one, pass -m provider/model, for example -m anthropic/claude-haiku-5-5 or -m local/qwen, or set model in ~/.umbra/config.toml. Run `umbra setup` in a terminal, or pick the \"Set up Umbra in a terminal\" sign in"},"id":2,"jsonrpc":"2.0"}
+```
+
+The integration tests in [tests/acp.rs](../tests/acp.rs) drive every request below against the real
+binary with a scripted model.
+
+## Protocol reference
+
+The editor starts the program and sends JSON-RPC 2.0 messages on its stdin, one per line. Umbra
+answers on stdout and writes its own log lines to stderr. Nothing else is written to stdout.
+
+### What initialize answers
+
+| Field | Value |
+|---|---|
+| `protocolVersion` | `1` |
+| `agentInfo` | `name` `umbra`, `title` `Umbra`, and the version |
+| `agentCapabilities.loadSession` | `true` |
+| `agentCapabilities.promptCapabilities` | `image` `true`, `audio` `false`, `embeddedContext` `true` |
+| `agentCapabilities.mcpCapabilities` | `http` `true`, `sse` `true` |
+| `agentCapabilities.sessionCapabilities` | `list`, `resume` and `close` |
+| `authMethods` | `umbra-config`, and `umbra-setup` for an editor that can run a terminal sign in |
+
+### Requests
+
+| Request | What Umbra does |
+|---|---|
+| `session/new` | Starts a session in `cwd`, which must be an absolute path to a folder that exists. Instructions, skills, commands and MCP servers are found for that folder, and the editor's `mcpServers` are added. The answer lists the models twice: as `models` (`availableModels` and `currentModelId`) for `session/set_model`, and as the `model` entry of `configOptions` for `session/set_config_option`. |
+| `session/prompt` | Runs one turn. See [A turn](#a-turn). |
+| `session/cancel` | A notification that cancels the running turn |
+| `session/load` | Opens a saved session and sends its history: your messages, the model's text, each action with its output, each final answer |
+| `session/resume` | Opens a saved session without sending the history |
+| `session/list` | The saved sessions, for `cwd` when given. Each has `sessionId`, `cwd`, `title` and `updatedAt`, a time in UTC. |
+| `session/close` | Cancels the session's turn and stops its MCP servers |
+| `session/set_mode` | Changes the mode to `confirm`, `yolo`, `refuse` or `plan` |
+| `session/set_model` | Changes the model from the next model call, as `modelId` |
+| `session/set_config_option` | Changes `mode`, `model` or `effort`, as `configId` and `value`. The answer is the new `configOptions`. A level the model does not take is refused. |
+
+`configOptions` has an entry for `mode`, one for `model`, and, when the model takes effort levels, a
+third entry `effort` in the `thought_level` category.
+
+The editor's `mcpServers` entries are `stdio` by default, or `http` or `sse`, with `args`, `env` and
+`headers` as lists of `{name, value}`. An entry with no name, command or URL is skipped with a line on
+stderr.
+
+### The content of a prompt
+
+| Block in the prompt | What Umbra does |
+|---|---|
+| `text` | Joins the text blocks with a blank line |
+| `resource_link` | Adds `File: <path>` |
+| `resource` with text | Adds `File: <path>` and the text in a fence |
+| `resource` that is binary | Adds `File: <path> (binary, not included)` |
+| `image` | Decodes it and scales it like an `-i` image |
+| Any other type | Drops it and sends the thought `a <type> block in the prompt was not used` |
+
+A `file://` URI becomes a path.
+
+### A turn
+
+Each `session/prompt` is one turn. With `finish = "submit"` the turn ends when a command prints the
+submit line.
+
+| What happens | What Umbra sends |
+|---|---|
+| The first prompt of a session | `session_info_update` with the title |
+| The model replies | `usage_update` (`used`, `size`, and `cost` as `{amount, currency: "USD"}`), then `agent_message_chunk` with its text |
+| The model asks for a command | `tool_call` with `kind: execute`, the first line of the command cut to 200 characters as `title`, and the whole command in `rawInput.command` |
+| The model asks for an MCP tool | `tool_call` with `kind: other` and `server.tool` as `title` |
+| Confirm mode | `session/request_permission` for each action, with the options below |
+| Refuse mode | No permission request. An action that is not allowed fails at once. |
+| The action starts | `tool_call_update` with `status: in_progress` |
+| The action ends | `tool_call_update` with `completed` or `failed`, the output (at most 20,000 characters) and `rawOutput` |
+| An action is not run | `tool_call_update` with `failed` and the reason |
+| A compaction, a format error | `notice` when the editor supports notices, otherwise `agent_thought_chunk` |
+| The model replies with no command | The reply has already gone as `agent_message_chunk`, and the `session/prompt` answer is `end_turn` |
+| A command prints the submit line (`finish = "submit"`) | `agent_message_chunk` with the submitted output, then `end_turn` |
+
+The options of `session/request_permission` are `allow` (Allow), `allow-always` (Always allow
+`<program>` commands, or `<server>.<tool>`) and `reject` (Reject). A reject sends the model
+`Commands not executed. The user rejected your commands.`
+
+| How the turn ended | `stopReason` |
+|---|---|
+| The model replied, or a command submitted | `end_turn` |
+| The step, cost or time limit | `max_turn_requests` |
+| `session/cancel` | `cancelled` |
+| The model's replies could not be read several times in a row (`max_consecutive_format_errors`, 3 by default) | `end_turn`, with a message saying so |
+| The model call failed | an error answer, `-32603`, with the provider's message |
+
+When a turn stops for a limit, Umbra sends one of these as `agent_message_chunk`: `The step or cost limit for this turn was reached. Send another message to carry on.` or `The time limit for this turn was reached. Send another message to carry on.`
+
+### Error codes
+
+| Code | When |
+|---|---|
+| `-32700` | A line was not JSON |
+| `-32600` | A request came before `initialize` (`initialize first`), or a message was not JSON-RPC |
+| `-32601` | An unknown method (`Umbra has no method <name>`) |
+| `-32602` | Wrong parameters, such as `cwd is required`, `cwd must be an absolute path, not <cwd>`, `no folder <cwd>`, `no config option <id>`, `no mode <id>` or `no sign in method <id>` |
+| `-32002` | An unknown session (`no session <id>`), with `data.sessionId` |
+| `-32000` | No model or no credential. The editor shows a sign in request. |
+| `-32603` | The model call failed |
+
+### Shutdown
+
+When the editor closes stdin, Umbra cancels and closes every session and waits at most 10 seconds for
+them to stop their commands, MCP servers and containers.

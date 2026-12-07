@@ -1,0 +1,7 @@
+{
+  "id": "c-vendored-semver",
+  "group": "C",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "Versions with a prerelease tag are ordered wrongly by the functions in src/releases.js and src/checks.js, because the compare function they use from vendor/semverlite/index.js ignores the prerelease tag. 1.0.0-rc.1 should be lower than 1.0.0, 1.0.0-alpha lower than 1.0.0-beta, and 1.0.0-beta.2 lower than 1.0.0-beta.11. Fix the ordering in sortVersions, latestRelease (with includePrerelease), isUpgrade and meetsMinimum, following the semver precedence rules (build metadata after a + is ignored). `npm test` runs the existing tests."
+}

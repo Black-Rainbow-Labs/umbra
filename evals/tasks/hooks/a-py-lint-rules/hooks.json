@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "post_tool_use", "name": "python lint", "tool": "edit", "paths": ["*.py"], "run": ["node", ".hooks/pylint.mjs"], "timeout": 60 }
+  ]
+}

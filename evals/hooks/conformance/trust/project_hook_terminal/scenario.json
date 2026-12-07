@@ -1,0 +1,67 @@
+{
+  "id": "project_hook_terminal",
+  "group": "trust",
+  "title": "an unapproved project hook does not run in the terminal before approval",
+  "prompt": "Run the scripted task.",
+  "mode": "terminal",
+  "agents": [
+    "umbra"
+  ],
+  "projectHooks": true,
+  "stdin": [
+    "n",
+    "{prompt}"
+  ],
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "PROJECT-HOOK-RAN"
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "ctl",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "project": false
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 0
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1
+    },
+    {
+      "type": "completed"
+    }
+  ],
+  "unsupported": {
+    "umbra": "the harness cannot drive Umbra's terminal screen: Umbra reads typed lines only from a real terminal, and a piped stdin ends with 'no task given', so the scenario never reached a tool call"
+  }
+}

@@ -5,6 +5,8 @@ use super::picker::{PickItem, Picker};
 use super::{Outcome, Overlay};
 use crate::models::config::Mode;
 use crate::models::session::SessionIndexEntry;
+use crate::models::effort::{check_for_model, describe};
+use crate::services::providers::effort::{profile_for_spec, shown_level};
 use crate::services::providers::{check_credentials, create_provider, resolve_model};
 use crate::ui::live::{self, UiRequest};
 
@@ -21,7 +23,11 @@ pub fn switch_model(spec: &str) -> Result<(), String> {
     create_provider(&config, spec).map_err(|e| format!("{e:#}"))?;
     live::request(UiRequest::SetModel(spec.to_string()));
     let shown = resolve_model(&config, spec);
-    live::update_header(|header| header.model = shown);
+    let effort = shown_level(&config, spec);
+    live::update_header(|header| {
+        header.model = shown;
+        header.effort = effort;
+    });
     Ok(())
 }
 
@@ -67,16 +73,18 @@ pub fn mode_name(mode: Mode) -> &'static str {
         Mode::Confirm => "confirm",
         Mode::Yolo => "yolo",
         Mode::Human => "human",
+        Mode::Refuse => "refuse",
     }
 }
 
 /// Reads a mode word.
-/// @param text - confirm, yolo or human
+/// @param text - confirm, yolo, human or refuse
 pub fn parse_mode(text: &str) -> Option<Mode> {
     match text.trim() {
         "confirm" => Some(Mode::Confirm),
         "yolo" => Some(Mode::Yolo),
         "human" => Some(Mode::Human),
+        "refuse" => Some(Mode::Refuse),
         _ => None,
     }
 }
@@ -84,11 +92,51 @@ pub fn parse_mode(text: &str) -> Option<Mode> {
 /// The mode picker.
 pub fn mode_picker() -> Box<dyn Overlay> {
     let current = live::header().map(|h| h.mode).unwrap_or_default();
-    let items = [("confirm", "ask before each command"), ("yolo", "run commands without asking"), ("human", "you type the commands")].into_iter().map(|(name, detail)| PickItem { label: name.into(), detail: detail.into(), current: current == name, value: name.into(), ..Default::default() }).collect();
+    let items = [("confirm", "ask before each command"), ("yolo", "run commands without asking"), ("human", "you type the commands"), ("refuse", "refuse every command without asking")].into_iter().map(|(name, detail)| PickItem { label: name.into(), detail: detail.into(), current: current == name, value: name.into(), ..Default::default() }).collect();
     Box::new(Picker::new(&format!("Mode: {current}"), items, true, Box::new(|item, _| {
         let mode = parse_mode(&item.value).ok_or_else(|| "unknown mode".to_string())?;
         switch_mode(mode);
         Ok(Outcome::Close)
+    })))
+}
+
+/// Checks an effort level for the model in use and asks the agent to send it from the next model
+/// call. The header shows the level the provider will send at once. The config file is not changed.
+/// Returns the notice to show.
+/// @param text - a level, or `default`
+pub fn switch_effort(text: &str) -> Result<String, String> {
+    let mut config = live::config().ok_or_else(|| "the session has no config yet".to_string())?;
+    let current = live::header().map(|h| h.model).unwrap_or_else(|| config.model.clone());
+    let (profile, model) = profile_for_spec(&config, &current).ok_or_else(|| format!("the model {current} names no provider"))?;
+    let setting = check_for_model(&profile, &model, text)?;
+    config.effort = setting.clone();
+    let shown = shown_level(&config, &current);
+    live::set_config(config);
+    live::request(UiRequest::SetEffort(setting.clone()));
+    live::update_header(|header| header.effort = shown.clone());
+    Ok(effort_notice(&setting, &shown, profile.wire))
+}
+
+/// What `/effort` says once a level is set.
+/// @param setting - the setting kept, empty for the provider's own
+/// @param shown - the level the provider sends
+/// @param wire - how it is sent
+pub fn effort_notice(setting: &str, shown: &str, wire: crate::models::effort::EffortWire) -> String {
+    if setting.is_empty() {
+        return "effort default from the next model call: the provider's own settings apply".into();
+    }
+    format!("effort {shown} from the next model call ({})", describe(wire, shown))
+}
+
+/// The effort picker: `default`, then the levels the model in use takes, with what each sends.
+pub fn effort_picker() -> Box<dyn Overlay> {
+    let items: Vec<PickItem> = super::super::completion::effort_choices().into_iter().map(|c| PickItem { label: c.name.clone(), detail: c.description.clone(), current: c.kind == "current", value: c.name, ..Default::default() }).collect();
+    let current = live::header().map(|h| if h.effort.is_empty() { "default".to_string() } else { h.effort }).unwrap_or_default();
+    Box::new(Picker::new(&format!("Effort: {current}"), items, true, Box::new(|item, _| {
+        let notice = switch_effort(&item.value)?;
+        Ok(Outcome::CloseWith(vec![Box::new(move || {
+            let _ = crate::utils::screen::push_block(crate::ui::block::Block::Notice { tone: crate::services::interaction_service::Tone::Info, marker: "·".into(), text: notice });
+        })]))
     })))
 }
 

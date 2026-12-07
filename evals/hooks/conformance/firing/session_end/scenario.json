@@ -1,0 +1,46 @@
+{
+  "id": "session_end",
+  "group": "firing",
+  "title": "session_end fires once when the session closes",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "session_end",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "fields": {
+        "hook_event_name": "SessionEnd",
+        "session_id": {
+          "exists": true
+        }
+      }
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

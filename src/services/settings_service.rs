@@ -8,7 +8,7 @@ use std::time::Instant;
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 
-use super::providers::credentials::{anthropic_credential, api_key, Credential};
+use super::providers::credentials::{anthropic_credential, api_key, host_of, is_anthropic_api, Credential, ANTHROPIC_API_HOST};
 use super::providers::create_provider;
 use crate::models::config::{ProviderConfig, UmbraConfig};
 use crate::models::message::Message;
@@ -193,6 +193,22 @@ fn table_for<'a>(root: &'a mut toml_edit::Table, parents: &[&str], create: bool)
     Ok(Some(table))
 }
 
+/// After a key is removed, removes each table on its path that is now empty, innermost first, so
+/// `umbra config unset` does not leave an empty `[models.<name>]` section behind.
+/// @param root - the document's root table
+/// @param parents - the table names leading to the removed key
+fn remove_empty_tables(root: &mut toml_edit::Table, parents: &[&str]) {
+    for depth in (1..=parents.len()).rev() {
+        let (name, outer) = (parents[depth - 1], &parents[..depth - 1]);
+        let Ok(Some(holder)) = table_for(root, outer, false) else { return };
+        let empty = holder.get(name).and_then(|item| item.as_table_like()).is_some_and(|table| table.is_empty());
+        if !empty {
+            return;
+        }
+        holder.remove(name);
+    }
+}
+
 /// Applies one change to the document, keeping the key's comments and the old value's trailing comment.
 /// @param doc - the parsed document
 /// @param path - the setting path
@@ -203,6 +219,7 @@ fn apply_change(doc: &mut toml_edit::DocumentMut, path: &str, change: &Option<Va
     let Some(table) = table_for(doc.as_table_mut(), parents, change.is_some())? else { return Ok(()) };
     let Some(new_value) = change else {
         table.remove(key);
+        remove_empty_tables(doc.as_table_mut(), parents);
         return Ok(());
     };
     let mut value = json_to_toml(new_value)?;
@@ -280,7 +297,8 @@ fn credentials_step(settings: &ProviderConfig) -> TestStep {
     match settings.kind.as_str() {
         "anthropic" => match anthropic_credential(settings) {
             Ok(Credential::ApiKey(_)) => step("credentials", true, key_source(settings)),
-            Ok(Credential::OAuthToken(_)) => step("credentials", true, oauth_source()),
+            Ok(Credential::OAuthToken(_)) if is_anthropic_api(&settings.base_url) => step("credentials", true, oauth_source()),
+            Ok(Credential::OAuthToken(_)) => step("credentials", true, format!("{}, sent to {}", oauth_source(), host_of(&settings.base_url))),
             Err(error) => step("credentials", false, error.to_string().lines().next().unwrap_or("no credential").to_string()),
         },
         "openai" if api_key(settings).is_some() => step("credentials", true, key_source(settings)),
@@ -331,10 +349,13 @@ fn request_headers(settings: &ProviderConfig) -> Vec<(String, String)> {
     headers
 }
 
-/// Step 2: for an OpenAI compatible server, asks for its model list and, for llama.cpp, its loaded model.
+/// Step 2: for an OpenAI compatible server, asks for its model list and, for llama.cpp, its loaded
+/// model. For an Anthropic provider whose `base_url` is not Anthropic's own API, checks that the
+/// host answers at all.
 /// @param settings - the provider settings
 fn reachability_step(settings: &ProviderConfig) -> TestStep {
-    if settings.kind != "openai" { return step("reachability", true, if settings.kind == "anthropic" { "skipped for Anthropic" } else { "skipped" }); }
+    if settings.kind == "anthropic" && !is_anthropic_api(&settings.base_url) { return host_answers_step(&settings.base_url); }
+    if settings.kind != "openai" { return step("reachability", true, if settings.kind == "anthropic" { format!("skipped for {ANTHROPIC_API_HOST}") } else { "skipped".to_string() }); }
     let agent = http_agent(15);
     let base = settings.base_url.trim_end_matches('/');
     let started = Instant::now();
@@ -350,6 +371,18 @@ fn reachability_step(settings: &ProviderConfig) -> TestStep {
     }
     if let Some(props) = llama_props_text(&agent, base) { text.push_str(&format!("; {props}")); }
     step("reachability", reply.status == 200, text)
+}
+
+/// Sends a GET with no credentials to a base URL and passes when the host answers with any HTTP
+/// status, naming the host and the status.
+/// @param base_url - the provider's `base_url`
+fn host_answers_step(base_url: &str) -> TestStep {
+    let started = Instant::now();
+    let host = host_of(base_url);
+    match get_text(&http_agent(15), base_url.trim_end_matches('/'), &[]) {
+        Ok(reply) => step("reachability", true, format!("{host} answered HTTP {} in {} ms", reply.status, started.elapsed().as_millis())),
+        Err(error) => step("reachability", false, format!("could not connect to {host}: {error}")),
+    }
 }
 
 /// Asks a llama.cpp server for `/props` and describes the loaded model and context size.
@@ -422,6 +455,29 @@ mod tests {
         assert!(text.contains("[providers.x]\nbase_url = \"http://h/v1\""), "{text}");
         assert!(!text.contains("step_limit"), "{text}");
         assert!(!text.contains("[providers]\n"), "{text}");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Removing the last key of a section removes the section, and its parents when they empty too.
+    #[test]
+    fn unset_removes_a_section_it_empties() {
+        let folder = temp_folder("prune");
+        let file = folder.join("config.toml");
+        std::fs::write(&file, "model = \"a/b\"
+
+[models.keep]
+provider = \"x\"
+model = \"m\"
+
+[models.gone]
+provider = \"x\"
+").unwrap();
+        write_changes(&file, &[("models.gone.provider".to_string(), None)]).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("gone") && text.contains("[models.keep]"), "{text}");
+        write_changes(&file, &[("models.keep.provider".to_string(), None), ("models.keep.model".to_string(), None)]).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("models"), "{text}");
         let _ = std::fs::remove_dir_all(&folder);
     }
 

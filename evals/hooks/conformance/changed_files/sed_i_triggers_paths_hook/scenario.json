@@ -1,0 +1,54 @@
+{
+  "id": "sed_i_triggers_paths_hook",
+  "group": "changed_files",
+  "title": "a file changed with sed -i through bash triggers a paths hook",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "PATHS-HOOK-FIRED"
+      },
+      "matcher": {
+        "paths": [
+          "**/*.txt"
+        ]
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "sed -i.bak 's/one/two/' a.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "a.txt",
+      "contains": "two"
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "request_text",
+      "text": "PATHS-HOOK-FIRED",
+      "where": "last_main"
+    },
+    {
+      "type": "completed"
+    }
+  ],
+  "paths_through_bash": true
+}

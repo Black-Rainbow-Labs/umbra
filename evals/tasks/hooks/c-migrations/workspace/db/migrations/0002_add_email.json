@@ -1,0 +1,6 @@
+{
+  "description": "users get an email address",
+  "ops": [
+    { "op": "addColumn", "table": "users", "column": { "name": "email", "type": "text" } }
+  ]
+}

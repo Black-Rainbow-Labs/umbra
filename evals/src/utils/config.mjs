@@ -7,8 +7,10 @@ import path from "node:path";
 // (task-3017). The proxy then forwards over HTTPS, reads Messages API usage, and changes no
 // sampling field.
 export const IS_ANTHROPIC = process.env.EVAL_UPSTREAM === "anthropic";
-// EVAL_LOCAL_PORT points the local runs at another gateway, such as :8088 for the second GPU.
-export const UPSTREAM = IS_ANTHROPIC ? { host: "api.anthropic.com", port: 443, protocol: "https", api: "anthropic" } : { host: "127.0.0.1", port: Number(process.env.EVAL_LOCAL_PORT || 8080), protocol: "http", api: "openai" };
+// EVAL_LOCAL_UPSTREAM (`host:port`, default `127.0.0.1:8080`) names the local model server, so a
+// second server on the other GPU can run its own suite beside the first.
+const [LOCAL_HOST, LOCAL_PORT] = (process.env.EVAL_LOCAL_UPSTREAM || "127.0.0.1:8080").split(":");
+export const UPSTREAM = IS_ANTHROPIC ? { host: "api.anthropic.com", port: 443, protocol: "https", api: "anthropic" } : { host: LOCAL_HOST, port: Number(LOCAL_PORT || 8080), protocol: "http", api: "openai" };
 export const DEFAULT_MODEL = process.env.EVAL_MODEL || (IS_ANTHROPIC ? "claude-haiku-5-5" : "ninfer-qwen3.8-27b-coletti-v9");
 // EVAL_THINKING_OVERRIDE=0 leaves enable_thinking to the agent, for the thinking policy arms
 // (task-2617, E12). Those runs are reported apart from the main comparison.
@@ -30,3 +32,12 @@ export const UMBRA_COMPACT_WINDOW = Number(process.env.EVAL_UMBRA_COMPACT_WINDOW
 // folder above its working folder, so a work root under C:/Users/<name> gave it that person's
 // ~/.claude/CLAUDE.md (task-3026). The root of the drive that holds the home folder has none.
 export const WORK_ROOT = process.env.EVAL_WORK_DIR || path.join(path.parse(os.homedir()).root, "umbra-evals-work");
+
+/**
+ * Tells whether this run is a hooks arm (task-3172). `node evals/run.mjs run --hooks on` sets
+ * `EVAL_HOOKS=on`. Umbra then runs with the task's hooks and no `--no-hooks`, Claude Code and pi get
+ * the equivalent hooks, and every other run has hooks off.
+ */
+export function hooksOn() {
+  return process.env.EVAL_HOOKS === "on";
+}

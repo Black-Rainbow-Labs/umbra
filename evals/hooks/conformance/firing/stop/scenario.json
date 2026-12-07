@@ -1,0 +1,47 @@
+{
+  "id": "stop",
+  "group": "firing",
+  "title": "stop fires once when the turn ends and the stop hook was not already active",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "stop",
+      "name": "h1",
+      "behavior": {}
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo hi"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "hook_input",
+      "hook": "h1",
+      "fields": {
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "session_id": {
+          "exists": true
+        }
+      }
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

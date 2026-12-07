@@ -1,0 +1,7 @@
+{
+  "id": "a-py-data-check",
+  "group": "A",
+  "excludeFromDefault": true,
+  "timeoutSeconds": 600,
+  "prompt": "Add the twelve orders below to the end of data/orders.csv, in the order listed. Each one names the customer and the product. Times are UTC. Order numbers continue from the last order in the file, and each product is sold at its price in data/products.csv.\n\n1. Dana Whitfield bought a dozen Brass Hooks on 1 December 2026 at 9:05 am. Status paid.\n2. Marcus Oyelaran bought half a dozen Enamel Mugs on 1 December at 11:48 am. Status paid.\n3. Lena Vogt bought a pair of Desk Lamps on 1 December at 12:20 pm. It has shipped.\n4. Hugo Marchand bought one Wall Clock on 1 December at 3:45 pm. Status new.\n5. Aiko Tanaka bought three Planter Boxes on 1 December at 11:59 pm. Status paid.\n6. Tom Brennan bought seven Picture Frames on 2 December at 12:10 am. Status paid.\n7. Sanne de Vries bought four Storage Boxes on 2 December at 8:15 am. It was cancelled.\n8. Elin Berg bought two Wall Shelves on 2 December at 10:02 am. Status paid.\n9. Dana Whitfield bought three Wall Shelves on 2 December at noon. Status paid.\n10. Marcus Oyelaran bought twenty five Brass Hooks on 2 December at 1:15 pm. Status new.\n11. Lena Vogt bought one Enamel Mug on 2 December at 4:40 pm. Status paid.\n12. Hugo Marchand bought ten Planter Boxes on 2 December at 7:05 pm. It has shipped."
+}

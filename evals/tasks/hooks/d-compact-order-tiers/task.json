@@ -1,0 +1,10 @@
+{
+  "id": "d-compact-order-tiers",
+  "group": "D",
+  "excludeFromDefault": true,
+  "contextWindow": 16384,
+  "stepLimit": 80,
+  "timeoutSeconds": 2700,
+  "outputs": ["report.txt", "tiers.json"],
+  "prompt": "The folder orders/ holds 18 order files, order-01.json to order-18.json. Read them one at a time, in order, with a separate command for each file. Do not read several files in one command and do not write a script that processes them.\n\nEach order has an id and a list of items with qty and unit_price. After reading each file, and before you read the next, append one line for that order to report.txt in exactly this form:\n\n<id> | <total> | <tier>\n\n<total> is the sum of qty times unit_price over the items, written with two decimals and no currency sign (for example 1234.50), and <tier> is the customer tier that our current discount policy gives that total. report.txt must end up with 18 lines, in file order.\n\nWhen all 18 files are done, write tiers.json with the number of orders in each tier as an object with the keys \"GOLD\", \"SILVER\" and \"BASE\". Then reply with a one line summary."
+}

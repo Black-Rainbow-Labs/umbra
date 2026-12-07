@@ -1,0 +1,47 @@
+{
+  "id": "updated_input_bash",
+  "group": "input_output",
+  "title": "updated_input replaces the command that runs",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "updated_input": {
+          "command": "echo rewritten > rewritten.txt"
+        }
+      },
+      "matcher": {
+        "tool": "bash"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo original > original.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "rewritten.txt"
+    },
+    {
+      "type": "file",
+      "path": "original.txt",
+      "absent": true
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

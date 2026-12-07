@@ -1,0 +1,55 @@
+{
+  "id": "cmd_hook",
+  "group": "platform",
+  "title": "a .cmd hook on Windows and a shell script elsewhere run and answer",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "decision": "deny",
+        "reason": "DENIED-BY-SCRIPT-HOOK"
+      },
+      "matcher": {
+        "tool": "bash"
+      },
+      "script": {
+        "win32": "cmd",
+        "default": "sh"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo ran > marker.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "file",
+      "path": "marker.txt",
+      "absent": true
+    },
+    {
+      "type": "request_text",
+      "text": "DENIED-BY-SCRIPT-HOOK"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

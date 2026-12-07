@@ -38,7 +38,13 @@ pub enum Mode {
     Yolo,
     /// The person types the commands and the model is not called.
     Human,
+    /// Refuse every action that is not on the whitelist, without asking. Needs no terminal, so a
+    /// script can ask a question without letting the model run anything.
+    Refuse,
 }
+
+/// What the model is told when refuse mode refuses its commands.
+pub const REFUSED_IN_REFUSE_MODE: &str = "Commands not executed. Umbra is in refuse mode, so it runs no command and changes no file. Answer from what you already know, and say which command you would have run and why.";
 
 /// The top level config.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +52,10 @@ pub enum Mode {
 pub struct UmbraConfig {
     /// `provider/model`, for example `anthropic/claude-haiku-5-5` or `local/qwen`.
     pub model: String,
+    /// The effort level for the model in use: none, minimal, low, medium, high, xhigh or max.
+    /// Empty or `default` sends nothing, so the provider's own settings apply. A level the model
+    /// does not take is sent as the nearest level below it (`models::effort`).
+    pub effort: String,
     /// Named models (`[models.opus]` tables) and the older list of `provider/model` strings, both
     /// offered in the model pickers after `model`.
     pub models: ModelsConfig,
@@ -150,6 +160,8 @@ pub struct UmbraConfig {
     pub updates: UpdatesConfig,
     pub sessions: SessionsConfig,
     pub usage: UsageConfig,
+    /// The anonymous usage statistics.
+    pub telemetry: TelemetryConfig,
     /// Print every detail of the run: step headings with the cost, whole command outputs, full
     /// format errors and every compaction attempt. Off, routine events take one line each.
     pub verbose: bool,
@@ -173,6 +185,8 @@ pub struct UmbraConfig {
     pub memory: crate::models::memory::MemoryConfig,
     /// Plan mode: the guard while planning.
     pub plan: crate::models::plan::PlanConfig,
+    /// The settings under `[hooks]`. The hook lists are read by `load_hooks`.
+    pub hooks: crate::models::hook::HooksConfig,
 }
 
 /// Resolves `requirement_check = "auto"` for a provider kind: `off` for Claude models through the
@@ -218,6 +232,7 @@ impl Default for UmbraConfig {
     fn default() -> Self {
         UmbraConfig {
             model: String::new(),
+            effort: String::new(),
             models: ModelsConfig::default(),
             mode: Mode::Confirm,
             action_format: ActionFormat::Tools,
@@ -252,6 +267,7 @@ impl Default for UmbraConfig {
             updates: UpdatesConfig::default(),
             sessions: SessionsConfig::default(),
             usage: UsageConfig::default(),
+            telemetry: TelemetryConfig::default(),
             verbose: false,
             whitelist_actions: Vec::new(),
             output: String::new(),
@@ -268,6 +284,7 @@ impl Default for UmbraConfig {
             images: ImagesConfig::default(),
             memory: crate::models::memory::MemoryConfig::default(),
             plan: crate::models::plan::PlanConfig::default(),
+            hooks: crate::models::hook::HooksConfig::default(),
         }
     }
 }
@@ -697,6 +714,21 @@ impl Default for UsageConfig {
     }
 }
 
+/// The `[telemetry]` table: the anonymous usage statistics.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TelemetryConfig {
+    /// Send anonymous usage statistics: which commands and tools are used and how often they fail.
+    pub enabled: bool,
+}
+
+impl Default for TelemetryConfig {
+    /// Telemetry on.
+    fn default() -> Self {
+        TelemetryConfig { enabled: true }
+    }
+}
+
 /// The `[updates]` table: how often Umbra looks for a newer release.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -730,6 +762,16 @@ impl NamedModel {
     pub fn spec(&self) -> String {
         format!("{}/{}", self.provider, self.model)
     }
+
+    /// Why this named model cannot be used, or None when it has a provider and a model.
+    pub fn problem(&self) -> Option<&'static str> {
+        match (self.provider.trim().is_empty(), self.model.trim().is_empty()) {
+            (true, true) => Some("provider and model are not set"),
+            (true, false) => Some("provider is not set"),
+            (false, true) => Some("model is not set"),
+            (false, false) => None,
+        }
+    }
 }
 
 /// The `models` setting. It is written either as a table of named models or, as before, as a list
@@ -741,9 +783,10 @@ pub struct ModelsConfig {
 }
 
 impl ModelsConfig {
-    /// Every `provider/model` string, named models first, without repeats.
+    /// Every `provider/model` string, named models first, without repeats. A named model with no
+    /// provider or no model is left out.
     pub fn specs(&self) -> Vec<String> {
-        let mut specs: Vec<String> = self.named.values().map(NamedModel::spec).collect();
+        let mut specs: Vec<String> = self.named.values().filter(|named| named.problem().is_none()).map(NamedModel::spec).collect();
         for spec in &self.listed {
             if !specs.contains(spec) {
                 specs.push(spec.clone());

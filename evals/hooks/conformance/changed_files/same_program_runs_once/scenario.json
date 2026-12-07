@@ -1,0 +1,73 @@
+{
+  "id": "same_program_runs_once",
+  "group": "changed_files",
+  "title": "two hooks that run the same program and match one call run it once",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "post_tool_use",
+      "name": "h1",
+      "behavior": {
+        "context": "EDIT-HOOK-FIRED"
+      },
+      "matcher": {
+        "tool": "edit",
+        "paths": [
+          "**/*.txt"
+        ]
+      }
+    },
+    {
+      "event": "post_tool_use",
+      "name": "h2",
+      "behavior": {
+        "context": "EDIT-HOOK-FIRED"
+      },
+      "matcher": {
+        "tool": "edit",
+        "paths": [
+          "**/*.txt"
+        ]
+      },
+      "spec_name": "h1"
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "read",
+          "path": "a.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "edit",
+          "path": "a.txt",
+          "old_text": "one",
+          "new_text": "two"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "file",
+      "path": "a.txt",
+      "contains": "two"
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

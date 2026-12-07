@@ -6,6 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonl, writeJson } from "../src/utils/files.mjs";
 import { PI_PLAN_PARAGRAPH } from "../src/services/planArm.mjs";
+import { writePiExtension, wrapperContext } from "../hooks/tier/tierHooks.mjs";
+import { HOOK_LOG_NAME, countHookLog } from "../hooks/tier/hookRun.mjs";
 
 export const name = "pi";
 const PROVIDER = "evalproxy";
@@ -37,8 +39,10 @@ function writeAgentDir(input) {
 export function buildLaunch(input) {
   writeAgentDir(input);
   const env = { ...process.env, PI_CODING_AGENT_DIR: input.homeDir, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0" };
-  const common = ["--no-mcp", "--no-context-files", "--offline", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", PROVIDER, "--model", input.model];
-  const artifacts = { eventsPath: path.join(input.phaseDir, "stdout.log"), homeDir: input.homeDir };
+  const hooked = Boolean(input.hooksOn && input.hooks);
+  const extension = hooked ? ["-e", writePiExtension(input.hooks, wrapperContext(input))] : ["--no-extensions"];
+  const common = ["--no-mcp", "--no-context-files", "--offline", ...extension, "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", PROVIDER, "--model", input.model];
+  const artifacts = { eventsPath: path.join(input.phaseDir, "stdout.log"), homeDir: input.homeDir, hookLog: hooked ? path.join(input.phaseDir, HOOK_LOG_NAME) : null };
   if (input.resume?.mode === "branch") return { command: process.execPath, args: branchArgs(input, common), env, cwd: input.workspaceDir, artifacts };
   const args = [PI_CLI, "-p", "--mode", "json", ...common];
   if (input.resume?.mode === "resume") args.push("--session", input.resume.sessionRef);
@@ -117,5 +121,6 @@ export function readArtifacts(launch) {
   return {
     sessionRef, ...checkSessionFile(findSessionFile(launch.artifacts.homeDir, sessionRef)),
     malformedToolCalls: malformed, agentExitStatus: lastStop, toolCalls: toolEnds.length, compactions,
+    ...(launch.artifacts.hookLog ? countHookLog(launch.artifacts.hookLog) : {}),
   };
 }

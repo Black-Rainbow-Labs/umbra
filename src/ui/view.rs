@@ -242,9 +242,10 @@ impl View {
             Target::HeaderModel => self.overlay = Some(super::overlay::pickers::model_picker()),
             Target::HeaderMcp => self.overlay = Some(Box::new(super::overlay::mcp_panel::McpPanel::new())),
             Target::Popup(index) => {
-                if let Some(entry) = self.popup_matches().get(index) {
-                    let name = entry.name.clone();
-                    self.complete_to(&name);
+                let popup = self.popup();
+                if let Some(entry) = popup.items.get(index) {
+                    let line = popup.completed(entry);
+                    self.complete_to(&line);
                 }
             }
             Target::Item(item) => {
@@ -301,14 +302,20 @@ impl View {
         super::frame::scroll_to(self, target);
     }
 
-    /// The commands the popup shows for the input, when it is open: the input starts with `/`,
-    /// has no space yet, and was not closed with Esc.
-    pub fn popup_matches(&self) -> Vec<live::CommandEntry> {
+    /// What the popup shows for the input, when it is open: the input starts with `/`, the prompt
+    /// takes commands, and it was not closed with Esc. While the input is one word the rows are
+    /// command names; after `/<command> ` they are that command's argument choices.
+    pub fn popup(&self) -> crate::services::command_service::Popup {
         let text: String = self.input.iter().collect();
-        if !text.starts_with('/') || text.contains(char::is_whitespace) || self.popup_closed_for.as_deref() == Some(text.as_str()) || !self.prompt_takes_commands() {
-            return Vec::new();
+        if !text.starts_with('/') || self.popup_closed_for.as_deref() == Some(text.as_str()) || !self.prompt_takes_commands() {
+            return Default::default();
         }
-        crate::services::command_service::complete(&text[1..], &live::commands())
+        crate::services::command_service::popup(&text, &live::commands(), &super::completion::argument_choices)
+    }
+
+    /// The rows the popup shows for the input.
+    pub fn popup_matches(&self) -> Vec<live::CommandEntry> {
+        self.popup().items
     }
 
     /// True when the input line takes slash commands: always, except at the confirm prompt and the
@@ -319,32 +326,36 @@ impl View {
     }
 
     /// Keys while the command popup is open: Up and Down move, Tab completes, Enter completes or
-    /// runs an exact match, Esc closes the popup and keeps the text. Returns None for other keys.
+    /// runs an exact match, Esc closes the popup and keeps the text. Enter after `/<command> ` with
+    /// nothing typed runs the command as it is, which opens its picker. Returns None for other keys.
     /// @param key - the key
     fn popup_key(&mut self, key: &Key) -> Option<(KeyOutcome, Vec<Effect>)> {
-        let matches = self.popup_matches();
+        let popup = self.popup();
+        let matches = &popup.items;
         if matches.is_empty() {
             self.popup_index = 0;
             return None;
         }
         self.popup_index = self.popup_index.min(matches.len() - 1);
-        let typed: String = self.input.iter().skip(1).collect();
+        let text: String = self.input.iter().collect();
+        let typed = popup.typed(&text).trim_end().to_string();
+        let chosen = popup.completed(&matches[self.popup_index]);
         match key {
             Key::Up => self.popup_index = self.popup_index.saturating_sub(1),
             Key::Down => self.popup_index = (self.popup_index + 1).min(matches.len() - 1),
-            Key::Escape => self.popup_closed_for = Some(self.input.iter().collect()),
-            Key::Tab => self.complete_to(&matches[self.popup_index].name),
-            Key::Enter if matches.iter().any(|m| m.name == typed) => return None,
-            Key::Enter => self.complete_to(&matches[self.popup_index].name),
+            Key::Escape => self.popup_closed_for = Some(text),
+            Key::Tab => self.complete_to(&chosen),
+            Key::Enter if matches.iter().any(|m| m.name == typed) || (popup.arguments && typed.is_empty()) => return None,
+            Key::Enter => self.complete_to(&chosen),
             _ => return None,
         }
         Some((KeyOutcome::None, Vec::new()))
     }
 
-    /// Replaces the input with `/name ` and puts the cursor at the end.
-    /// @param name - the command name
-    fn complete_to(&mut self, name: &str) {
-        self.input = format!("/{name} ").chars().collect();
+    /// Replaces the input with a completed line and puts the cursor at the end.
+    /// @param line - the line: `/name ` for a command, `/name argument` for an argument
+    fn complete_to(&mut self, line: &str) {
+        self.input = line.chars().collect();
         self.cursor = self.input.len();
         self.popup_index = 0;
     }

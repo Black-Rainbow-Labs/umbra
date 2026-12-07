@@ -32,7 +32,7 @@ node evals/run.mjs proxycheck [--run <run id>]
   `result.json`: the runner tries that cell again a minute later, up to 60 times. `run` also takes the lock file
   `~/.umbra-evals-runner.lock` (or `EVAL_LOCK_FILE`) and stops with an error while another live
   `run` holds it, so two runs can never share the model. The local server is `127.0.0.1:8080`,
-  or the port in `EVAL_LOCAL_PORT`. The proxy records the model name in each response, and a cell
+  or the `host:port` in `EVAL_LOCAL_UPSTREAM`. The proxy records the model name in each response, and a cell
   that another model answered writes no `result.json` and stops the run, because the gateway on a
   port can be switched to another model while a run is going. Giving an existing `--run-id`
   resumes the run: cells that have a `result.json` are skipped, and a cell that has no

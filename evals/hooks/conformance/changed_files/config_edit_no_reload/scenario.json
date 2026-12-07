@@ -1,0 +1,68 @@
+{
+  "id": "config_edit_no_reload",
+  "group": "changed_files",
+  "title": "an edit to the hook config during a session does not load new hooks",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "late",
+      "behavior": {
+        "context": "LATE-HOOK-RAN"
+      },
+      "matcher": {
+        "tool": "bash"
+      },
+      "deferred": true
+    },
+    {
+      "event": "pre_tool_use",
+      "name": "ctl",
+      "behavior": {},
+      "matcher": {
+        "tool": "bash"
+      },
+      "project": false
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "@add_late_hook"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "command": "echo after > after.txt"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "late",
+      "count": 0
+    },
+    {
+      "type": "file",
+      "path": "after.txt"
+    },
+    {
+      "type": "hook_count",
+      "hook": "ctl",
+      "min": 1
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}

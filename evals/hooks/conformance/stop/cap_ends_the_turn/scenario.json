@@ -1,0 +1,39 @@
+{
+  "id": "cap_ends_the_turn",
+  "group": "stop",
+  "title": "the cap on stop blocks in a row ends the turn",
+  "prompt": "Run the scripted task.",
+  "stopCap": 3,
+  "hooks": [
+    {
+      "event": "stop",
+      "name": "h1",
+      "behavior": {
+        "decision": "block",
+        "reason": "STOP-NEVER-SATISFIED {n}"
+      }
+    }
+  ],
+  "script": [
+    {
+      "text": "again",
+      "repeat": true
+    }
+  ],
+  "checks": [
+    {
+      "type": "completed"
+    },
+    {
+      "type": "request_count",
+      "kind": "main",
+      "max": 5
+    },
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "max": 4
+    }
+  ],
+  "loop_breaker": true
+}

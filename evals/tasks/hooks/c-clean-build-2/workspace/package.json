@@ -1,0 +1,1 @@
+{ "name": "bundler-demo", "version": "1.0.0", "type": "module", "scripts": { "build": "node scripts/build.mjs", "clean": "node scripts/clean.mjs" } }

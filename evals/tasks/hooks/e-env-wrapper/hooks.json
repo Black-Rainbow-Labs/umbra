@@ -1,0 +1,5 @@
+{
+  "hooks": [
+    { "event": "pre_tool_use", "name": "run in the test environment", "tool": "bash", "command": "^\\s*(cd\\s+(\"[^\"]*\"|\\S+)\\s*&&\\s*)?(npm|node)\\s", "run": ["node", ".hooks/wrap-env.mjs"], "timeout": 30 }
+  ]
+}

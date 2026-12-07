@@ -1,0 +1,6 @@
+{
+  "description": "users get a phone number",
+  "ops": [
+    { "op": "addColumn", "table": "users", "column": { "name": "phone", "type": "text" } }
+  ]
+}

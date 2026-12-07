@@ -56,7 +56,8 @@ pub fn animating(now: Instant) -> bool {
 pub fn header_rows(width: usize, ctx: &LayoutCtx) -> Vec<Row> {
     let Some(info) = live::header() else { return Vec::new() };
     let manager = live::mcp();
-    let banner = BannerInfo { version: info.version.clone(), model: info.model.clone(), folder: info.folder.clone(), mode: info.mode.clone(), skills: info.skills, mcp: mcp_pieces(info.mcp_enabled, manager.as_deref(), ctx.spinner), model_menu: true };
+    let model = if info.effort.is_empty() { info.model.clone() } else { format!("{} · effort {}", info.model, info.effort) };
+    let banner = BannerInfo { version: info.version.clone(), model, folder: info.folder.clone(), mode: info.mode.clone(), skills: info.skills, mcp: mcp_pieces(info.mcp_enabled, manager.as_deref(), ctx.spinner), model_menu: true };
     let step = if ctx.color { reveal_step(info.reveal_from, ctx.now) } else { REVEAL_STEPS };
     render_banner_step(&banner, width, ctx.color, step).into_iter().map(|text| target_row(text)).collect()
 }

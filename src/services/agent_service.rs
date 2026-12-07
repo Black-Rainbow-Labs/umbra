@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -33,6 +33,7 @@ use super::session_service::ResumedSession;
 use super::workspace_guard_service::{GuardMode, GuardState, WorkspaceGuard};
 use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool, BUILTIN_SERVER};
 use super::mcp::McpManager;
+use super::telemetry;
 use super::memory::note_service::Origin;
 use super::memory::session::{memory_tool_specs, MemorySession};
 use super::prompt_service::{render, render_format_error, render_observation, Templates};
@@ -47,6 +48,7 @@ use crate::models::message::{Message, Role};
 use crate::models::plan::{PlanPhase, PlanStart};
 use crate::models::model_response::ModelResponse;
 use crate::models::session::{SessionIndexEntry, SessionInfo};
+use crate::models::telemetry::Category;
 use crate::models::trajectory::{ModelStats, Trajectory, TrajectoryInfo};
 use crate::repositories::session_repository::save_index;
 use crate::repositories::journal_repository::{continue_journal, journal_is_newest, journal_path, JournalWriter};
@@ -56,6 +58,10 @@ use crate::utils::interrupt;
 use crate::utils::paths::absolute_path;
 use crate::utils::status_bar::{short_tokens, Phase, StatusInfo};
 use crate::ui::live::{self, UiRequest};
+use super::hooks::HookRunner;
+
+#[path = "agent_hooks.rs"]
+mod agent_hooks;
 
 /// How a run ended.
 #[derive(Debug, Clone)]
@@ -131,6 +137,8 @@ pub struct AgentParts {
     pub session: SessionInfo,
     /// What the front end is told as the run goes. The terminal passes `NoEvents`.
     pub events: Box<dyn AgentEvents>,
+    /// The session's hooks. Empty when none are configured or trusted.
+    pub hooks: HookRunner,
 }
 
 /// How one turn ended: the exit status and the final output.
@@ -181,8 +189,8 @@ pub struct Agent {
     finish_check: FinishCheck,
     /// Appends each step to the session journal next to the trajectory.
     journal: JournalWriter,
-    /// True once the session's index entry has been written in this run.
-    index_written: bool,
+    /// When the session's index entry was last written in this run, None before the first time.
+    index_written_at: Option<Instant>,
     /// A hash of the trajectory JSON last written in this run, so an unchanged one is not
     /// written again.
     trajectory_written: Cell<Option<u64>>,
@@ -205,6 +213,14 @@ pub struct Agent {
     /// While planning with the guard on: the working directory as the last command left it, for
     /// the changed files check.
     plan_snapshot: Option<Snapshot>,
+    /// Hook records waiting for the message they belong to.
+    pending_hook_records: Vec<Value>,
+    /// Hook context waiting for the next user message, from `session_start` on a resumed session.
+    pending_hook_context: Option<String>,
+    /// Set when a `user_prompt_submit` hook refused the line that started this turn.
+    prompt_refused: Option<String>,
+    /// What the hooks decided for the actions of the current reply.
+    reply_hooks: Option<agent_hooks::ReplyHooks>,
 }
 
 /// What the agent tracks for compaction.
@@ -253,7 +269,7 @@ impl Agent {
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written: false, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, plan_snapshot: None };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, pending_hook_records: Vec::new(), pending_hook_context: None, prompt_refused: None, reply_hooks: None, plan_snapshot: None };
         agent.rebuild_tools();
         agent
     }
@@ -335,6 +351,7 @@ impl Agent {
             match request {
                 UiRequest::SetModel(spec) => self.switch_model(&spec),
                 UiRequest::SetMode(mode) => self.parts.interaction.mode = mode,
+                UiRequest::SetEffort(setting) => self.set_effort(&setting),
                 UiRequest::Quit => self.quit_requested = true,
                 UiRequest::ApplyConfig(config) => self.apply_config(*config),
             }
@@ -353,6 +370,7 @@ impl Agent {
             match request {
                 ControlRequest::Model { name } => self.switch_model(&name),
                 ControlRequest::Mode { mode } => self.running_command(BuiltinCommand::Mode(Some(mode))),
+                ControlRequest::Effort { level } => self.change_effort(&level),
                 ControlRequest::Mcp { name, on } => {
                     self.parts.mcp.set_enabled(&name, on);
                     self.notice(Tone::Info, "mcp", &format!("MCP server {name} {} for this session", if on { "on" } else { "off" }));
@@ -377,7 +395,8 @@ impl Agent {
             };
             (name, word.to_string())
         }).collect();
-        let state = super::control_service::SessionState { id: self.parts.session.id.clone(), cwd: self.parts.session.cwd.clone(), model: self.parts.config.model.clone(), mode: crate::ui::overlay::pickers::mode_name(self.parts.interaction.mode).to_string(), mcp, ..Default::default() };
+        let effort = super::providers::effort::shown_level(&self.parts.config, &self.parts.config.model);
+        let state = super::control_service::SessionState { id: self.parts.session.id.clone(), cwd: self.parts.session.cwd.clone(), model: self.parts.config.model.clone(), effort, mode: crate::ui::overlay::pickers::mode_name(self.parts.interaction.mode).to_string(), mcp, ..Default::default() };
         super::control_service::write_state(state);
     }
 
@@ -400,7 +419,7 @@ impl Agent {
         next.commands = old.commands.clone();
         next.fullscreen = old.fullscreen;
         next.mouse = old.mouse;
-        let provider_changed = next.model != old.model || serde_json::to_value(&next.providers).ok() != serde_json::to_value(&old.providers).ok() || next.models != old.models;
+        let provider_changed = next.model != old.model || next.effort != old.effort || serde_json::to_value(&next.providers).ok() != serde_json::to_value(&old.providers).ok() || next.models != old.models;
         self.parts.interaction.mode = next.mode;
         console::set_verbose(next.verbose);
         if next.syntax_highlight != old.syntax_highlight {
@@ -416,7 +435,9 @@ impl Agent {
         self.show_status(Phase::Waiting);
     }
 
-    /// Switches to another model from the next model call, after checking it can be used.
+    /// Switches to another model from the next model call, after checking it can be used. When
+    /// the session's effort level is one the new model does not take, a notice says which level
+    /// is sent instead.
     /// @param spec - a model name from `[models]` or a `provider/model` string
     pub fn switch_model(&mut self, spec: &str) {
         let resolved = super::providers::resolve_model(&self.parts.config, spec);
@@ -425,10 +446,99 @@ impl Agent {
             Ok(provider) => {
                 self.set_provider(provider, &resolved);
                 usage_service::start(&self.parts.config, &resolved);
-                live::update_header(|h| h.model = resolved.clone());
+                let effort = super::providers::effort::shown_level(&self.parts.config, &resolved);
+                live::update_header(|h| {
+                    h.model = resolved.clone();
+                    h.effort = effort.clone();
+                });
+                self.note_fitted_effort(&resolved, &effort);
             }
             Err(error) => self.notice(Tone::Failure, "model", &format!("could not switch to {spec}: {error:#}")),
         }
+    }
+
+    /// A provider for a short request beside the conversation, such as the session title or the
+    /// memory notes: the session's model without the session's effort level, so a level set for
+    /// the work does not make these requests think longer.
+    fn side_provider(&self) -> Result<Box<dyn Provider>> {
+        let mut config = self.parts.config.clone();
+        config.effort.clear();
+        super::providers::create_provider(&config, &config.model)
+    }
+
+    /// Keeps an effort setting in the session's config without building the provider, for a front
+    /// end that builds the provider itself (ACP).
+    /// @param setting - a level, or empty for the provider's own settings
+    pub fn set_effort_setting(&mut self, setting: &str) {
+        self.parts.config.effort = setting.to_string();
+    }
+
+    /// Checks a typed effort level against the model in use and applies it: for `/effort` in the
+    /// inline view and `umbra session effort`. A level the model does not take is refused with
+    /// the levels it does.
+    /// @param text - a level, or `default`
+    fn change_effort(&mut self, text: &str) {
+        let model = self.parts.config.model.clone();
+        let Some((profile, model_id)) = super::providers::effort::profile_for_spec(&self.parts.config, &model) else {
+            self.notice(Tone::Warning, "effort", &format!("the model {model} names no provider"));
+            return;
+        };
+        match crate::models::effort::check_for_model(&profile, &model_id, text) {
+            Ok(setting) => {
+                self.set_effort(&setting);
+                let shown = super::providers::effort::shown_level(&self.parts.config, &model);
+                self.notice(Tone::Info, "effort", &crate::ui::overlay::pickers::effort_notice(&setting, &shown, profile.wire));
+            }
+            Err(error) => self.notice(Tone::Warning, "effort", &error),
+        }
+    }
+
+    /// Keeps an effort setting for the session and builds the provider again with it, so the next
+    /// model call sends it. The setting is checked already; nothing is written to a config file.
+    /// @param setting - a level, or empty for the provider's own settings
+    fn set_effort(&mut self, setting: &str) {
+        self.parts.config.effort = setting.to_string();
+        let model = self.parts.config.model.clone();
+        match super::providers::create_provider(&self.parts.config, &model) {
+            Ok(provider) => self.parts.provider = provider,
+            Err(error) => self.notice(Tone::Failure, "effort", &format!("the effort was not applied: {error:#}")),
+        }
+        if let Some(mut config) = live::config() {
+            config.effort = setting.to_string();
+            live::set_config(config);
+        }
+        let shown = super::providers::effort::shown_level(&self.parts.config, &model);
+        live::update_header(|h| h.effort = shown);
+    }
+
+    /// Says which level is sent when the session's effort setting is one the model does not take.
+    /// @param model - the model now in use
+    /// @param shown - the level its provider sends
+    fn note_fitted_effort(&mut self, model: &str, shown: &str) {
+        let setting = self.parts.config.effort.clone();
+        if setting.is_empty() || setting == shown {
+            return;
+        }
+        let text = if shown.is_empty() { format!("{model} takes no effort level, so effort {setting} is not sent") } else { format!("effort {setting} is {shown} for {model}") };
+        self.notice(Tone::Info, "effort", &text);
+    }
+
+    /// The levels the model in use takes, for `/effort` with no level in the inline view.
+    fn effort_choices_text(&self) -> String {
+        let model = self.parts.config.model.clone();
+        let Some((profile, model_id)) = super::providers::effort::profile_for_spec(&self.parts.config, &model) else { return format!("the model {model} names no provider") };
+        let current = if self.parts.config.effort.is_empty() { "default".to_string() } else { self.parts.config.effort.clone() };
+        let mut lines = vec![format!("effort {current}. {model_id} takes:")];
+        lines.push(format!("  default  {}", crate::models::effort::describe(profile.wire, "default")));
+        for level in profile.levels {
+            let mark = if profile.default == Some(*level) { " (the model's default)" } else { "" };
+            lines.push(format!("  {level:<8} {}{mark}", crate::models::effort::describe(profile.wire, level)));
+        }
+        if !profile.known {
+            lines.push(format!("Umbra does not know {model_id}; these levels are a guess."));
+        }
+        lines.push("Type /effort <level>.".into());
+        lines.join("\n")
     }
 
     /// Loads deferred tools by their full names, so their definitions go with every later request.
@@ -539,6 +649,7 @@ impl Agent {
             work_clock::stop();
             self.after_turn(&end);
             self.show_turn_end(&end);
+            self.turn_end_hooks();
             if is_success(&end.status) && self.approve_headless_plan() {
                 continue;
             }
@@ -569,7 +680,7 @@ impl Agent {
         }
         let prompt = self.messages.iter().find_map(|m| m.extra["user_text"].as_str().map(String::from)).unwrap_or_default();
         let reply = if end.submission.is_empty() { self.messages.iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.content.clone()).unwrap_or_default() } else { end.submission.clone() };
-        let Ok(mut provider) = super::providers::create_provider(&self.parts.config, &self.parts.config.model) else { return };
+        let Ok(mut provider) = self.side_provider() else { return };
         // The title is a short reply with no reasoning budget or reply limit (E33).
         provider.set_reply_kind(ReplyKind::Summary);
         self.title_job = Some(std::thread::spawn(move || request_title(provider.as_mut(), &prompt, &reply)));
@@ -606,9 +717,13 @@ impl Agent {
     pub fn open_new_typed(&mut self, task: &str, typed: &str, images: Vec<ImageData>) -> Result<()> {
         let (system, instance) = self.render_prompts(task)?;
         self.messages = vec![Message::system(system)];
+        let started = self.session_start_hooks("new");
+        let Some(context) = self.hooked_prompt(typed, started) else { return Ok(()) };
         let block = self.memory_block(typed);
-        self.push_user_with_block(Message::user(instance).with_images(images).with_extra(json!({ "user_text": typed })), block);
+        let message = self.with_hook_context(Message::user(instance).with_images(images).with_extra(json!({ "user_text": typed })), context);
+        self.push_user_with_block(message, block);
         self.finish_check.start_turn(task);
+        self.parts.hooks.start_turn();
         if self.parts.session.title.is_empty() {
             self.parts.session.title = initial_title(typed);
         }
@@ -634,6 +749,7 @@ impl Agent {
         self.compaction.records = session.compactions;
         self.baseline = (self.stats.api_calls, self.stats.instance_cost);
         self.restore_loaded_tools();
+        self.pending_hook_context = self.session_start_hooks("resume");
     }
 
     /// Gives the model its next task, the way a follow up task is given. An exit marker left by
@@ -655,9 +771,13 @@ impl Agent {
         if self.parts.session.title.is_empty() && !typed.trim().is_empty() {
             self.parts.session.title = initial_title(typed);
         }
+        let started = self.pending_hook_context.take();
+        let Some(context) = self.hooked_prompt(typed, started) else { return };
         let block = self.memory_block(typed);
-        self.push_user_with_block(new_task_message(task, typed, self.parts.config.finish).with_images(images), block);
+        let message = self.with_hook_context(new_task_message(task, typed, self.parts.config.finish).with_images(images), context);
+        self.push_user_with_block(message, block);
         self.finish_check.start_turn(task);
+        self.parts.hooks.start_turn();
         self.changed_in_turn = false;
         self.after_check = AfterCheck::None;
     }
@@ -703,8 +823,18 @@ impl Agent {
     }
 
     /// Stops the environment and the MCP servers, after memory has stored this session.
+    /// A session that never got a message, such as an editor session closed before its first
+    /// prompt, writes nothing and gives back its reserved id.
     pub fn close(&mut self) {
+        if self.messages.is_empty() {
+            self.memory = None;
+            if self.index_written_at.is_none() {
+                crate::repositories::session_repository::release_unused_id(&self.parts.session.id);
+            }
+        }
         self.close_memory();
+        let reason = end_reason(&self.exit.0);
+        self.session_end_hooks(reason);
         work_clock::stop();
         super::control_service::close();
         self.parts.environment.close();
@@ -727,8 +857,18 @@ impl Agent {
         &self.messages
     }
 
-    /// Names the session after its first task, for listings, when it has no name yet.
-    /// @param task - the person's words
+    /// Titles the session from the person's words, before the first task opens it, when it has no
+    /// title yet. An editor's first prompt holds its own instructions too, so the editor's caller
+    /// passes only the person's part.
+    /// @param text - the person's words
+    pub fn set_initial_title(&mut self, text: &str) {
+        if self.parts.session.title.is_empty() {
+            self.parts.session.title = initial_title(text);
+        }
+    }
+
+    /// Records the session's first task, which a listing shows when the session has no title.
+    /// @param task - the first task text
     pub fn name_session(&mut self, task: &str) {
         if self.parts.session.task.is_empty() {
             self.parts.session.task = task.chars().take(200).collect();
@@ -829,7 +969,16 @@ impl Agent {
                 None => self.notice(Tone::Warning, "mode", &format!("unknown mode '{word}'. Use confirm, yolo or human")),
             },
             BuiltinCommand::Model(Some(name)) => self.switch_model(&name),
+            BuiltinCommand::Effort(Some(level)) => self.change_effort(&level),
+            BuiltinCommand::Effort(None) => {
+                let text = self.effort_choices_text();
+                self.notice(Tone::Info, "effort", &text);
+            }
             BuiltinCommand::Help => self.notice(Tone::Info, "help", &super::command_service::help_text()),
+            BuiltinCommand::Hooks => {
+                let text = self.parts.hooks.summary();
+                self.notice(Tone::Info, "hooks", &text);
+            }
             BuiltinCommand::Update => {
                 self.update_after_turn = true;
                 self.notice(Tone::Info, "update", "Umbra updates and restarts when this turn ends");
@@ -864,6 +1013,12 @@ impl Agent {
         if self.quit_requested {
             return Ok(Step::Exit("UserQuit".into(), String::new()));
         }
+        if let Some(reason) = self.prompt_refused.take() {
+            return Ok(Step::Exit("HookBlocked".into(), reason));
+        }
+        if let Some(reason) = self.hook_end_request() {
+            return Ok(Step::Exit("HookEnded".into(), reason));
+        }
         if self.parts.interaction.mode == Mode::Human {
             return self.human_step();
         }
@@ -888,7 +1043,7 @@ impl Agent {
         if response.finish_reason == "length" && self.parts.provider.reply_limited() {
             return Ok(self.resend_after_cut(&response));
         }
-        let actions = match self.parse_actions(&response) {
+        let mut actions = match self.parse_actions(&response) {
             Ok(Parsed::Actions(actions)) => actions,
             Ok(Parsed::Reply) => return Ok(self.reply_ends_turn(&response)),
             Err(error) => return self.format_error(&response, &error),
@@ -898,9 +1053,15 @@ impl Agent {
         show_assistant(self.stats.api_calls, self.stats.instance_cost, &response.content, &actions);
         self.parts.events.reply(&response.content, &actions);
         self.show_status(running_phase(&actions));
-        let decision = match self.parts.events.confirm(&actions) {
-            Some(decision) => decision,
-            None => self.parts.interaction.confirm(&actions),
+        let decision = match self.hooks_before_tools(&mut actions) {
+            Some((reply, decisions)) => {
+                self.reply_hooks = Some(reply);
+                self.confirm_with_hooks(&actions, &decisions)
+            }
+            None => match self.parts.events.confirm(&actions) {
+                Some(decision) => decision,
+                None => self.parts.interaction.confirm(&actions),
+            },
         };
         match decision {
             Decision::Run => {
@@ -943,8 +1104,13 @@ impl Agent {
                 }
             };
             show_queued_message(&line);
+            let Some(context) = self.hooked_prompt(&line, None) else {
+                self.prompt_refused = None;
+                continue;
+            };
             let images = self.typed_images(&line);
-            self.messages.push(queued_message(&text).with_images(images));
+            let message = self.with_hook_context(queued_message(&text).with_images(images), context);
+            self.messages.push(message);
         }
     }
 
@@ -1013,15 +1179,25 @@ impl Agent {
     /// Calls the model with the history. When the provider says the request is longer than the
     /// context window, the history is compacted with a summary and the call is made once more.
     fn call_model(&mut self) -> Result<ModelResponse> {
+        let kind = telemetry::features::provider_kind(&self.parts.config, &self.parts.config.model);
+        telemetry::started(Category::ProviderKind, kind);
+        let result = self.call_model_compacting();
+        telemetry::used(Category::ProviderKind, kind, result.as_ref().err().and_then(telemetry::features::model_error));
+        result.map_err(|e| anyhow::anyhow!("model call failed: {}", e.message))
+    }
+
+    /// Calls the model, and when the provider says the request is longer than the context window,
+    /// compacts the history with a summary and calls once more.
+    fn call_model_compacting(&mut self) -> Result<ModelResponse, ProviderError> {
         match self.call_model_once() {
             Err(error) if error.context_overflow && !error.interrupted && self.parts.config.compaction.enabled => {
                 self.notice(Tone::Warning, "compaction", &format!("The model refused the request as too long ({}), so the session is being summarized and the call sent again.", error.message.lines().next().unwrap_or("")));
                 if !self.compact_by_summary(CompactionReason::Overflow, "") {
-                    return Err(anyhow::anyhow!("model call failed: {}", error.message));
+                    return Err(error);
                 }
-                self.call_model_once().map_err(|e| anyhow::anyhow!("model call failed: {}", e.message))
+                self.call_model_once()
             }
-            other => other.map_err(|e| anyhow::anyhow!("model call failed: {}", e.message)),
+            other => other,
         }
     }
 
@@ -1163,7 +1339,7 @@ impl Agent {
         let budget = budget_for(&self.parts.config.compaction, window);
         let before = self.request_estimate();
         let (indexes, _) = plan_mask(&self.messages, &budget, self.parts.config.compaction.mask_min_chars);
-        if indexes.is_empty() {
+        if indexes.is_empty() || self.pre_compact_hooks(trigger_word(reason)).is_err() {
             return;
         }
         apply_mask(&mut self.messages, &indexes);
@@ -1173,6 +1349,7 @@ impl Agent {
         self.compaction.stuck_warned = false;
         self.compaction.records.push(mask_record(reason, self.stats.api_calls, (before, after, window), indexes));
         self.stats.compactions += 1;
+        self.post_compact_hooks(trigger_word(reason));
         self.show_status(Phase::Compacting);
     }
 
@@ -1181,7 +1358,6 @@ impl Agent {
     /// @param reason - why the compaction runs
     /// @param focus - what the person asked the summary to focus on, or empty
     fn compact_by_summary(&mut self, reason: CompactionReason, focus: &str) -> bool {
-        self.index_before_compaction();
         let window = self.context_window();
         let keep_recent = budget_for(&self.parts.config.compaction, window).keep_recent;
         let before = self.request_estimate();
@@ -1189,6 +1365,16 @@ impl Agent {
             self.nothing_to_summarize(reason, before, window);
             return false;
         }
+        let added = match self.pre_compact_hooks(trigger_word(reason)) {
+            Ok(added) => added,
+            Err(why) => {
+                self.notice(Tone::Info, "compaction", &why);
+                return false;
+            }
+        };
+        let joined = if added.is_empty() { focus.to_string() } else if focus.is_empty() { added } else { format!("{focus}\n{added}") };
+        let focus = joined.as_str();
+        self.index_before_compaction();
         self.show_status(Phase::Compacting);
         let vars = self.template_vars("");
         self.parts.provider.set_reply_kind(ReplyKind::Summary);
@@ -1213,6 +1399,7 @@ impl Agent {
         self.compaction.stuck_warned = false;
         self.compaction.records.push(summary_record(reason, self.stats.api_calls, (before, after, window), &outcome));
         self.stats.compactions += 1;
+        self.post_compact_hooks(trigger_word(reason));
         self.show_status(Phase::Compacting);
         true
     }
@@ -1316,6 +1503,9 @@ impl Agent {
         if self.finish_check.should_ask() {
             self.messages.push(Message::user(self.finish_check.message()).with_extra(json!({ "interrupt_type": "FinishCheck" })));
             self.after_check = after_check_mode(&self.parts.config.requirement_check, &self.parts.config.requirement_check_thinking);
+            return Step::Continue;
+        }
+        if self.stop_hooks_hold_turn(&response.content) {
             return Step::Continue;
         }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
@@ -1575,14 +1765,28 @@ impl Agent {
     fn execute_actions(&mut self, actions: &[Action]) -> Result<Step> {
         let mut outputs = Vec::new();
         let mut submitted = None;
+        let mut reply = self.reply_hooks.take().unwrap_or_default();
+        let hooked = !self.parts.hooks.is_empty();
         for (index, action) in actions.iter().enumerate() {
             self.parts.events.action_started(index, action);
+            if let Some(denied) = reply.denied.get_mut(index).and_then(Option::take) {
+                show_observation(&denied);
+                self.parts.events.action_finished(index, action, &denied);
+                outputs.push(denied);
+                continue;
+            }
             let is_bash = matches!(action, Action::Bash { .. });
             let changes_files = is_bash || matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool));
             if changes_files {
                 self.finish_check.before_command(&self.parts.cwd);
             }
-            let observation = self.execute(action);
+            let mut observation = self.execute(action);
+            if hooked {
+                self.hooks_after_tool(index, action, &mut observation, &mut reply);
+                if is_bash {
+                    self.check_hook_config_changes();
+                }
+            }
             if is_bash {
                 submitted = submission_from(&observation);
             }
@@ -1599,6 +1803,9 @@ impl Agent {
             }
         }
         let interrupted = submitted.is_none() && interrupt::take();
+        if hooked {
+            self.reply_hooks = Some(reply);
+        }
         self.push_observations(actions, &outputs, interrupted.then_some(NOT_RUN_INTERRUPTED))?;
         if interrupted {
             return self.interrupted();
@@ -1611,7 +1818,10 @@ impl Agent {
     fn execute(&mut self, action: &Action) -> Observation {
         let started_at = now_seconds();
         let clock = Instant::now();
+        let tool = telemetry::features::tool(action);
+        telemetry::started(Category::Tool, tool);
         let mut observation = self.execute_untimed(action);
+        telemetry::used(Category::Tool, tool, telemetry::features::tool_error(action, &observation));
         observation.started_at = Some(started_at);
         observation.duration_ms = Some(clock.elapsed().as_millis() as u64);
         observation
@@ -1635,6 +1845,7 @@ impl Agent {
                 observation
             }
             Action::Mcp { server, tool, arguments, .. } if is_tool_search(server, tool) => self.run_tool_search(arguments),
+            Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) && self.edit_writes_hook_config(arguments) => Observation::failed("", "This file defines hooks for the running session, and the edit tool does not change it. A person can change it outside the session."),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
             Action::Mcp { server, tool, arguments, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => self.run_memory_tool(tool, arguments),
             Action::Mcp { server, tool, arguments, .. } => {
@@ -1704,6 +1915,7 @@ impl Agent {
             let mut observation = match outputs.get(index) {
                 Some(observation) if self.parts.config.output_spill => spill_long_output(observation.clone(), &outputs_dir(&self.parts.trajectory_path), self.messages.len() as u32),
                 Some(observation) => observation.clone(),
+                None if self.reply_hooks.as_ref().is_some_and(|r| r.denied.get(index).is_some_and(Option::is_some)) => self.reply_hooks.as_mut().and_then(|r| r.denied[index].take()).unwrap_or_default(),
                 None => {
                     let reason = reason.unwrap_or("action was not executed");
                     self.parts.events.action_not_run(index, action, reason);
@@ -1713,6 +1925,11 @@ impl Agent {
             note_unseen_text(&mut observation, &self.messages);
             let content = render_observation(&self.templates.observation, &vars, &observation)?;
             let content = if self.parts.config.compact_empty_result { compact_empty(content) } else { content };
+            let hook_texts = self.reply_hooks.as_ref().and_then(|r| r.texts.get(index).cloned()).unwrap_or_default();
+            let content = match self.hook_text_for(&hook_texts) {
+                Some(text) => format!("{content}\n\n{text}"),
+                None => content,
+            };
             let content = if actions.len() == 1 && repeat_notice_due(&self.messages, action, &observation, self.parts.config.repeat_notice_after) { format!("{content}
 {REPEAT_NOTICE}") } else { content };
             let message = match action.tool_call_id() {
@@ -1732,6 +1949,9 @@ impl Agent {
             if !observation.changed.is_empty() {
                 extra["changed"] = json!(observation.changed);
             }
+            if self.reply_hooks.is_some() {
+                self.hook_extra(&mut extra, index, action, &observation);
+            }
             if !observation.changed.is_empty() || (is_edit_action(action) && observation.returncode == 0) {
                 self.changed_in_turn = true;
             }
@@ -1744,6 +1964,7 @@ impl Agent {
             self.finish_check.note_test_names(&observation.added_test_names);
             self.messages.push(message.with_images(observation.images.clone()).with_extra(extra));
         }
+        self.reply_hooks = None;
         Ok(())
     }
 
@@ -1798,19 +2019,20 @@ impl Agent {
     }
 
     /// Saves the step: appends what changed to the session journal. The session's index entry is
-    /// written on the first save, so the session can be found and resumed from the start, and
-    /// again with the trajectory JSON by `save_trajectory_file` when a turn ends, when the run
-    /// ends and after Ctrl+C. Between those the index only changes its counters, and rewriting
-    /// it on every step cost about 1 KB per step. A failure to write is reported but does not
+    /// written on the first save, so the session can be found and resumed from the start, again
+    /// at most every `INDEX_REFRESH` while the turn runs, so a session that is killed or closed
+    /// mid turn still lists its model calls and cost, and again with the trajectory JSON by
+    /// `save_trajectory_file` when a turn ends, when the run ends and after Ctrl+C. Rewriting the
+    /// index on every step cost about 1 KB per step. A failure to write is reported but does not
     /// stop the run.
     fn save(&mut self) {
         let info = self.trajectory_info();
         if let Err(error) = self.journal.write(&info, &self.messages) {
             eprintln!("umbra: could not save the session journal: {error:#}");
         }
-        if !self.index_written {
+        if self.index_written_at.is_none_or(|at| at.elapsed() >= INDEX_REFRESH) {
             self.write_index(info);
-            self.index_written = true;
+            self.index_written_at = Some(Instant::now());
         }
     }
 
@@ -1940,7 +2162,7 @@ impl Agent {
         let journal = journal_path(&self.parts.trajectory_path);
         let (id, title, started) = (self.parts.session.id.clone(), self.parts.session.title.clone(), self.parts.session.started_at);
         let extract = self.memory.as_ref().is_some_and(|m| m.config.extract == "on_close");
-        let provider = extract.then(|| super::providers::create_provider(&self.parts.config, &self.parts.config.model).ok()).flatten();
+        let provider = extract.then(|| self.side_provider().ok()).flatten();
         let Some(memory) = self.memory.as_mut() else { return };
         memory.index_session(&id, &journal, &title, started);
         if let Some(mut provider) = provider {
@@ -2058,7 +2280,9 @@ fn command_name(command: &BuiltinCommand) -> &'static str {
         BuiltinCommand::Config => "/config",
         BuiltinCommand::Model(_) => "/model",
         BuiltinCommand::Mcp => "/mcp",
+        BuiltinCommand::Hooks => "/hooks",
         BuiltinCommand::Mode(_) => "/mode",
+        BuiltinCommand::Effort(_) => "/effort",
         BuiltinCommand::Clear => "/clear",
         BuiltinCommand::Compact(_) => "/compact",
         BuiltinCommand::Plan(_) => "/plan",
@@ -2099,10 +2323,35 @@ fn running_phase(actions: &[Action]) -> Phase {
     Phase::Running(format!("{name}{more}"))
 }
 
+/// The `trigger` a compaction hook gets.
+/// @param reason - why the compaction runs
+fn trigger_word(reason: CompactionReason) -> &'static str {
+    match reason {
+        CompactionReason::Manual => "manual",
+        CompactionReason::Overflow => "overflow",
+        CompactionReason::Threshold => "auto",
+    }
+}
+
+/// The `reason` a `session_end` hook gets for how the run ended.
+/// @param status - the run's exit status
+fn end_reason(status: &str) -> &'static str {
+    match status {
+        "Interrupted" | "UserQuit" => "interrupt",
+        "LimitsExceeded" | "TimeExceeded" => "limit",
+        "ModelError" | "RepeatedFormatError" => "error",
+        _ => "exit",
+    }
+}
+
 /// Seconds since the Unix epoch, as a float.
 pub fn now_seconds() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
+
+/// The longest a running session's index entry goes without being written again while steps are
+/// saved.
+const INDEX_REFRESH: Duration = Duration::from_secs(30);
 
 /// A hash of a trajectory's JSON, to tell whether it changed since it was last written.
 /// @param trajectory - the trajectory

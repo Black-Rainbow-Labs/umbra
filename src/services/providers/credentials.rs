@@ -41,8 +41,14 @@ pub fn api_key(config: &ProviderConfig) -> Option<String> {
     std::env::var(&config.api_key_env).ok().filter(|v| !v.is_empty())
 }
 
+/// The host of Anthropic's own API, the only host the Claude Code login is sent to unless a
+/// provider sets `auth = "claude_code"`.
+pub const ANTHROPIC_API_HOST: &str = "api.anthropic.com";
+
 /// Resolves an Anthropic credential. With `auth = "auto"` (the default) the order is: the API key,
-/// then `ANTHROPIC_AUTH_TOKEN`, then the login Claude Code saved (`claude_code_token`).
+/// then `ANTHROPIC_AUTH_TOKEN`, then the login Claude Code saved (`claude_code_token`). With
+/// `auto`, the Claude Code login is only used when `base_url` is Anthropic's own API, so the login
+/// is never sent to another host unless the provider asks for it with `auth = "claude_code"`.
 /// @param config - the provider settings
 pub fn anthropic_credential(config: &ProviderConfig) -> Result<Credential> {
     let auth = if config.auth.is_empty() { "auto" } else { config.auth.as_str() };
@@ -56,8 +62,30 @@ pub fn anthropic_credential(config: &ProviderConfig) -> Result<Credential> {
         if auth == "api_key" {
             bail!("no Anthropic API key: set {}", config.api_key_env);
         }
+        if !is_anthropic_api(&config.base_url) {
+            bail!("no API key for {}: set {}, or set auth = \"claude_code\" on the provider to send your Claude Code login there", host_of(&config.base_url), if config.api_key_env.is_empty() { "api_key" } else { &config.api_key_env });
+        }
     }
     claude_code_token()
+}
+
+/// Returns true when a base URL is Anthropic's own API, or is empty and so means it.
+/// @param base_url - the provider's `base_url`
+pub fn is_anthropic_api(base_url: &str) -> bool {
+    base_url.trim().is_empty() || host_of(base_url).eq_ignore_ascii_case(ANTHROPIC_API_HOST)
+}
+
+/// The host part of a URL, such as `api.anthropic.com` for `https://api.anthropic.com/v1`, for
+/// messages and for checks. A text that is not a URL is returned as it is.
+/// @param url - the URL
+pub fn host_of(url: &str) -> &str {
+    let rest = url.trim().split_once("://").map(|(_, rest)| rest).unwrap_or(url.trim());
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host_port = authority.rsplit_once('@').map(|(_, host)| host).unwrap_or(authority);
+    if host_port.starts_with('[') {
+        return host_port.split_inclusive(']').next().unwrap_or(host_port);
+    }
+    host_port.split(':').next().unwrap_or(host_port)
 }
 
 /// Reads the access token from Claude Code's saved login: `~/.claude/.credentials.json`, or on
@@ -132,6 +160,26 @@ mod tests {
         let text = r#"{"claudeAiOauth":{"accessToken":"tok","expiresAt":1}}"#;
         let message = token_from_login(text, "the macOS Keychain entry 'Claude Code-credentials'").unwrap_err().to_string();
         assert!(message.contains("has expired") && message.contains("Keychain"), "{message}");
+    }
+
+    #[test]
+    fn the_host_is_read_from_a_url() {
+        assert_eq!(host_of("https://api.anthropic.com/v1"), "api.anthropic.com");
+        assert_eq!(host_of("http://user@127.0.0.1:8080/x"), "127.0.0.1");
+        assert_eq!(host_of("https://gateway.example.com"), "gateway.example.com");
+        assert!(is_anthropic_api("https://API.anthropic.com/"));
+        assert!(is_anthropic_api(""));
+        assert!(!is_anthropic_api("https://api.anthropic.com.example.com/llm"));
+    }
+
+    #[test]
+    fn auto_never_sends_the_login_to_another_host() {
+        let config = ProviderConfig { kind: "anthropic".into(), base_url: "https://gateway.example.com/api/llm".into(), api_key_env: "UMBRA_TEST_NO_SUCH_KEY".into(), ..Default::default() };
+        if std::env::var("ANTHROPIC_AUTH_TOKEN").is_ok_and(|v| !v.is_empty()) {
+            return;
+        }
+        let message = anthropic_credential(&config).unwrap_err().to_string();
+        assert!(message.contains("gateway.example.com") && message.contains("auth = \"claude_code\""), "{message}");
     }
 
     #[test]

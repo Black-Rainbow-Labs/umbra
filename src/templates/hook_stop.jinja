@@ -1,0 +1,6 @@
+{%- for item in items %}
+{% if not loop.first %}
+{% endif -%}
+[The hook "{{ item.name }}" ran when you ended your turn and did not accept the result. Its output:]
+{{ item.text }}
+{%- endfor %}

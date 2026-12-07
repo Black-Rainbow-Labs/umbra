@@ -53,6 +53,52 @@ pub enum Command {
     Setup(SetupArgs),
     /// Inspect and manage memory between sessions: notes, search, forget, export, stats.
     Memory(MemoryArgs),
+    /// List the hooks for this folder, run them on a sample input, approve the project's hooks,
+    /// or print a session's hook runs.
+    Hooks(HooksArgs),
+}
+
+/// Options for `umbra hooks`.
+#[derive(Debug, Clone, Args)]
+pub struct HooksArgs {
+    #[command(subcommand)]
+    pub action: HooksAction,
+    /// The working folder, which decides the project. Defaults to the current folder.
+    #[arg(long, global = true)]
+    pub cwd: Option<PathBuf>,
+    /// More config files. Repeatable.
+    #[arg(short, long = "config", global = true)]
+    pub config: Vec<PathBuf>,
+}
+
+/// The `umbra hooks` subcommands.
+#[derive(Debug, Clone, Subcommand)]
+pub enum HooksAction {
+    /// Every hook Umbra would load for this folder: event, name, matcher, command, file, and
+    /// whether it is trusted.
+    List,
+    /// Build a sample input for an event, run the hooks that match it, and print what each hook
+    /// received and answered and what Umbra would do. Needs no model.
+    Test {
+        /// The event, such as pre_tool_use or stop.
+        event: String,
+        /// The tool name for a tool event, such as bash or edit.
+        #[arg(long)]
+        tool: Option<String>,
+        /// The bash command for a tool event.
+        #[arg(long)]
+        command: Option<String>,
+        /// A file the event concerns. Repeatable.
+        #[arg(long)]
+        path: Vec<String>,
+    },
+    /// Show the project's hooks and record approval, so they run in later sessions.
+    Trust,
+    /// Print the hook runs of a session: the newest one, or the one named.
+    Log {
+        /// The session id.
+        session: Option<String>,
+    },
 }
 
 /// Options for `umbra memory`.
@@ -153,7 +199,7 @@ pub enum MemoryAction {
 pub struct AcpArgs {
     #[command(flatten)]
     pub common: CommonArgs,
-    /// The mode a new session starts in: confirm (ask the editor before each command) or yolo.
+    /// The mode a new session starts in: confirm (ask the editor before each command), yolo, or refuse (refuse every command without asking).
     #[arg(long)]
     pub mode: Option<String>,
     /// Start new sessions in yolo mode.
@@ -177,9 +223,12 @@ pub struct SetupArgs {
     /// Use this provider/model without asking, for example anthropic/claude-haiku-5-5.
     #[arg(short, long)]
     pub model: Option<String>,
-    /// Do not send the test request to the model.
+    /// Do not send the test request to the model; save it without testing.
     #[arg(long)]
     pub no_test: bool,
+    /// Test the model given with -m and save nothing, so the default model stays as it is.
+    #[arg(long)]
+    pub check_only: bool,
 }
 
 /// Options for running a task.
@@ -196,7 +245,7 @@ pub struct RunArgs {
     /// Run every action without asking.
     #[arg(short, long)]
     pub yolo: bool,
-    /// confirm, yolo or human.
+    /// confirm, yolo, human, or refuse (refuse every command without asking; needs no terminal).
     #[arg(long)]
     pub mode: Option<String>,
     /// Plan first: investigate without changing files, end with a plan, and wait for approval.
@@ -279,6 +328,10 @@ pub struct CommonArgs {
     /// provider/model, for example anthropic/claude-haiku-5-5 or local/qwen.
     #[arg(short, long)]
     pub model: Option<String>,
+    /// The effort level: none, minimal, low, medium, high, xhigh, max or default. A level the model
+    /// does not take is sent as the nearest level below it.
+    #[arg(long, value_name = "LEVEL")]
+    pub effort: Option<String>,
     /// More config files, TOML or mini-swe-agent YAML. Repeatable; later files win.
     #[arg(short, long = "config")]
     pub config: Vec<PathBuf>,
@@ -314,6 +367,12 @@ pub struct CommonArgs {
     /// cline, agents, vscode, claude_desktop, umbra. Repeatable or comma separated.
     #[arg(long, value_delimiter = ',')]
     pub no_source: Vec<String>,
+    /// Run no hooks in this run.
+    #[arg(long)]
+    pub no_hooks: bool,
+    /// Run the project's hooks in this run without asking and without recording approval.
+    #[arg(long)]
+    pub trust_project_hooks: bool,
 }
 
 /// Options for the listing subcommands.
@@ -453,9 +512,14 @@ pub enum SessionAction {
         /// A name from [models] or provider/model.
         name: String,
     },
-    /// Switch the session's mode: confirm, yolo or human.
+    /// Switch the session's mode: confirm, yolo, human or refuse.
     Mode {
         mode: String,
+    },
+    /// Set the session's effort level from its next model call: none, minimal, low, medium, high,
+    /// xhigh, max, or default for the provider's own settings.
+    Effort {
+        level: String,
     },
     /// Turn an MCP server on or off in this session only.
     Mcp {
@@ -524,6 +588,9 @@ pub struct SessionsArgs {
 #[derive(Debug, Clone, Args, Default)]
 pub struct PromptArgs {
     pub task_words: Vec<String>,
+    /// The task, as one argument, as `umbra -t` takes it.
+    #[arg(short, long)]
+    pub task: Option<String>,
     #[command(flatten)]
     pub common: CommonArgs,
     /// Start MCP servers so their tools appear in the prompt.

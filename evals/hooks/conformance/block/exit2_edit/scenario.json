@@ -1,0 +1,61 @@
+{
+  "id": "exit2_edit",
+  "group": "block",
+  "title": "exit 2 stops an edit call and the reason reaches the model",
+  "prompt": "Run the scripted task.",
+  "hooks": [
+    {
+      "event": "pre_tool_use",
+      "name": "h1",
+      "behavior": {
+        "exit": 2,
+        "stderr": "DENIED-EDIT-EXIT2"
+      },
+      "matcher": {
+        "tool": "edit"
+      }
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "tool": "read",
+          "path": "a.txt"
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "tool": "edit",
+          "path": "a.txt",
+          "old_text": "one",
+          "new_text": "two"
+        }
+      ]
+    },
+    {
+      "text": "finished"
+    }
+  ],
+  "checks": [
+    {
+      "type": "hook_count",
+      "hook": "h1",
+      "count": 1
+    },
+    {
+      "type": "file",
+      "path": "a.txt",
+      "equals": "one\n"
+    },
+    {
+      "type": "request_text",
+      "text": "DENIED-EDIT-EXIT2"
+    },
+    {
+      "type": "completed"
+    }
+  ]
+}
