@@ -427,6 +427,8 @@ lists them.
 | Plan tier: requests per passed task | 49.7 | 35.8 | 29.8 (band 11.3) | tie, pi ahead |
 | 61 task suite, 3 reps: passed | 89.1% | 94.0% | 80.3% | Umbra |
 | 61 task suite: requests per passed task | 26.3 | 21.4 | 33 | Umbra |
+| Plan tier with memory on: passed | 65.0% | 68.8% | 68.3% | tie, Umbra ahead |
+| Plan tier with memory on: requests per passed task | 49.7 | 40.8 | 29.8 (band 11.3) | tie, pi ahead |
 
 `batch_commands` gains on the goal tasks (+21.7 [13.3, 30.0]) and loses on the ambiguous tasks
 (75.0% against 81.7% for Umbra 1.0.0). No default changes until each setting is measured alone.

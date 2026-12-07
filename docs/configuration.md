@@ -809,3 +809,5 @@ that split a large file into modules (+20.0 points). Tasks whose request can be 
 less often: 75.0% against 81.7% with the defaults, because the model acts on one reading more often.
 `memory.extract = "off"` saves the requests that write notes at the end of each session, which a
 single session never reads back. Leave memory on when later sessions should recall earlier ones.
+With memory left on and the other four settings, the planning tasks passed 68.8% and needed 40.8
+model requests per passed task, against 68.3% and 29.8 for pi 1.3.0.
