@@ -354,6 +354,21 @@ On the 61 task suite at 3 reps, plan mode passes 96.3% of the tasks other than t
 (95.1% plain). The session tasks cannot score a planning arm, because their checks read the first
 phase, which in plan mode is the planning phase.
 
+### Plan mode on the local model, 10 reps
+
+| Group | Umbra 1.0.0 | Plan mode | Difference |
+|---|---|---|---|
+| all | 65.0% | 66.7% | +1.7 [-6.7, 9.6] |
+| ambiguous | 81.7% | 80.0% | -1.7 [-13.3, 10.0] |
+| first fix | 65.0% | 75.0% | +10.0 [-5.0, 25.0] |
+| goal features | 46.7% | 55.0% | +8.3 [-16.7, 28.3] |
+| long ordered | 80.0% | 75.0% | -5.0 [-15.0, 0.0] |
+| scoped | 52.5% | 47.5% | -5.0 [-20.0, 10.0] |
+
+Plan mode changed no file before approval in any of the 240 runs. Without a plan, Umbra 1.0.0 had
+changed 7.5 files on average by its first reply. Plan mode needs 54.5 model requests per passed
+task against 49.5.
+
 ### The best configuration against pi, local model
 
 Five settings, all off by default, make the configuration measured against pi 1.3.0:
