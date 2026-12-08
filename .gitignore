@@ -1,3 +1,6 @@
 target/
 _agent_output/
 __pycache__/
+
+# Designs are kept on the Tasks board (agent-tasks-service task-3326); .designs/ is a working copy of them.
+.designs/
