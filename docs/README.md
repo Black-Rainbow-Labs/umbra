@@ -116,15 +116,17 @@ now.
 | [`umbra-hooks-tdd.md`](../tasks/umbra-hooks-tdd.md) | Hooks, and the evals that judge them |
 | [`umbra-effort-tdd.md`](../tasks/umbra-effort-tdd.md) | The `/effort` command and completion of command arguments |
 | [`umbra-plan-mode-tdd.md`](../tasks/umbra-plan-mode-tdd.md) | Whether a plan mode would help, measured |
+| [`umbra-sub-agents-tdd.md`](../tasks/umbra-sub-agents-tdd.md) | Sub agents, designed and not built yet, and the evals that will judge them |
 | [`umbra-hillclimb-tdd.md`](../tasks/umbra-hillclimb-tdd.md) | The first experiments that improve Umbra against pi |
 | [`umbra-hillclimb-3-tdd.md`](../tasks/umbra-hillclimb-3-tdd.md) | The third round of experiments against pi |
 | [`umbra-hillclimb-4-tdd.md`](../tasks/umbra-hillclimb-4-tdd.md) | The fourth round: reasoning tokens and precise edits |
 | [`umbra-vs-claude-code-haiku-tdd.md`](../tasks/umbra-vs-claude-code-haiku-tdd.md) | Running the evals with Umbra and Claude Code on the same Claude model |
 | [`umbra-vs-claude-code-hillclimb-tdd.md`](../tasks/umbra-vs-claude-code-hillclimb-tdd.md) | The experiments that improve Umbra against Claude Code |
 
-Two folders hold the research behind a design:
-[`umbra-hooks-research/`](../tasks/umbra-hooks-research) and
-[`umbra-plan-mode-research/`](../tasks/umbra-plan-mode-research).
+Three folders hold the research behind a design:
+[`umbra-hooks-research/`](../tasks/umbra-hooks-research),
+[`umbra-plan-mode-research/`](../tasks/umbra-plan-mode-research) and
+[`umbra-sub-agents-research/`](../tasks/umbra-sub-agents-research).
 
 ## Data files
 
