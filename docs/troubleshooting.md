@@ -152,14 +152,14 @@ $ cat C:/Users/Public/desktop.ini
 ⎿  Not run. `C:/Users/Public/desktop.ini` is outside the working directory `/home/you/shop`. Work only inside the working directory. If something you need is not there, say so in your reply and stop looking for it elsewhere.
 ```
 
-**Cause.** Before a command runs, Umbra reads the paths in its text. A path outside the working directory is refused, and the model is told so. The guard applies in every mode.
+**Cause.** Before a command runs, Umbra reads the paths in its text. A path outside the working directory is refused, and the model is told so. This happens only when `environment.workspace_guard` is `block` or `ask`; the default is `off`. The guard applies in every mode.
 
 **Fix.** Pick the one that fits:
 
 - Start Umbra in a folder that holds what the task needs, with `--cwd <folder>` or by changing folder first.
 - Type the path in your message. Umbra allows any path you typed.
 - Allow a folder for every run: `environment.allowed_paths = ["/home/you/notes"]` in `~/.umbra/config.toml`.
-- Set `environment.workspace_guard` to `ask` to be asked in confirm mode, or to `off` to run every command. The default is `block`.
+- Set `environment.workspace_guard` to `ask` to be asked in confirm mode, or to `off` to run every command, in `~/.umbra/config.toml` or under Environment in `/settings`. The default is `off`.
 
 The guard reads the command's text. A command that builds a path while it runs gets past it, so the guard keeps the model from wandering across the disk and is not a security boundary. See [Where commands run](environment.md).
 

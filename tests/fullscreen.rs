@@ -179,7 +179,7 @@ fn commands_in_a_row_are_one_group_that_expands_with_clicks_and_keys() {
     screen.wait_for("❯");
     screen.type_line("run them");
     let frame = screen.wait_for("● Three ran.");
-    assert!(has(&frame, r"▸ ✖ Ran 3 shell commands, 1 failed · \d+:\d\d"), "{}", frame.text());
+    assert!(has(&frame, r"▸ ✔ Ran 3 shell commands. ✖ 1 failed · \d+:\d\d"), "{}", frame.text());
     assert!(frame.row_of("$ echo alpha").is_none(), "the group starts collapsed:\n{}", frame.text());
     screen.click_text("Ran 3 shell commands");
     let frame = screen.wait_for("$ echo alpha");

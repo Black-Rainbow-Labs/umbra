@@ -19,7 +19,7 @@ umbra --mode refuse "what does cart.py do?"   # refuse mode: no command runs
 
 Plan mode, which writes a plan before any file changes, is on its own page: [Plan mode](plan-mode.md).
 
-In every mode, the workspace guard also refuses a command that names a path outside the working directory. [Where commands run](environment.md#the-workspace-guard) describes that check.
+When `environment.workspace_guard` is `block` or `ask`, the workspace guard also refuses, in every mode, a command that names a path outside the working directory. It is off by default. [Where commands run](environment.md#the-workspace-guard) describes that check.
 
 ## Confirm mode
 
@@ -56,7 +56,7 @@ Commands not executed. The user rejected your commands with the following messag
 
 The model reads the reason and usually asks for a different command. A reason such as `use pytest, not unittest` or `do not touch the tests folder` changes what it does next. Other things can refuse a command too:
 
-- The workspace guard refuses a command that names a path outside the working directory. See [Where commands run](environment.md#the-workspace-guard).
+- The workspace guard, when it is turned on, refuses a command that names a path outside the working directory. See [Where commands run](environment.md#the-workspace-guard).
 - A `pre_tool_use` hook can deny a call. See [Hooks](hooks.md).
 - Refuse mode refuses every command that is not on `whitelist_actions`.
 

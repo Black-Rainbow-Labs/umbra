@@ -310,13 +310,13 @@ pub fn group_title(group: &CommandGroup, ctx: &LayoutCtx) -> String {
     }
     let mut text = format!("{} {}", if running { "Running" } else { "Ran" }, what.join(" and "));
     if failed > 0 {
-        text.push_str(&format!(", {failed} failed"));
+        text.push_str(&format!(". {} {failed} failed", paint(ctx, "31", "✖")));
     }
     if not_run > 0 {
         text.push_str(&format!(", {not_run} not run"));
     }
     let total: Duration = group.runs.iter().map(|r| r.time(ctx.now)).sum();
-    let icon = if running { paint(ctx, "36", &ctx.spinner.to_string()) } else if failed > 0 { paint(ctx, "31", "✖") } else { paint(ctx, "32", "✔") };
+    let icon = if running { paint(ctx, "36", &ctx.spinner.to_string()) } else { paint(ctx, "32", "✔") };
     let arrow = if group.expanded { "▾" } else { "▸" };
     format!(" {} {icon} {text} {}", paint(ctx, "90", arrow), paint(ctx, "90", &format!("· {}", clock_text(total))))
 }
@@ -454,9 +454,9 @@ mod tests {
         let mut group = CommandGroup { runs: vec![done("ls", 0, 30), done("cargo test", 0, 12)], expanded: false };
         assert_eq!(group_title(&group, &ctx()), " ▸ ✔ Ran 2 shell commands · 0:42");
         group.runs.push(done("false", 1, 0));
-        assert_eq!(group_title(&group, &ctx()), " ▸ ✖ Ran 3 shell commands, 1 failed · 0:42");
+        assert_eq!(group_title(&group, &ctx()), " ▸ ✔ Ran 3 shell commands. ✖ 1 failed · 0:42");
         group.runs.push(CommandRun { kind: RunKind::Mcp { server: "gh".into(), tool: "search".into(), args: "{}".into() }, ..done("", 0, 0) });
-        assert!(group_title(&group, &ctx()).contains("Ran 3 shell commands and 1 MCP call, 1 failed"));
+        assert!(group_title(&group, &ctx()).contains("Ran 3 shell commands and 1 MCP call. ✖ 1 failed"));
         group.runs.push(CommandRun::running(RunKind::Shell { command: "sleep 9".into() }));
         assert!(group_title(&group, &ctx()).starts_with(" ▸ ⠋ Running 4 shell commands"), "{}", group_title(&group, &ctx()));
     }

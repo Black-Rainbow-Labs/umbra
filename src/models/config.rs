@@ -312,8 +312,8 @@ pub struct EnvironmentConfig {
     /// 22 and completion tokens per passed task 21%, with no session scenario failing.
     pub persistent_shell: bool,
     /// Local only: what happens to a command that names a path outside the working directory.
-    /// `block` (the default) does not run it and tells the model why, `ask` asks the person in
-    /// confirm mode and refuses otherwise, `off` runs it (task-2712, E28).
+    /// `block` does not run it and tells the model why, `ask` asks the person in confirm mode and
+    /// refuses otherwise, `off` (the default since task-3432) runs it (task-2712, E28).
     pub workspace_guard: String,
     /// Folders the workspace guard allows besides the working directory, the temp folder,
     /// Umbra's own folder, the program folders and the folders on PATH.
@@ -373,7 +373,7 @@ impl Default for EnvironmentConfig {
             max_timeout: 600,
             shell: Vec::new(),
             persistent_shell: true,
-            workspace_guard: "block".into(),
+            workspace_guard: "off".into(),
             allowed_paths: Vec::new(),
             output_limit_chars: None,
             show_cwd: true,

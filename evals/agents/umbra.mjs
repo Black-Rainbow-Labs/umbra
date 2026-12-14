@@ -49,8 +49,17 @@ export function writeHomeConfig(input) {
   const dir = path.join(input.homeDir, ".umbra");
   fs.mkdirSync(dir, { recursive: true });
   const windowLine = IS_ANTHROPIC && input.contextWindow ? [`compaction.context_window = ${UMBRA_COMPACT_WINDOW}`] : [];
-  const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...armSettings(), ...(input.memoryLines || []), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), "", ...(input.hooks ? umbraHookLines(input.hooks) : []), ""].join("\n");
+  const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...guardLine(), ...armSettings(), ...(input.memoryLines || []), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), "", ...(input.hooks ? umbraHookLines(input.hooks) : []), ""].join("\n");
   fs.writeFileSync(path.join(dir, "config.toml"), toml);
+}
+
+/**
+ * Returns the workspace guard line the eval sets unless the arm sets the guard itself. Umbra's
+ * default became `off` in task-3432, and the eval keeps `block` so a cell cannot read the
+ * verifiers or the solutions outside its workspace, as every earlier run measured.
+ */
+function guardLine() {
+  return armSettings().some((line) => line.includes("workspace_guard")) ? [] : [`environment.workspace_guard = "block"`];
 }
 
 /**

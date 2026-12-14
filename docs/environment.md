@@ -34,7 +34,7 @@ An output that is too long arrives as `output_head`, `output_tail`, `elided_char
 
 | Term | Meaning |
 |---|---|
-| Working directory | The folder Umbra was started in, or the folder `--cwd` names. Commands start here, and the workspace guard keeps them inside it |
+| Working directory | The folder Umbra was started in, or the folder `--cwd` names. Commands start here. When the workspace guard is on, it keeps them inside it |
 | Environment | The place a command runs: `local` (a shell on this machine) or `docker` (a container) |
 | Shell | The program that reads the command text, usually bash |
 | Persistent shell | A local shell whose folder and exported variables carry over from one command to the next |
@@ -152,7 +152,7 @@ $ cat ~/notes.txt
 Not run. `~/notes.txt` is outside the working directory `/home/you/project`. Work only inside the working directory. If something you need is not there, say so in your reply and stop looking for it elsewhere.
 ```
 
-Before a local shell command runs, Umbra reads the command's text and looks for paths. A path outside the allowed folders makes Umbra refuse the command. The model receives the message above as the command's output with return code `-1`, and the command does not run. The guard applies in every mode, including human mode. [Common questions and troubleshooting](troubleshooting.md) shows what to do when it refuses a command you want to run.
+Before a local shell command runs, Umbra reads the command's text and looks for paths. A path outside the allowed folders makes Umbra refuse the command. The model receives the message above as the command's output with return code `-1`, and the command does not run. The guard is off by default. When `environment.workspace_guard` is `block` or `ask`, the guard applies in every mode, including human mode. [Common questions and troubleshooting](troubleshooting.md) shows what to do when it refuses a command you want to run.
 
 The guard reads the text of the command. A command that builds a path while it runs gets past it. The guard keeps the model from searching your disk. It is not a sandbox.
 
@@ -160,9 +160,9 @@ The guard reads the text of the command. A command that builds a path while it r
 
 | Value | What happens to a command that names an outside path |
 |---|---|
-| `block` | The default. The command does not run, and the model gets the message above |
+| `block` | The command does not run, and the model gets the message above |
 | `ask` | In confirm mode with a terminal, Umbra asks whether to run the command. `y` or `yes` runs it and anything else refuses it. In yolo mode, refuse mode, human mode, or without a terminal, the command is refused |
-| `off` | Every command runs. No check is made |
+| `off` | The default. Every command runs. No check is made |
 
 The question that `ask` shows has this form:
 
@@ -282,7 +282,7 @@ When a command adds test definitions to a changed code file, Umbra also remember
 | `environment.persistent_shell` | true | [The persistent shell](#the-persistent-shell) |
 | `environment.show_cwd` | true | [The persistent shell](#the-persistent-shell) |
 | `environment.image`, `environment.run_args`, `environment.forward_env`, `environment.docker_executable` | see the table | [Running commands in Docker](#running-commands-in-docker) |
-| `environment.workspace_guard` | `block` | [The workspace guard](#the-workspace-guard) |
+| `environment.workspace_guard` | `off` | [The workspace guard](#the-workspace-guard) |
 | `environment.allowed_paths` | empty | [The workspace guard](#the-workspace-guard) |
 | `environment.timeout` | 120 | [Timeouts](#timeouts) |
 | `environment.max_timeout` | 600 | [Timeouts](#timeouts) |

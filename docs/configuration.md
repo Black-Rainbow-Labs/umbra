@@ -184,7 +184,7 @@ cwd = ""                               # empty means the folder Umbra was starte
 timeout = 120                          # seconds before a command is stopped
 max_timeout = 600                      # the most seconds the model may ask for one command
 persistent_shell = true
-workspace_guard = "block"              # block, ask or off
+workspace_guard = "off"                # off, block or ask
 allowed_paths = []
 # output_limit_chars = 20000           # unset: 20000 for Anthropic, 10000 otherwise
 shell = []                             # empty means bash, found automatically
@@ -496,7 +496,7 @@ local shell, Docker and the workspace guard.
 | `environment.shell` | list | empty | The program and flags that run a command text, such as `["zsh", "-c"]`. Empty means bash, found automatically. On Windows without Git Bash, Umbra uses `cmd /C` |
 | `environment.env` | table | six variables | Environment variables added to every command. The defaults are `PAGER=cat`, `MANPAGER=cat`, `LESS=-R`, `PIP_PROGRESS_BAR=off`, `TQDM_DISABLE=1` and `GIT_PAGER=cat`. A table in your file adds to them |
 | `environment.persistent_shell` | boolean | true | Local bash only: each command starts in the folder and with the exported variables the previous command ended with. `false` starts every command fresh |
-| `environment.workspace_guard` | `block, ask, off` | `block` | Local only. A command whose text names a path outside the working folder is refused with `block`, asked about in confirm mode with `ask`, and run with `off`. It keeps the model from searching your disk and is not a sandbox |
+| `environment.workspace_guard` | `block, ask, off` | `off` | Local only. A command whose text names a path outside the working folder is run with `off`, refused with `block`, and asked about in confirm mode with `ask`. The default was `block` until task-3432. It keeps the model from searching your disk and is not a sandbox |
 | `environment.allowed_paths` | list | empty | More folders the workspace guard allows, such as `["~/shared/data"]` |
 | `environment.output_limit_chars` | integer | unset | The most characters of one command's output the model sees, half from each end. Unset means 20,000 for the `anthropic` provider and 10,000 for every other provider. At 20000 or more the system prompt asks the model to read a file whole with `cat` when it is under about one line for every 40 characters of the limit, rounded down to a hundred lines (500 lines at 20000, 1000 at 40000), and a longer one in parts of a few hundred lines |
 | `environment.show_cwd` | boolean | true | Local only. Add the `cwd` field to a result when the shell is below the working folder. With a Claude model the output also ends with a sentence that gives the full path of the folder |

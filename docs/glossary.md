@@ -65,7 +65,7 @@ If a word on another page is not here and should be, add it.
 | **Tool** | A named function the model can call, such as `bash`, `edit` or an MCP tool, with a description and a list of arguments. |
 | **Tool search** | The `tool_search` tool. The model calls it to load the definitions of deferred MCP tools by name or by keyword. |
 | **Whitelist** | The `whitelist_actions` setting, a list of regular expressions matched at the start of a command. In confirm mode, a command that matches runs without asking. |
-| **Workspace guard** | The check that refuses a command whose text names a path outside the working directory. The `environment.workspace_guard` setting has the values `block`, `ask` and `off`. See [Where commands run](environment.md). |
+| **Workspace guard** | The check that refuses a command whose text names a path outside the working directory. The `environment.workspace_guard` setting has the values `block`, `ask` and `off`, and is `off` by default. See [Where commands run](environment.md). |
 | **Yolo mode** | A mode in which actions run without asking. `-y` starts in it and `/y` switches to it. |
 
 ## Long sessions

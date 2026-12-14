@@ -117,15 +117,15 @@ Consecutive shell commands are one collapsed row:
 
 ```text
  ▸ ✔ Ran 2 shell commands · 0:42
- ▸ ✖ Ran 3 shell commands, 1 failed · 0:42
+ ▸ ✔ Ran 3 shell commands. ✖ 1 failed · 0:42
  ▸ ⠋ Running 4 shell commands
 ```
 
 | What you see | What it means |
 |---|---|
 | `▸` | The group is closed. `▾` means it is open |
-| `✔` | Every command in the group exited with code 0 |
-| `✖` and `1 failed` | One command exited with another code, or ended with an error such as a timeout |
+| `✔` | The group's commands ran |
+| `✖ 1 failed` | One command exited with a code other than 0, or ended with an error such as a timeout. The red mark sits next to the count of failed commands, not at the start of the row |
 | `1 not run` | The mode or you refused to run one command |
 | A spinner and `Running` | A command of the group is running |
 | `0:42` | The total time of the commands, as `m:ss` |

@@ -78,11 +78,11 @@ session with no hooks starts no hook process.
   file before, the request or any output, the entry names it with its code points and the closest
   text in the request, so a miscopied character can be checked. `environment.unseen_text_check`
   controls this and is on by default.
-- **Commands stay in the working directory.** `environment.workspace_guard` is `block` by default.
-  A command whose text names a path outside the working directory, such as `find ~ -name x` or
+- **Commands can be kept in the working directory.** `environment.workspace_guard` is `off` by
+  default, so every command runs. With `block`, a command whose text names a path outside the working directory, such as `find ~ -name x` or
   `cat ../../other/file`, is not run, and the model is told to work inside the working directory. A
-  path you typed in a message is allowed. `ask` asks you first in confirm mode, and `off` runs every
-  command. See [Where commands run](environment.md).
+  path you typed in a message is allowed. `ask` asks you first in confirm mode. The setting is under
+  Environment in `/settings`. See [Where commands run](environment.md).
 - **The history is one list.** The session journal, and the trajectory file written from it, hold
   exactly what the model saw.
 - **Stdin is closed.** A command that waits for input ends instead of waiting forever. After

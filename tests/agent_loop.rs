@@ -477,13 +477,14 @@ fn the_shell_is_moved_back_when_it_ends_outside_the_working_directory() {
     let scratch = Scratch::new("guard-cd");
     let work = scratch.path("work");
     std::fs::create_dir_all(&work).unwrap();
+    scratch.write("guard.toml", "[environment]\nworkspace_guard = \"block\"\n");
     let model = script(&scratch, json!([
         { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "cd \"$(echo Li4vLi4vLi4= | base64 -d)\"" } }] },
         { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "pwd -W 2>/dev/null || pwd" } }] },
         "Done."
     ]));
     let traj = scratch.path("run.traj.json");
-    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "--cwd", &slash(&work), "-o", &slash(&traj), "task"]);
+    let output = run_umbra(&scratch.path("home"), &["-m", &model, "-y", "--no-mcp", "--exit-immediately", "-c", &slash(&scratch.path("guard.toml")), "--cwd", &slash(&work), "-o", &slash(&traj), "task"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let tools: Vec<_> = read_trajectory(&traj)["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").cloned().collect();
     assert!(tools[0]["extra"]["raw_output"].as_str().unwrap().contains("was moved back"), "{:?}", tools[0]);

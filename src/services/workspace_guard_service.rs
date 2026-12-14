@@ -518,6 +518,18 @@ fn looks_absolute(text: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The guard is off unless the settings turn it on (task-3432): no guard is built for the
+    /// default settings, and `block` builds one.
+    #[test]
+    fn the_guard_is_off_by_default() {
+        let mut config = EnvironmentConfig::default();
+        assert_eq!(config.workspace_guard, "off");
+        let cwd = std::env::temp_dir();
+        assert!(GuardState::from_config(&config, &cwd, true, Path::new("/nonexistent/.umbra")).is_none());
+        config.workspace_guard = "block".into();
+        assert!(GuardState::from_config(&config, &cwd, true, Path::new("/nonexistent/.umbra")).is_some_and(|g| g.mode == GuardMode::Block));
+    }
+
     /// A guard rooted in a made up folder under the temp folder, with no extra roots from PATH.
     fn guard() -> WorkspaceGuard {
         let root = std::env::temp_dir().join("umbra-guard-test").join("ws");
