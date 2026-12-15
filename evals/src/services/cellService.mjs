@@ -109,6 +109,7 @@ export async function runCell(ctx) {
   const requests = readJsonl(requestsPath);
   refuseWrongModel(requests, ctx.model, scratch);
   refuseRevokedLogin(requests, scratch);
+  refuseOtherAgentModel(phases, ctx.model, scratch);
   refuseLeakedRequest(adapter.name, requests, scratch.workspaceDir);
   const homeDir = path.join(cellDir, "home");
   const verdict = await runVerifier(task, scratch.workspaceDir, { task, agent: adapter.name, phases, requests, taskDir: task.dir, homeDir, arm: isMemory ? memory.memoryArm() : null, umbraBin: adapter.UMBRA_BIN });
@@ -211,6 +212,21 @@ function refuseFailedStart(phases, scratch) {
   if (!failed) return;
   removeCreatedTree(scratch.root);
   throw Object.assign(new Error(`the agent process did not start (exit ${failed.exitCode}); no result is written, and the runner tries this cell again`), { startFailure: true });
+}
+
+/**
+ * Throws when an agent reports usage of a model other than the run's, as Claude Code does when an
+ * `Agent` call names another model, so the runner records a runner error, writes no result.json,
+ * and a resumed run tries the cell again. Removes the scratch copy first.
+ * @param phases - the phase results
+ * @param model - the model id of the run
+ * @param scratch - { root, workspaceDir }
+ */
+function refuseOtherAgentModel(phases, model, scratch) {
+  const other = phases.flatMap((p) => p.agentModels || []).find((m) => model && m !== model);
+  if (!other) return;
+  removeCreatedTree(scratch.root);
+  throw Object.assign(new Error(`the agent used model ${other}, not ${model}; no result is written, and the runner tries this cell again`), { wrongModel: true });
 }
 
 /**

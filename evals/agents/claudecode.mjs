@@ -41,10 +41,13 @@ function hookSettings(input) {
  * Builds the environment of one Claude Code phase: the outer session's variables removed, the
  * isolated config folder, the proxy as the API endpoint, the access token, and on a task with a
  * context window the smallest auto compact window Claude Code honors (`CLAUDE_COMPACT_WINDOW`).
+ * Sub agents and the opus and sonnet aliases resolve to the run's model, so an `Agent` call that
+ * names `"model": "opus"` still runs on the model under test.
  * @param input - the AdapterInput
  */
 function launchEnv(input) {
   const env = { ...cleanChildEnv(), CLAUDE_CONFIG_DIR: input.homeDir, ANTHROPIC_BASE_URL: input.proxyBaseUrl, CLAUDE_CODE_OAUTH_TOKEN: readAccessToken(), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" };
+  Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: input.model, ANTHROPIC_DEFAULT_OPUS_MODEL: input.model, ANTHROPIC_DEFAULT_SONNET_MODEL: input.model, ANTHROPIC_DEFAULT_HAIKU_MODEL: input.model });
   if (input.contextWindow) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(CLAUDE_COMPACT_WINDOW);
   if (input.hooksOn && input.hooks) env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP = "3";
   return env;
@@ -138,7 +141,7 @@ function toolResults(events) {
 
 /**
  * Reads the stream JSON a phase printed: session id, version, tool calls, malformed tool calls,
- * compactions and the final result subtype, then checks the session file.
+ * compactions, the final result subtype and the models the result reports, then checks the session file.
  * @param launch - the object buildLaunch returned
  */
 export function readArtifacts(launch) {
@@ -153,7 +156,7 @@ export function readArtifacts(launch) {
   return {
     sessionRef, ...checkSessionFile(sessionStoreFile(launch.artifacts.homeDir, sessionRef)),
     malformedToolCalls: malformed, agentExitStatus: result?.subtype || null, toolCalls: results.length, compactions,
-    agentVersion: init?.claude_code_version || null, agentCostUsd: result?.total_cost_usd ?? null, agentTurns: result?.num_turns ?? null,
+    agentVersion: init?.claude_code_version || null, agentCostUsd: result?.total_cost_usd ?? null, agentTurns: result?.num_turns ?? null, agentModels: Object.keys(result?.modelUsage || {}),
     ...(launch.artifacts.hookLog ? countHookLog(launch.artifacts.hookLog) : {}),
   };
 }

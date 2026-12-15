@@ -270,6 +270,10 @@ and in the pool of two such runs.
   a command. Build the binary under test from the same commit.
 - `EVAL_CLAUDE_NO_AGENT=1` runs Claude Code with `--disallowedTools Agent Task`, so its sub agent
   tool is off. `run.json` records it as `claudeCodeArm`.
+- Claude Code's sub agents run on the run's model. Its `Agent` tool takes a `model` argument, and
+  Haiku 5.5 sometimes asks for `opus` or `sonnet`, so the adapter sets `CLAUDE_CODE_SUBAGENT_MODEL`
+  and the three `ANTHROPIC_DEFAULT_*_MODEL` variables to the run's model. A cell whose result still
+  reports another model writes no result and runs again.
 - An experiment arm changes Umbra's config with `UMBRA_EVAL_CONFIG` (top level TOML lines separated
   by `;`, for example `finish_check = false; compaction.max_context_tokens = 96000`) and
   `UMBRA_EVAL_PROVIDER_CONFIG` (lines inside the eval provider's table, for example
