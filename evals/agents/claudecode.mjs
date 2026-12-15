@@ -63,6 +63,10 @@ export function buildLaunch(input) {
   // without editing. The approval phase resumes with permissions skipped as usual.
   const permission = input.planPhase === "approve" ? ["--permission-mode", "plan"] : ["--dangerously-skip-permissions"];
   const args = ["-p", "--model", input.model, "--output-format", "stream-json", "--verbose", ...permission, "--strict-mcp-config"];
+  // The arm of the sub agents comparison with Claude Code's sub agent tool turned off
+  // (tasks/umbra-sub-agents-tdd.md, section 8.3). The tool is `Agent` in the request and `Task`
+  // in the init event of 2.1.347, so both names are given.
+  if (process.env.EVAL_CLAUDE_NO_AGENT === "1") args.push("--disallowedTools", "Agent", "Task");
   if (input.resume) args.push("--resume", input.resume.sessionRef);
   if (input.resume?.mode === "branch") args.push("--resume-session-at", branchEntry(input.homeDir, input.resume), "--fork-session");
   if (input.resume?.mode === "fork") args.push("--fork-session");

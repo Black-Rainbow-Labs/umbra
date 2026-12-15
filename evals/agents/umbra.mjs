@@ -21,7 +21,20 @@ const FORMAT_ERROR_PATTERNS = [/Error parsing tool call arguments/, /Missing 'co
  * them in run.json, so a run says which arm it measured.
  */
 export function armSettings() {
-  return (process.env.UMBRA_EVAL_CONFIG || "").split(";").map((line) => line.trim()).filter(Boolean);
+  const lines = (process.env.UMBRA_EVAL_CONFIG || "").split(";").map((line) => line.trim()).filter(Boolean);
+  return process.env.UMBRA_EVAL_SYSTEM_LINE ? [...lines, systemTemplateLine(process.env.UMBRA_EVAL_SYSTEM_LINE)] : lines;
+}
+
+/**
+ * The config line of the second control arm of the sub agents comparison
+ * (tasks/umbra-sub-agents-tdd.md, section 8.3): the built in system template of this checkout with
+ * one more line at its end, set as `templates.system`. The template is read from
+ * src/templates/system.jinja, so the binary under test must be built from the same commit.
+ * @param line - the line to add
+ */
+function systemTemplateLine(line) {
+  const template = fs.readFileSync(new URL("../../src/templates/system.jinja", import.meta.url), "utf8").replace(/\n+$/, "");
+  return `templates.system = '''${template}\n\n${line}\n'''`;
 }
 
 /**

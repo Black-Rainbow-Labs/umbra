@@ -152,7 +152,7 @@ export async function runEval(options) {
   const versions = agentVersions(options.agents);
   const parallel = IS_ANTHROPIC ? Math.max(1, Number(options.parallel || 1)) : 1;
   checkVersionsUnchanged(options.runId, versions);
-  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, upstream: IS_ANTHROPIC ? "anthropic" : "local", parallel, versions, hooks: hooksOn() ? "on" : "off", planArm: PLAN_ARM || null, ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
+  writeRunMeta(options.runId, { runId: options.runId, agents: options.agents, reps: options.reps, tasks: tasks.map((t) => t.id), model, sampling, upstream: IS_ANTHROPIC ? "anthropic" : "local", parallel, versions, hooks: hooksOn() ? "on" : "off", planArm: PLAN_ARM || null, ...(options.agents.includes("claudecode") && process.env.EVAL_CLAUDE_NO_AGENT === "1" ? { claudeCodeArm: "no-agent-tool" } : {}), ...(options.agents.includes("umbra") ? { umbraBuild: umbraBuild() } : {}), lastStartedAt: new Date().toISOString() });
   console.log(`run ${options.runId}: ${tasks.length} tasks x ${adapters.length} agents x ${options.reps} reps`);
   if (!IS_ANTHROPIC) {
     const ping = await waitForIdleServer(model);
