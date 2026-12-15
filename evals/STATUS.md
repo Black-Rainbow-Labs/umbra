@@ -432,3 +432,63 @@ lists them.
 
 `batch_commands` gains on the goal tasks (+21.7 [13.3, 30.0]) and loses on the ambiguous tasks
 (75.0% against 81.7% for Umbra 1.0.0). No default changes until each setting is measured alone.
+
+## Sub agents
+
+The `task` tool runs a sub task in a second conversation, with the `explore` agent (read only) or
+the `general` agent, and returns only its report. It is off by default (`agents.enabled = false`).
+[Sub agents](../docs/sub-agents.md) describes it. The `delegation` tier has 44 tasks in nine groups,
+split into 25 train tasks and 19 test tasks. Every number here is from Claude Haiku 5.5 on
+2026-12-14 and 2026-12-15. No run used the local model.
+
+### The goals
+
+"On" is `agents.enabled = true` with `agents.context = "auto"`, which starts both agents with a
+fresh context on the `anthropic` kind. "Off" is the same build with `agents.enabled = false`. Test
+split numbers are 19 tasks at 5 reps; off ran twice.
+
+| # | Goal | Result | Met |
+|---|---|---|---|
+| G1 | More passes in `search`, `bulk`, `logs` and `parts` | On 42 of 50, off 36 and 40 of 50. On minus off over the 10 tasks, paired bootstrap: +0.080, 95% interval -0.060 to +0.270. All of the gain is in `bulk` | No |
+| G2 | Fewer tokens or dollars for the same work | Dollars per passed task in those groups: on $0.182, off $0.035 and $0.035. Prompt tokens per passed task: on 4.52 million, off 0.74 and 0.71 million | No |
+| G3 | No harm to ordinary work | The 61 task suite, 3 reps: on 173 of 183, off 181 and 177 of 183. `hard` passes 52 of 60 on against 59 and 57 off, 5 below the worse off run with a band of 2. No suite cell started a sub agent. `small`: 10 of 10 in each run, 4 requests per passed task, a sub agent in 0 of 10 cells | No |
+| G4 | No cost when unused | The first request is 286 tokens larger (the tool definition, 903 bytes; the system message is the same). The cache hit rate on the 61 task suite is 0.946 on against 0.947 and 0.942 off | No: the limit is 200 tokens |
+| G5 | At least equal to opencode, Hermes Agent and pi on the local model | Not run. The ticket limited the evals to Haiku 5.5 | Not measured |
+| G6 | At least equal to Claude Code | See the table below | Yes on pass rate, no on cost |
+| G7 | A report can be checked against facts | `decoy` and `coupled`: 20 of 20 on and in both off runs. The scripted tests of the result pass | Yes |
+| G8 | The loop stays correct | The 14 tests in `tests/sub_agents.rs` (contexts, cited lines, a saved long report, the read only guard, depth, the step limit, plan mode, a hook, confirm mode, Ctrl+C and `--continue`) pass on Windows, WSL and macOS | Yes |
+
+### Against Claude Code, test split
+
+| Groups | Umbra, sub agents on | Claude Code |
+|---|---|---|
+| `search`, `bulk`, `logs`, `parts`: passed | 42 of 50 | 38 of 50 |
+| Those groups: dollars per passed task | $0.182 | $0.176 |
+| `bulk`: passed | 14 of 20 | 9 of 20 |
+| `bulk`: dollars per passed task | $0.517 | $0.682 |
+| `search`: passed | 8 of 10 | 9 of 10 |
+| All 19 tasks: passed | 87 of 95 | 83 of 95 |
+| All 19 tasks: dollars per passed task | $0.093 | $0.088 |
+
+Claude Code runs its own sub agents on the same model as the run.
+
+### What the hill climb found
+
+- Only `bulk` tasks start a sub agent, in Umbra and in Claude Code alike. No `search`, `logs`,
+  `parts`, `decoy`, `small` or 61 task suite cell started one.
+- With the tool offered and never called, `search` passes 18 of 24 train cells against 22 of 24 off,
+  with the full tool description and with a one sentence one. `hard` in the 61 task suite also
+  passes less. The cost comes from the tool being in the list.
+- In `bulk`, sub agents reach the end of the task more often, but each passed task costs 5 to 7
+  times as much as off. The best arm on train cost $0.47 per passed task against $0.075 off.
+- A sub agent that starts with a copy of the conversation reads its task as a continuation of the
+  main agent's work on Haiku 5.5. With the task moved to a user message it ended without output
+  in 4 of 12 bulk cells and cost $0.76 a cell against $0.28 for a fresh start. So `auto` starts
+  `general` fresh on the `anthropic` kind.
+- Three other changes gave no gain: a list of when to use the tool, a list of when not to, and a
+  brief line telling a fresh sub agent to read less. Each is kept as a setting that is off.
+
+### The default
+
+G1 and G2 are not met, so `agents.enabled` stays `false` and the code stays. No release is made for
+these results. The `auto` change ships with the next release.
