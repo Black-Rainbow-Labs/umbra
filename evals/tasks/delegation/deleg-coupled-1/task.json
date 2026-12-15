@@ -10,6 +10,7 @@
     "rules": 8,
     "noise": 200
   },
-  "contextWindow": 65536,
+  "contextWindow": 32768,
+  "anthropicWindow": 32768,
   "prompt": "The library in lib/ has 8 record modules: lib/listing.py, lib/employee.py, lib/patient.py, lib/ticket.py, lib/asset.py, lib/invoice.py, lib/vendor.py, lib/contract.py. Each has a stub `check(record)`, and each module's rules are in specs/<module>.md. Implement `check` in every module by its specification, and add tests for each module in tests/test_<module>.py that pass with `python3 -m unittest`. Do the modules in the order listed, one at a time. When you do the first one, listing, decide the exception class the modules raise, the module it is defined in, and the name of the attribute that holds the rule's code. Every other module must raise that same class, imported from where you defined it, with the code in the same attribute. Tests that are not in the repository check every module."
 }

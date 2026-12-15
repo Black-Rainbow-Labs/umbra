@@ -373,15 +373,17 @@ is stored next to a task. `split` is `test` when `fnv1a(id) % 3 === 0`, `train` 
 
 | Group | Tasks | What a task is |
 |---|---|---|
-| search | 6 | A generated Python repository of 600 to 1,500 files where one rule (a unit factor, a tax rate, a timeout, a limit, a retry count) is written several ways in 4 to 6 places, with look alike code that must not change |
-| bulk | 6 | 60 to 90 long customer threads, each needing a decision read from prose, with the rules stated once and a summary that needs every item |
-| logs | 4 | 6 to 10 large logs of one day; a failed order is traced across them to one broken parser |
-| parts | 5 | 4 to 6 record modules, each with a long specification, a validator to write and tests to add |
+| search | 6 | A generated Python repository of 3,000 to 6,000 files where one rule (a unit factor, a tax rate, a timeout, a limit, a retry count) is written several ways in 4 to 6 places, with look alike code that must not change |
+| bulk | 6 | 220 to 300 long customer threads, each needing a decision read from prose, with the rules stated once and a summary that needs every item |
+| logs | 4 | 12 to 14 logs of 30,000 to 48,000 lines from one day; a failed order is traced across them to one broken parser |
+| parts | 5 | 8 to 10 record modules, each with a long specification, a validator to write and tests to add |
 | coupled | 4 | The same, where every module must raise one error class chosen while doing the first module |
 | decoy | 4 | A quoting command with one broken pricing rule, and dead copies of the rule that look more like the right place |
 | spec | 5 | A text tidying program from 10 to 15 numbered requirements, two of them easy to misread |
 | small | 6 | Tasks of 1 to 10 steps |
 | session | 4 | A kill and "continue", a resume, a branch and a fork, on a search or bulk task |
+
+Search, bulk and logs have a 65,536 token context window, and parts and coupled 32,768. On the Anthropic API Umbra compacts search, bulk and logs at 80% of 84,000 tokens, as on every task with a window (see the window rule above), and parts and coupled at 80% of 32,768 through `anthropicWindow`. Parts and coupled are the groups whose conversations reach the compaction trigger of a 32,768 window. Claude Code compacts at about 67,000 tokens whatever window it is given, so on parts and coupled it has more room than Umbra.
 
 ## Adding a task
 
@@ -391,7 +393,8 @@ Create `evals/tasks/<category>/<task id>/`:
 task.json      { "id": "<folder name>", "prompt": "...", "timeoutSeconds": 600 }
                optional: contextWindow, stepLimit (default 60), largeFixtures, seed (default 2614),
                scenario, excludeFromDefault, phases, outputs (the files the prompt asks
-               for, as paths from the workspace root)
+               for, as paths from the workspace root), anthropicWindow (on the Anthropic API,
+               the window Umbra compacts at in place of EVAL_UMBRA_COMPACT_WINDOW)
 workspace/     starting files (may be absent)
 generate.mjs   optional: export async function generate(workspaceDir, { seed })
 solution/      reference solution files copied over the workspace; solution/solve.mjs, when present,

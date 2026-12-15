@@ -56,12 +56,14 @@ const PROVIDER_DEFAULTS = ["reasoning_budget = 8000"];
 /**
  * Writes `<home>/.umbra/config.toml` with a provider that points at the measuring proxy.
  * The built in `local` provider points at port 8080, so the base URL is set explicitly.
+ * On the Anthropic API a task with a window compacts at `UMBRA_COMPACT_WINDOW`, or at the task's
+ * `anthropicWindow` when it sets one.
  * @param input - the AdapterInput
  */
 export function writeHomeConfig(input) {
   const dir = path.join(input.homeDir, ".umbra");
   fs.mkdirSync(dir, { recursive: true });
-  const windowLine = IS_ANTHROPIC && input.contextWindow ? [`compaction.context_window = ${UMBRA_COMPACT_WINDOW}`] : [];
+  const windowLine = IS_ANTHROPIC && input.contextWindow ? [`compaction.context_window = ${input.anthropicWindow || UMBRA_COMPACT_WINDOW}`] : [];
   const toml = [`model = "${PROVIDER}/${input.model}"`, ...windowLine, ...guardLine(), ...armSettings(), ...(input.memoryLines || []), "", `[providers.${PROVIDER}]`, ...(IS_ANTHROPIC ? anthropicProviderLines(input) : [`kind = "openai"`, `base_url = "${input.proxyBaseUrl}/v1"`, ...armProviderSettings()]), "", ...(input.hooks ? umbraHookLines(input.hooks) : []), ""].join("\n");
   fs.writeFileSync(path.join(dir, "config.toml"), toml);
 }

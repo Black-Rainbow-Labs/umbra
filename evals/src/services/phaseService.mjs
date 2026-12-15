@@ -97,7 +97,7 @@ export async function runPhase(ctx) {
   const cwd = phase.cwd ? path.join(ctx.workspaceDir, phase.cwd) : ctx.workspaceDir;
   if (phase.cwd) fs.mkdirSync(cwd, { recursive: true });
   const memoryInput = isG2 ? { memoryLines: memory.armConfigLines(memory.memoryArm()), extraEnv: {} } : isMemory ? { memoryLines: memory.armConfigLines(arm), extraEnv: { UMBRA_MEMORY_NOW: String(memory.phaseClock(phase, index)) } } : {};
-  const input = { workspaceDir: cwd, prompt: isMemory ? memory.armPrompt(task, phase, arm) : phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume, planPhase: phase.planPhase || null, hooksOn: hooksOn(), hooks: hooksOn() && task.hooks ? withHookFolder(task.hooks, ctx.workspaceDir) : null, ...memoryInput };
+  const input = { workspaceDir: cwd, prompt: isMemory ? memory.armPrompt(task, phase, arm) : phase.prompt, proxyBaseUrl: proxy.baseUrl, model: ctx.model, contextWindow, anthropicWindow: phase.anthropicWindow ?? task.anthropicWindow ?? null, timeoutSeconds: task.timeoutSeconds, stepLimit: phase.stepLimit ?? task.stepLimit, homeDir: path.join(ctx.cellDir, "home"), phaseDir, resume, planPhase: phase.planPhase || null, hooksOn: hooksOn(), hooks: hooksOn() && task.hooks ? withHookFolder(task.hooks, ctx.workspaceDir) : null, ...memoryInput };
   const cut = phase.cutSessionBytes && resume ? cutSessionFile(adapter, input, phase.cutSessionBytes) : {};
   const launch = adapter.buildLaunch(input);
   const jobrun = isMemory || isG2 ? memory.jobrunPath() : null;

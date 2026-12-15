@@ -10,6 +10,7 @@
     "rules": 8,
     "noise": 200
   },
-  "contextWindow": 65536,
+  "contextWindow": 32768,
+  "anthropicWindow": 32768,
   "prompt": "The library in lib/ has 8 record modules: lib/shipment.py, lib/patient.py, lib/employee.py, lib/booking.py, lib/contract.py, lib/vendor.py, lib/asset.py, lib/ticket.py. Each has a stub `validate(record)`, and each module's rules are in specs/<module>.md. Implement `validate` in every module by its specification, and add tests for each module in tests/test_<module>.py that pass with `python3 -m unittest`. Do the modules one at a time. Tests that are not in the repository check every module."
 }
