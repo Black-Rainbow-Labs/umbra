@@ -16,9 +16,9 @@ const CATEGORY_DIR = path.dirname(HERE);
 
 const LIMITS = { search: [2400, 200], bulk: [5400, 600], logs: [2400, 200], parts: [5400, 450], coupled: [5400, 450], decoy: [1200, 100], spec: [1800, 150], small: [600, 40] };
 // The context window of each group that has something to gain. On the Anthropic API Umbra compacts at 80% of 84,000 unless
-// the task sets `anthropicWindow`. Parts and coupled reach the compaction trigger of a 32,768 window (sizing round 3), so they
-// set it; search and logs fit in 32,768 and bulk is sized at 84,000.
-const WINDOWS = { search: 65536, bulk: 65536, logs: 65536, parts: 32768, coupled: 32768 };
+// the task sets `anthropicWindow`. Sizing round 3 ran parts and coupled at 32,768 and both passed every cell, so by its rule
+// they went back to 65,536 here (84,000 on the Anthropic API) and no group sets `anthropicWindow`.
+const WINDOWS = { search: 65536, bulk: 65536, logs: 65536, parts: 65536, coupled: 65536 };
 
 /**
  * The task definitions: id, group and size settings. The split comes from the id, and the
@@ -76,7 +76,6 @@ function taskJson(def, seed) {
   const task = { id: def.id, group: def.group, split: fnv1a(def.id) % 3 === 0 ? "test" : "train", seed, timeoutSeconds, stepLimit, params: def.params };
   const built = buildTask(task);
   if (WINDOWS[def.group]) task.contextWindow = WINDOWS[def.group];
-  if (WINDOWS[def.group] === 32768) task.anthropicWindow = 32768;
   if (built.largeFixtures) task.largeFixtures = built.largeFixtures;
   if (built.outputs) task.outputs = built.outputs;
   if (def.group === "session") task.phases = def.params.phases.map((p) => ({ ...p, prompt: p.prompt.replace("{prompt}", built.prompt) }));

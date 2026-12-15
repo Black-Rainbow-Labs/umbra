@@ -383,7 +383,7 @@ is stored next to a task. `split` is `test` when `fnv1a(id) % 3 === 0`, `train` 
 | small | 6 | Tasks of 1 to 10 steps |
 | session | 4 | A kill and "continue", a resume, a branch and a fork, on a search or bulk task |
 
-Search, bulk and logs have a 65,536 token context window, and parts and coupled 32,768. On the Anthropic API Umbra compacts search, bulk and logs at 80% of 84,000 tokens, as on every task with a window (see the window rule above), and parts and coupled at 80% of 32,768 through `anthropicWindow`. Parts and coupled are the groups whose conversations reach the compaction trigger of a 32,768 window. Claude Code compacts at about 67,000 tokens whatever window it is given, so on parts and coupled it has more room than Umbra.
+Search, bulk, logs, parts and coupled have a 65,536 token context window. On the Anthropic API Umbra compacts them at 80% of 84,000 tokens, as on every task with a window (see the window rule above), and Claude Code at about 67,000. Bulk is the one group of the five that Umbra with sub agents off fails often on Haiku 5.5; Haiku passed the other four above 85% at three task sizes, and parts and coupled also at a 32,768 window.
 
 ## Adding a task
 
