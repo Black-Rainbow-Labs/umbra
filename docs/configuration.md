@@ -545,7 +545,7 @@ of the model's context window.
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
 | `agents.enabled` | true or false | `false` | Offer the `task` tool, which runs a sub task in a separate conversation and returns only its report. `--agents` and `--no-agents` set it for one run. See [Sub agents](sub-agents.md) |
-| `agents.context` | `auto, inherit, fresh` | `auto` | What a sub agent starts with. `auto` gives `general` a copy of the conversation, and gives `explore` a fresh start when the provider keeps several conversations cached |
+| `agents.context` | `auto, inherit, fresh` | `auto` | What a sub agent starts with. `auto` gives `general` a fresh start on the `anthropic` kind and a copy of the conversation elsewhere, and gives `explore` a fresh start when the provider keeps several conversations cached |
 | `agents.report_chars` | integer | `2400` | Characters of a sub agent's report kept in its result |
 | `agents.excerpt_chars` | integer | `6000` | Characters of the file lines Umbra copies for the places a report cites. `0` copies none |
 | `agents.brief_request` | true or false | `true` | A sub agent with a fresh start gets the person's messages of the turn as background |

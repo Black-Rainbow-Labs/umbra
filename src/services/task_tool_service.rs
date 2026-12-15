@@ -152,6 +152,12 @@ pub fn cache_keeps_many(provider: Option<&ProviderConfig>) -> bool {
     }
 }
 
+/// Returns true when the session's provider is the `anthropic` kind.
+/// @param provider - the provider settings, if known
+fn is_anthropic(provider: Option<&ProviderConfig>) -> bool {
+    provider.is_some_and(|provider| provider.kind == "anthropic")
+}
+
 /// Returns true for a server on this machine.
 /// @param url - the base URL
 fn is_local_url(url: &str) -> bool {
@@ -160,14 +166,16 @@ fn is_local_url(url: &str) -> bool {
 }
 
 /// Chooses the context a child starts with: `agents.context` when it is `inherit` or `fresh`,
-/// otherwise inherited for `general`, and for `explore` fresh when the server keeps several
-/// conversations cached and inherited when it does not (section 6.3).
+/// otherwise fresh for `general` on the `anthropic` kind and inherited for `general` elsewhere, and
+/// for `explore` fresh when the server keeps several conversations cached and inherited when it
+/// does not (section 6.3).
 /// @param config - the session's config
 /// @param agent - the agent
 pub fn choose_context(config: &UmbraConfig, agent: AgentKind) -> ContextChoice {
     match config.agents.context.as_str() {
         "inherit" => ContextChoice::Inherit,
         "fresh" => ContextChoice::Fresh,
+        _ if agent == AgentKind::General && is_anthropic(provider_settings(config)) => ContextChoice::Fresh,
         _ if agent == AgentKind::General => ContextChoice::Inherit,
         _ if cache_keeps_many(provider_settings(config)) => ContextChoice::Fresh,
         _ => ContextChoice::Inherit,
@@ -255,7 +263,8 @@ mod tests {
     #[test]
     fn the_context_follows_the_provider() {
         assert_eq!(choose_context(&config("anthropic", "http://127.0.0.1:9"), AgentKind::Explore), ContextChoice::Fresh);
-        assert_eq!(choose_context(&config("anthropic", "https://api.anthropic.com"), AgentKind::General), ContextChoice::Inherit);
+        assert_eq!(choose_context(&config("anthropic", "https://api.anthropic.com"), AgentKind::General), ContextChoice::Fresh);
+        assert_eq!(choose_context(&config("openai", "https://api.example.com/v1"), AgentKind::General), ContextChoice::Inherit);
         assert_eq!(choose_context(&config("openai", "http://localhost:8080/v1"), AgentKind::Explore), ContextChoice::Inherit);
         assert_eq!(choose_context(&config("openai", "https://api.example.com/v1"), AgentKind::Explore), ContextChoice::Fresh);
         let mut local_many = config("openai", "http://localhost:8080/v1");

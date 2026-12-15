@@ -44,8 +44,10 @@ question. In confirm mode its commands ask for approval like any other command.
 | `inherit` | A copy of the main conversation, then a short directive with the task as the result of its own `task` call. With `agents.directive_place = "message"`, the result says only that the sub task started, and the directive follows as a user message |
 | `fresh` | The main conversation's system message, then one message with the task and the person's messages of this turn as background |
 
-With `agents.context = "auto"`, the default, `general` always inherits. `explore` starts fresh when
-the provider keeps a conversation's prompt cache while another conversation runs, and inherits
+With `agents.context = "auto"`, the default, `general` starts fresh on the `anthropic` kind and
+inherits on every other provider. On Claude an inherited `general` sub agent cost about three times
+as much as a fresh one in the evals and finished fewer tasks. `explore` starts fresh when the
+provider keeps a conversation's prompt cache while another conversation runs, and inherits
 otherwise. A copied conversation costs nothing to send again on a server that keeps it in the
 cache, and a short fresh start is cheaper on a server that charges for each cached token read.
 
