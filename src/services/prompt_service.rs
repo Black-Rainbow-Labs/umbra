@@ -64,13 +64,16 @@ impl Templates {
 }
 
 /// Renders a template with strict undefined handling, so a misspelled variable is an error
-/// instead of silently empty text, as in mini-swe-agent.
+/// instead of silently empty text, as in mini-swe-agent. Windows line endings in the template
+/// become `\n`, because a Windows checkout gives the built in templates `\r\n` and the model
+/// should get the same text on every system.
 /// @param template - the template text
 /// @param vars - the variables, as a JSON object
 pub fn render(template: &str, vars: &Value) -> Result<String> {
+    let template = template.replace("\r\n", "\n");
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Strict);
-    env.add_template("t", template).context("template has a syntax error")?;
+    env.add_template("t", &template).context("template has a syntax error")?;
     let rendered = env.get_template("t")?.render(minijinja::Value::from(minijinja::value::Serde(vars))).context("template could not be rendered")?;
     Ok(rendered)
 }
