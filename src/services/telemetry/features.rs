@@ -17,7 +17,7 @@ pub const SUBCOMMANDS: &[&str] = &["run", "skills", "instructions", "commands", 
 /// command and skill.
 pub const SLASH_COMMANDS: &[&str] = &["/config", "/model", "/mcp", "/mode", "/clear", "/compact", "/resume", "/skills", "/update", "/remember", "/forget", "/hooks", "/help", "/quit", "/custom", "/skill"];
 /// The tools, sent as `tool` features. `mcp` stands for every tool of an MCP server.
-pub const TOOLS: &[&str] = &["bash", "edit", "tool_search", "recall", "remember", "mcp"];
+pub const TOOLS: &[&str] = &["bash", "edit", "tool_search", "recall", "remember", "task", "mcp"];
 /// Where the model server runs, sent as `provider_kind` features.
 pub const PROVIDER_KINDS: &[&str] = &["local", "remote"];
 
@@ -55,6 +55,7 @@ pub fn tool(action: &Action) -> &'static str {
         Action::Bash { .. } => "bash",
         Action::Mcp { server, tool, .. } if is_edit(server, tool) => "edit",
         Action::Mcp { server, tool, .. } if is_tool_search(server, tool) => "tool_search",
+        Action::Mcp { server, tool, .. } if crate::services::task_tool_service::is_task(server, tool) => "task",
         Action::Mcp { server, tool, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => fixed(TOOLS, tool, "mcp"),
         Action::Mcp { .. } => "mcp",
     }
@@ -73,7 +74,8 @@ pub fn tool_error(action: &Action, observation: &Observation) -> Option<ErrorKin
         return Some(ErrorKind::InvalidInput);
     }
     if info.is_empty() {
-        let tool_failed = matches!(action, Action::Mcp { .. }) && observation.returncode != 0;
+        let sub_task = matches!(action, Action::Mcp { server, tool, .. } if server == BUILTIN_SERVER && tool == "task");
+        let tool_failed = matches!(action, Action::Mcp { .. }) && observation.returncode != 0 && !sub_task;
         return tool_failed.then_some(if matches!(action, Action::Mcp { server, .. } if server == BUILTIN_SERVER) { ErrorKind::InvalidInput } else { ErrorKind::Internal });
     }
     Some(error_kind_of(action, info))

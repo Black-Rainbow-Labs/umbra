@@ -18,6 +18,10 @@ use crate::utils::console::read_line;
 /// The result given to a tool call that never got one because the session stopped first.
 pub const NOT_RUN_SESSION_ENDED: &str = "This action was not run: the session ended before it finished.";
 
+/// The result a resumed session gives a `task` call whose sub agent did not finish. The files it
+/// changed before the session ended are in the working directory.
+pub const NOT_FINISHED_SUB_TASK: &str = "The sub task did not finish before the session ended. Files it changed before then are as it left them; check them before you rely on them.";
+
 /// A saved session, loaded and ready to continue.
 #[derive(Debug, Clone)]
 pub struct ResumedSession {
@@ -177,9 +181,9 @@ pub fn repair_history(messages: &mut Vec<Message>) -> usize {
             end += 1;
         }
         let answered: Vec<String> = messages[index + 1..end].iter().filter_map(|m| m.tool_call_id.clone()).collect();
-        let missing: Vec<String> = messages[index].tool_calls.iter().map(|c| c.id.clone()).filter(|id| !answered.contains(id)).collect();
-        for (offset, id) in missing.iter().enumerate() {
-            let result = Message::tool(id, NOT_RUN_SESSION_ENDED).with_extra(serde_json::json!({ "repaired": true }));
+        let missing: Vec<(String, &str)> = messages[index].tool_calls.iter().filter(|c| !answered.contains(&c.id)).map(|c| (c.id.clone(), if c.name == "task" { NOT_FINISHED_SUB_TASK } else { NOT_RUN_SESSION_ENDED })).collect();
+        for (offset, (id, text)) in missing.iter().enumerate() {
+            let result = Message::tool(id, *text).with_extra(serde_json::json!({ "repaired": true }));
             messages.insert(end + offset, result);
         }
         added += missing.len();

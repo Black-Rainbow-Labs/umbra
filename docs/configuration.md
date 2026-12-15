@@ -540,6 +540,18 @@ of the model's context window.
 |---|---|---|---|
 | `plan.guard` | `enforce, prompt` | `enforce` | What Umbra does while a session is planning. `enforce` refuses the `edit` tool and every command that writes files, with a result that starts with `Refused while planning.` `prompt` only asks the model in its message not to change files. See [Plan mode](plan-mode.md) |
 
+### agents
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `agents.enabled` | true or false | `false` | Offer the `task` tool, which runs a sub task in a separate conversation and returns only its report. `--agents` and `--no-agents` set it for one run. See [Sub agents](sub-agents.md) |
+| `agents.context` | `auto, inherit, fresh` | `auto` | What a sub agent starts with. `auto` gives `general` a copy of the conversation, and gives `explore` a fresh start when the provider keeps several conversations cached |
+| `agents.report_chars` | integer | `2400` | Characters of a sub agent's report kept in its result |
+| `agents.excerpt_chars` | integer | `6000` | Characters of the file lines Umbra copies for the places a report cites. `0` copies none |
+| `agents.brief_request` | true or false | `true` | A sub agent with a fresh start gets the person's messages of the turn as background |
+| `agents.explore.steps` | integer | `20` | The most requests of a read only sub agent |
+| `agents.general.steps` | integer | `40` | The most requests of a sub agent that may change files |
+
 ### providers
 
 A provider is a model server. Umbra has six without any configuration: `anthropic`, `openai`,
@@ -558,6 +570,7 @@ describes each provider. [Local models](local-models.md) covers a model on your 
 | `providers.<name>.headers` | table | empty | Extra request headers |
 | `providers.<name>.max_tokens` | integer | unset | The most tokens one reply may have. See [Models and credentials](providers.md) for what Umbra sends when it is unset |
 | `providers.<name>.temperature` | number | unset | Sent only when set. Current Claude models reject any value but the default |
+| `providers.<name>.cache_keeps` | `one, many` | unset | Whether the server keeps a conversation's prompt cache while another conversation runs. Unset means `many` for the `anthropic` kind and for an `openai` kind server on another machine, and `one` otherwise. It decides what a read only sub agent starts with. See [Sub agents](sub-agents.md) |
 | `providers.<name>.effort` | `low, medium, high, xhigh, max` | unset | Anthropic only: sent as `output_config.effort`. The top level `effort` overrides it |
 | `providers.<name>.input_cost_per_mtok` | number | unset | Dollars per million input tokens, for a model that is not in the price table. See [Cost and usage](cost.md) |
 | `providers.<name>.output_cost_per_mtok` | number | unset | Dollars per million output tokens, for a model that is not in the price table |

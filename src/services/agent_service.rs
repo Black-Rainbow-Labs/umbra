@@ -31,6 +31,7 @@ use super::image_service::images_in_text;
 use super::interaction_service::{show_assistant, show_event, show_observation, show_reply_text, show_turn_end, show_user_text, Comment, Decision, HumanInput, Interaction, Tone, TurnSummary};
 use super::session_service::ResumedSession;
 use super::workspace_guard_service::{GuardMode, GuardState, WorkspaceGuard};
+use super::task_tool_service::{choose_context, is_task, task_spec, task_tool, NOT_IN_CHILD};
 use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool, BUILTIN_SERVER};
 use super::mcp::McpManager;
 use super::telemetry;
@@ -62,6 +63,8 @@ use super::hooks::HookRunner;
 
 #[path = "agent_hooks.rs"]
 mod agent_hooks;
+#[path = "child_agent_service.rs"]
+mod child_agent;
 
 /// How a run ended.
 #[derive(Debug, Clone)]
@@ -221,6 +224,15 @@ pub struct Agent {
     prompt_refused: Option<String>,
     /// What the hooks decided for the actions of the current reply.
     reply_hooks: Option<agent_hooks::ReplyHooks>,
+    /// Set when this agent is a sub agent: its number, agent and limits.
+    child: Option<child_agent::ChildRole>,
+    /// While a `task` call of a reply runs: the reply's actions and the results of the calls
+    /// before it, which a child with the inherited context copies.
+    reply_progress: Option<(Vec<Action>, Vec<Observation>)>,
+    /// Every sub agent this session ran, for `info.sub_agents`.
+    sub_agents: Vec<crate::models::sub_agent::SubAgentRecord>,
+    /// The parent's events while a child holds them.
+    lent_events: Option<std::rc::Rc<std::cell::RefCell<Option<Box<dyn AgentEvents>>>>>,
 }
 
 /// What the agent tracks for compaction.
@@ -269,7 +281,7 @@ impl Agent {
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, pending_hook_records: Vec::new(), pending_hook_context: None, prompt_refused: None, reply_hooks: None, plan_snapshot: None };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, pending_hook_records: Vec::new(), pending_hook_context: None, prompt_refused: None, reply_hooks: None, plan_snapshot: None, child: None, reply_progress: None, sub_agents: Vec::new(), lent_events: None };
         agent.rebuild_tools();
         agent
     }
@@ -277,6 +289,9 @@ impl Agent {
     /// Builds the tools sent with each request: `bash`, then every MCP tool, or with deferral
     /// `bash`, `tool_search` and only the MCP tools loaded so far. Text mode sends no tools.
     fn rebuild_tools(&mut self) {
+        if self.child.is_some() {
+            return;
+        }
         self.tools = if self.parts.config.action_format != ActionFormat::Tools {
             Vec::new()
         } else if self.deferred {
@@ -292,6 +307,9 @@ impl Agent {
         }
         if let Some(memory) = self.memory.as_ref().filter(|_| self.parts.config.action_format == ActionFormat::Tools) {
             self.tools.extend(memory_tool_specs(&memory.config));
+        }
+        if self.task_tool_on() {
+            self.tools.push(task_spec(choose_context(&self.parts.config, crate::models::sub_agent::AgentKind::Explore), choose_context(&self.parts.config, crate::models::sub_agent::AgentKind::General)));
         }
         let claude_reply = self.parts.provider.describe()["provider"] == "anthropic" && self.parts.config.finish == Finish::Reply;
         if let Some(bash) = self.tools.first_mut().filter(|t| t.name == "bash" && claude_reply) {
@@ -312,7 +330,7 @@ impl Agent {
     /// for the new set of tools.
     fn refresh_mcp(&mut self) {
         let version = self.parts.mcp.version();
-        if version == self.mcp_version {
+        if version == self.mcp_version || self.child.is_some() {
             return;
         }
         self.mcp_version = version;
@@ -576,6 +594,9 @@ impl Agent {
     /// The tools a reply may call: every MCP tool, and `tool_search` when tools are deferred.
     /// A deferred tool that was never loaded can still be called; it is loaded when it runs.
     fn callable_tools(&self) -> Vec<McpTool> {
+        if let Some(role) = &self.child {
+            return role.callable.clone();
+        }
         let mut tools = self.mcp_tools.clone();
         if self.deferred {
             tools.push(tool_search_tool());
@@ -585,6 +606,9 @@ impl Agent {
         }
         if let Some(memory) = &self.memory {
             tools.extend(memory_tool_specs(&memory.config).into_iter().map(|spec| McpTool { server: BUILTIN_SERVER.into(), name: spec.name, description: String::new(), input_schema: json!({}) }));
+        }
+        if self.task_tool_on() {
+            tools.push(task_tool());
         }
         tools
     }
@@ -1007,9 +1031,11 @@ impl Agent {
         if self.parts.interaction.interactive {
             work_clock::start();
         }
-        self.apply_ui_requests();
-        self.publish_state();
-        self.finish_title_job(false);
+        if self.child.is_none() {
+            self.apply_ui_requests();
+            self.publish_state();
+            self.finish_title_job(false);
+        }
         if self.quit_requested {
             return Ok(Step::Exit("UserQuit".into(), String::new()));
         }
@@ -1026,6 +1052,7 @@ impl Agent {
         if let Some(exit) = self.check_limits() {
             return Ok(exit);
         }
+        self.child_before_call();
         self.compact_if_needed();
         if interrupt::take() {
             return self.interrupted();
@@ -1050,6 +1077,9 @@ impl Agent {
         };
         self.format_errors = 0;
         self.messages.push(assistant_message(&response, &actions));
+        if let Some(exit) = self.child_last_reply(&response.content, !actions.is_empty()) {
+            return Ok(exit);
+        }
         show_assistant(self.stats.api_calls, self.stats.instance_cost, &response.content, &actions);
         self.parts.events.reply(&response.content, &actions);
         self.show_status(running_phase(&actions));
@@ -1084,7 +1114,7 @@ impl Agent {
     /// call, so a message does not wait for the run to finish (task-2569). `/compact` typed this
     /// way compacts. Nothing happens without a terminal.
     fn add_queued_messages(&mut self) {
-        if !self.parts.interaction.interactive {
+        if !self.parts.interaction.interactive || self.child.is_some() {
             return;
         }
         for line in console::take_queued_lines() {
@@ -1121,7 +1151,7 @@ impl Agent {
         self.save();
         self.save_trajectory_file();
         self.show_status(Phase::Waiting);
-        if !self.parts.interaction.interactive {
+        if !self.parts.interaction.interactive || self.child.is_some() {
             return Ok(Step::Exit(INTERRUPTED_STATUS.into(), String::new()));
         }
         loop {
@@ -1251,7 +1281,7 @@ impl Agent {
     /// request sent it, so the summary request reads the prompt cache; masking first would change
     /// the prefix.
     fn compact_if_needed(&mut self) {
-        if !self.parts.config.compaction.enabled {
+        if !self.parts.config.compaction.enabled || self.child.as_ref().is_some_and(|role| role.inherited) {
             return;
         }
         let window = self.context_window();
@@ -1430,7 +1460,7 @@ impl Agent {
     /// when the bar is off, so a run without a terminal never asks the provider for its window.
     /// @param phase - what the agent is doing now
     fn show_status(&mut self, phase: Phase) {
-        if !console::status_bar_on() {
+        if !console::status_bar_on() || self.child.is_some() {
             return;
         }
         let window = self.context_window();
@@ -1505,7 +1535,7 @@ impl Agent {
             self.after_check = after_check_mode(&self.parts.config.requirement_check, &self.parts.config.requirement_check_thinking);
             return Step::Continue;
         }
-        if self.stop_hooks_hold_turn(&response.content) {
+        if self.child.is_none() && self.stop_hooks_hold_turn(&response.content) {
             return Step::Continue;
         }
         Step::Exit(REPLIED_STATUS.into(), response.content.trim().to_string())
@@ -1684,6 +1714,19 @@ impl Agent {
         true
     }
 
+    /// In a sub agent: refuses `task`, `recall` and `remember`, and in a read only sub agent the
+    /// `edit` tool and bash commands that write. None when the action may run.
+    /// @param action - the action
+    fn child_refusal(&self, action: &Action) -> Option<Observation> {
+        let role = self.child.as_ref()?;
+        match action {
+            Action::Mcp { server, tool, .. } if is_task(server, tool) || (server == BUILTIN_SERVER && (tool == "recall" || tool == "remember")) => Some(Observation::failed("", NOT_IN_CHILD)),
+            Action::Bash { command, .. } if role.agent.read_only() => plan_guard_service::write_form(command).map(|form| Observation::failed("", &format!("Refused: this sub task is read only. `{form}` changes files. Say in your report what should change."))),
+            Action::Mcp { server, tool, .. } if role.agent.read_only() && is_edit(server, tool) => Some(Observation::failed("", "Refused: this sub task is read only. The edit tool changes a file. Say in your report what should change.")),
+            _ => None,
+        }
+    }
+
     /// The plan guard's refusal for an action while planning with `plan.guard = "enforce"`: the
     /// `edit` tool and bash commands that write. None when the action may run.
     /// @param action - the action
@@ -1776,7 +1819,11 @@ impl Agent {
                 continue;
             }
             let is_bash = matches!(action, Action::Bash { .. });
-            let changes_files = is_bash || matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool));
+            let task_call = matches!(action, Action::Mcp { server, tool, .. } if is_task(server, tool));
+            let changes_files = is_bash || task_call || matches!(action, Action::Mcp { server, tool, .. } if is_edit(server, tool));
+            if task_call {
+                self.reply_progress = Some((actions.to_vec(), outputs.clone()));
+            }
             if changes_files {
                 self.finish_check.before_command(&self.parts.cwd);
             }
@@ -1830,7 +1877,7 @@ impl Agent {
     /// Runs one action without timing it.
     /// @param action - the action
     fn execute_untimed(&mut self, action: &Action) -> Observation {
-        if let Some(refusal) = self.plan_refusal(action) {
+        if let Some(refusal) = self.plan_refusal(action).or_else(|| self.child_refusal(action)) {
             return refusal;
         }
         match action {
@@ -1848,6 +1895,7 @@ impl Agent {
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) && self.edit_writes_hook_config(arguments) => Observation::failed("", "This file defines hooks for the running session, and the edit tool does not change it. A person can change it outside the session."),
             Action::Mcp { server, tool, arguments, .. } if is_edit(server, tool) => run_edit(&self.parts.cwd, arguments),
             Action::Mcp { server, tool, arguments, .. } if server == BUILTIN_SERVER && (tool == "recall" || tool == "remember") => self.run_memory_tool(tool, arguments),
+            Action::Mcp { server, tool, arguments, .. } if is_task(server, tool) => self.run_task_call(arguments),
             Action::Mcp { server, tool, arguments, .. } => {
                 let observation = self.parts.mcp.call(server, tool, arguments.clone());
                 // A deferred tool called without a search first is loaded now, so the history
@@ -2030,6 +2078,9 @@ impl Agent {
         if let Err(error) = self.journal.write(&info, &self.messages) {
             eprintln!("umbra: could not save the session journal: {error:#}");
         }
+        if self.child.is_some() {
+            return;
+        }
         if self.index_written_at.is_none_or(|at| at.elapsed() >= INDEX_REFRESH) {
             self.write_index(info);
             self.index_written_at = Some(Instant::now());
@@ -2056,6 +2107,9 @@ impl Agent {
     /// session, more with each turn (task-2643, E17). The trajectory is not written again when
     /// nothing in it changed since the last write.
     fn save_trajectory_file(&self) {
+        if self.child.is_some() {
+            return;
+        }
         let info = self.trajectory_info();
         if self.parts.config.output.is_empty() {
             self.write_index(info);
@@ -2084,7 +2138,7 @@ impl Agent {
             session.work_seconds = work_clock::elapsed().as_secs_f64();
         }
         let memory = self.memory.as_ref().map(MemorySession::stats_json).unwrap_or(Value::Null);
-        TrajectoryInfo { model_stats: self.stats.clone(), config: self.parts.config_record.clone(), umbra_version: env!("CARGO_PKG_VERSION").into(), exit_status, submission, compactions: self.compaction.records.clone(), session, memory }
+        TrajectoryInfo { model_stats: self.stats.clone(), config: self.parts.config_record.clone(), umbra_version: env!("CARGO_PKG_VERSION").into(), exit_status, submission, compactions: self.compaction.records.clone(), session, memory, sub_agents: self.sub_agents.clone() }
     }
 
     /// The memory block for a user message, or None when memory is off or found nothing.

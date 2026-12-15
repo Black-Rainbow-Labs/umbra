@@ -255,7 +255,8 @@ when every matcher matches.
 
 `tool` is a glob, not a regular expression. Umbra compares it with the whole tool name and ignores
 case, so `Bash` matches `bash`. The tool names are `bash`, `edit`, `tool_search`, `recall`,
-`remember`, and `mcp__<server>__<tool>` for the tools of an MCP server.
+`remember`, `task`, and `mcp__<server>__<tool>` for the tools of an MCP server. A tool call made by
+a [sub agent](sub-agents.md) has an `agent` field in its input with the sub agent's number and name.
 
 | Pattern | Meaning |
 |---|---|

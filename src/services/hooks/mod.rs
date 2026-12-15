@@ -74,6 +74,9 @@ pub struct HookRunner {
     counts: (u32, u32),
     /// Each file that defines hooks, with its content when the session started.
     sources: Vec<(PathBuf, Option<Vec<u8>>)>,
+    /// While a sub agent holds the runner: its number and agent, sent as `agent` in the input of
+    /// each of its tool calls.
+    pub agent: Option<serde_json::Value>,
 }
 
 impl HookRunner {
@@ -87,7 +90,7 @@ impl HookRunner {
     /// @param session - what every input carries
     /// @param launch - the folder, environment and shell hooks run with
     fn with_parts(config: HooksConfig, session: HookSession, launch: Launch) -> Self {
-        HookRunner { hooks: Vec::new(), config, session, launch, persistent: BTreeMap::new(), state: Default::default(), records: Vec::new(), notices: Vec::new(), end_request: None, spills: 0, last_feedback: BTreeMap::new(), stop: Default::default(), counts: (0, 0), sources: Vec::new() }
+        HookRunner { hooks: Vec::new(), config, session, launch, persistent: BTreeMap::new(), state: Default::default(), records: Vec::new(), notices: Vec::new(), end_request: None, spills: 0, last_feedback: BTreeMap::new(), stop: Default::default(), counts: (0, 0), sources: Vec::new(), agent: None }
     }
 
     /// Builds the runner for a session: compiles every hook's matchers and checks that each

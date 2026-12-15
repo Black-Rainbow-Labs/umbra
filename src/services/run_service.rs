@@ -93,6 +93,7 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
     config.skills.enabled &= !common.no_skills;
     config.instructions.enabled &= !common.no_instructions;
     config.hooks.enabled &= !common.no_hooks;
+    config.agents.enabled = (config.agents.enabled || common.agents) && !common.no_agents;
     config.hooks.trust_this_run = common.trust_project_hooks;
     config.hooks.extra_files = common.config.clone();
     disable_sources(config, &common.no_source)
@@ -313,6 +314,8 @@ pub fn restart_args(args: &RunArgs, session: Option<&str>) -> Vec<String> {
     flag(args.common.no_mcp, "--no-mcp");
     flag(args.common.no_memory, "--no-memory");
     flag(args.common.no_hooks, "--no-hooks");
+    flag(args.common.agents, "--agents");
+    flag(args.common.no_agents, "--no-agents");
     flag(args.common.trust_project_hooks, "--trust-project-hooks");
     flag(args.common.no_skills, "--no-skills");
     flag(args.common.no_instructions, "--no-instructions");

@@ -19,6 +19,20 @@ const ARGS_CHARS: usize = 400;
 pub struct TerminalEvents {
     /// The group and run each action of the current reply became, by action position.
     runs: HashMap<usize, (u64, usize)>,
+    /// The runs of the running sub agent's actions, by the sub agent's number and the position in
+    /// its reply. Each is a row of the open command group whose text starts with the agent's name.
+    child_runs: HashMap<(u32, usize), (u64, usize)>,
+}
+
+/// The run of a sub agent's action: the action's run, its text led by the agent's name and number.
+/// @param agent - `explore` or `general`
+/// @param number - the sub agent's number
+/// @param action - the action
+fn child_run_kind(agent: &str, number: u32, action: &Action) -> RunKind {
+    match run_kind(action) {
+        RunKind::Shell { command } => RunKind::Shell { command: format!("[{agent} {number}] {command}") },
+        RunKind::Mcp { server, tool, args } => RunKind::Mcp { server: format!("[{agent} {number}] {server}"), tool, args },
+    }
 }
 
 /// What kind of run an action is.
@@ -46,6 +60,39 @@ pub fn finish_run(run: &mut CommandRun, observation: &Observation) {
 }
 
 impl AgentEvents for TerminalEvents {
+    /// A sub agent started: its runs start fresh.
+    fn child_started(&mut self, _number: u32, _agent: &str, _prompt: &str) {
+        self.child_runs.clear();
+    }
+
+    /// Adds a sub agent's action to the open command group, or fills its run in when it finished.
+    fn child_action(&mut self, number: u32, agent: &str, index: usize, action: &Action, observation: Option<&Observation>) {
+        if !screen::is_active() {
+            return;
+        }
+        match observation {
+            None => {
+                self.child_runs.retain(|(n, i), _| *n != number || *i < index);
+                if let Some(ids) = screen::with_transcript(|t| t.add_run(CommandRun::running(child_run_kind(agent, number, action)))) {
+                    self.child_runs.insert((number, index), ids);
+                }
+            }
+            Some(observation) => {
+                let Some(&(group, position)) = self.child_runs.get(&(number, index)) else { return };
+                screen::with_transcript(|t| {
+                    if let Some(run) = t.group_mut(group).and_then(|g| g.runs.get_mut(position)) {
+                        finish_run(run, observation);
+                    }
+                });
+            }
+        }
+    }
+
+    /// The fullscreen view shows a sub agent through its rows.
+    fn draws_children(&self) -> bool {
+        screen::is_active()
+    }
+
     /// A new reply: its actions start fresh positions.
     /// @param _content - the reply text, shown by the reply block
     /// @param _actions - the actions it asked for

@@ -187,6 +187,8 @@ pub struct UmbraConfig {
     pub plan: crate::models::plan::PlanConfig,
     /// The settings under `[hooks]`. The hook lists are read by `load_hooks`.
     pub hooks: crate::models::hook::HooksConfig,
+    /// Sub agents: the `task` tool, off unless `[agents] enabled = true`.
+    pub agents: crate::models::sub_agent::AgentsConfig,
 }
 
 /// Resolves `requirement_check = "auto"` for a provider kind: `off` for Claude models through the
@@ -285,6 +287,7 @@ impl Default for UmbraConfig {
             memory: crate::models::memory::MemoryConfig::default(),
             plan: crate::models::plan::PlanConfig::default(),
             hooks: crate::models::hook::HooksConfig::default(),
+            agents: crate::models::sub_agent::AgentsConfig::default(),
         }
     }
 }
@@ -476,6 +479,11 @@ pub struct ProviderConfig {
     /// The request field that carries `reasoning_budget`: `thinking_budget` (NInfer, the default)
     /// or `thinking_token_budget` (vLLM).
     pub reasoning_budget_field: Option<String>,
+    /// Whether the server keeps a conversation's prompt cache while another conversation runs:
+    /// `one` or `many`. Unset means `many` for the `anthropic` kind and for a server of the
+    /// `openai` kind that is not on this machine, and `one` otherwise. It decides the context a
+    /// read only sub agent starts with.
+    pub cache_keeps: Option<String>,
 }
 
 /// Which other harnesses' files Umbra reads. All are on by default.

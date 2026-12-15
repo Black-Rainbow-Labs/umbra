@@ -14,5 +14,6 @@ pub mod model_response;
 pub mod plan;
 pub mod session;
 pub mod settings_schema;
+pub mod sub_agent;
 pub mod telemetry;
 pub mod trajectory;

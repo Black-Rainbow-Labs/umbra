@@ -149,11 +149,21 @@ fn command_for(messages: &[Message], index: usize) -> String {
     String::new()
 }
 
+/// Tells whether an output is the result of a `task` call. That result is a sub agent's report,
+/// already short, and the only record the main conversation has of the sub agent's work.
+/// @param messages - the whole history
+/// @param index - the position of an output message
+fn is_sub_task_result(messages: &[Message], index: usize) -> bool {
+    let Some(id) = &messages[index].tool_call_id else { return false };
+    messages[..index].iter().rev().filter(|m| m.role == Role::Assistant).find_map(|m| m.tool_calls.iter().find(|c| &c.id == id)).is_some_and(|call| call.name == "task")
+}
+
 /// Chooses the outputs to mask, newest first. Outputs after the last assistant message are
 /// never masked, because the model has not been shown them yet; a reply that asks for several
 /// commands at once can produce more output than the whole protected window. The newest seen
 /// outputs worth `protect_recent` tokens are kept, as are short outputs, outputs already
-/// masked, and SKILL.md reads, which the model needs for the rest of the task. Returns nothing when the pass would free less than
+/// masked, SKILL.md reads, which the model needs for the rest of the task, and the results of
+/// `task` calls, which are sub agents' reports. Returns nothing when the pass would free less than
 /// `min_reclaim` tokens, because each pass costs one prompt cache miss.
 /// @param messages - the whole history
 /// @param budget - the sizes for this window
@@ -173,7 +183,7 @@ pub fn plan_mask(messages: &[Message], budget: &Budget, min_chars: usize) -> (Ve
         }
         let tokens = estimate_text_tokens(&message.content) + images_tokens(message);
         seen += tokens;
-        if seen <= budget.protect_recent || message.content.len() < min_chars || command_for(messages, index).contains("SKILL.md") {
+        if seen <= budget.protect_recent || message.content.len() < min_chars || command_for(messages, index).contains("SKILL.md") || is_sub_task_result(messages, index) {
             continue;
         }
         chosen.push(index);
@@ -502,6 +512,18 @@ mod tests {
         assert_eq!(messages[5].extra["raw_output"].as_str().unwrap().len(), 4_000, "the full output stays in the trajectory");
         let (again, _) = plan_mask(&messages, &test_budget(1_000, 100), 400);
         assert!(again.is_empty(), "masked outputs are not masked twice");
+    }
+
+    #[test]
+    fn mask_keeps_the_results_of_task_calls() {
+        let mut messages = history(6, 4000);
+        let mut call = assistant("t", &["unused"]);
+        call.tool_calls[0].name = "task".into();
+        messages.insert(2, call);
+        messages.insert(3, output("t0", 4000));
+        let (chosen, _) = plan_mask(&messages, &test_budget(0, 1), 100);
+        assert!(!chosen.contains(&3), "the report is kept: {chosen:?}");
+        assert!(!chosen.is_empty(), "other outputs are still masked");
     }
 
     #[test]

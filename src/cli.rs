@@ -370,6 +370,12 @@ pub struct CommonArgs {
     /// Run no hooks in this run.
     #[arg(long)]
     pub no_hooks: bool,
+    /// Offer the task tool, which runs a sub task in a separate context, for this run.
+    #[arg(long, conflicts_with = "no_agents")]
+    pub agents: bool,
+    /// Do not offer the task tool in this run.
+    #[arg(long)]
+    pub no_agents: bool,
     /// Run the project's hooks in this run without asking and without recording approval.
     #[arg(long)]
     pub trust_project_hooks: bool,

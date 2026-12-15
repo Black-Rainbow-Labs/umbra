@@ -47,6 +47,7 @@ Each run has a session id, which is the time the session started in milliseconds
 | `trajectories/<id>.traj.hooks.jsonl` | One line for each hook run in the session. |
 | `trajectories/<id>.traj.hooks/` | The full text of hook output that was too long to send to the model, in `hook-output-<n>.txt`. |
 | `trajectories/<id>.traj.outputs/` | The full text of command output that was too long to send to the model, in `<n>.txt`. |
+| `trajectories/<id>.traj.agents/` | The journal of each [sub agent](sub-agents.md) of the session, in `<n>.traj.journal.jsonl`, and its whole report in `<n>.traj.report.md` when the report was too long for its result. |
 | `control/<id>/` | `state.json` and `requests.jsonl`, which `umbra session` uses to reach a running session. |
 | `memory/memory.rdb` and `memory/memory.rdb-wal.<n>` | The memory store and its write ahead log. |
 | `logs/mcp/<server>.log` | The error output of one MCP server that Umbra starts as a program. |

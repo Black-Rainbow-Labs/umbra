@@ -109,7 +109,10 @@ impl HookRunner {
         if !self.has(HookEvent::PreToolUse) {
             return PreToolOutcome::default();
         }
-        let extra = json!({ "tool_name": subject.tool.unwrap_or(""), "tool_input": tool_input, "tool_call_id": call_id });
+        let mut extra = json!({ "tool_name": subject.tool.unwrap_or(""), "tool_input": tool_input, "tool_call_id": call_id });
+        if let Some(agent) = &self.agent {
+            extra["agent"] = agent.clone();
+        }
         let answers = self.run_event(HookEvent::PreToolUse, subject, extra, subject.paths);
         let mut outcome = PreToolOutcome { context: context_texts(&answers, false), ..Default::default() };
         let pick = |wanted: HookDecision| answers.iter().find(|a| a.answer.decision == Some(wanted));
@@ -136,7 +139,10 @@ impl HookRunner {
         if !self.has(HookEvent::PostToolUse) {
             return PostToolOutcome::default();
         }
-        let extra = json!({ "tool_name": subject.tool.unwrap_or(""), "tool_input": tool_input, "tool_call_id": call_id, "tool_response": response });
+        let mut extra = json!({ "tool_name": subject.tool.unwrap_or(""), "tool_input": tool_input, "tool_call_id": call_id, "tool_response": response });
+        if let Some(agent) = &self.agent {
+            extra["agent"] = agent.clone();
+        }
         let answers = self.run_event(HookEvent::PostToolUse, subject, extra, subject.paths);
         let updated_output = self.first_update(&answers, |a| a.answer.updated_output.clone(), "output");
         let mut texts = Vec::new();

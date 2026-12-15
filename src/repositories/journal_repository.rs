@@ -90,6 +90,9 @@ pub struct JournalWriter {
     started: bool,
     /// The reply fields of the last assistant message written, which a compact record may share.
     carry: Carry,
+    /// For a sub agent's journal: the journal of the agent that started it and how many of its
+    /// messages the sub agent copied. Written in the `start` record.
+    fork: Option<(String, usize)>,
 }
 
 impl JournalWriter {
@@ -100,6 +103,17 @@ impl JournalWriter {
         JournalWriter { path, ..Default::default() }
     }
 
+    /// Starts the journal of a sub agent whose first messages are a copy of its parent's: those
+    /// messages count as written, so only the messages after them go in the file, and the `start`
+    /// record names the parent's journal and the number of copied messages.
+    /// @param path - the sub agent's journal file
+    /// @param copied - the messages copied from the parent
+    /// @param parent - the parent's journal file
+    pub fn forked(path: PathBuf, copied: &[Message], parent: &Path) -> Self {
+        let fork = Some((parent.to_string_lossy().replace('\\', "/"), copied.len()));
+        JournalWriter { path, written: copied.iter().map(message_hash).collect(), fork, ..Default::default() }
+    }
+
     /// Writes what changed: new messages, a truncate when earlier messages changed, and the
     /// changed parts of `info`.
     /// @param info - the trajectory's info block now
@@ -107,7 +121,12 @@ impl JournalWriter {
     pub fn write(&mut self, info: &TrajectoryInfo, messages: &[Message]) -> Result<()> {
         let mut lines: Vec<String> = Vec::new();
         if !self.started {
-            lines.push(json!({ "t": "start", "format": JOURNAL_FORMAT, "umbra_version": info.umbra_version, "config": info.config }).to_string());
+            let mut start = json!({ "t": "start", "format": JOURNAL_FORMAT, "umbra_version": info.umbra_version, "config": info.config });
+            if let Some((parent, at)) = &self.fork {
+                start["parent_journal"] = json!(parent);
+                start["fork_at"] = json!(at);
+            }
+            lines.push(start.to_string());
         }
         let hashes: Vec<u64> = messages.iter().map(message_hash).collect();
         let same = self.written.iter().zip(&hashes).take_while(|(a, b)| a == b).count();
@@ -218,6 +237,9 @@ fn info_parts(info: &TrajectoryInfo) -> Vec<(&'static str, Value)> {
     if !info.memory.is_null() {
         parts.push(("memory", info.memory.clone()));
     }
+    if !info.sub_agents.is_empty() {
+        parts.push(("sub_agents", json!(info.sub_agents)));
+    }
     parts
 }
 
@@ -247,7 +269,7 @@ pub fn continue_journal(path: &Path) -> Option<JournalWriter> {
     }
     let written = read.trajectory.messages.iter().map(message_hash).collect();
     let info = info_parts(&read.trajectory.info).into_iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
-    Some(JournalWriter { path: path.to_path_buf(), written, info, started: true, carry: read.carry })
+    Some(JournalWriter { path: path.to_path_buf(), written, info, started: true, carry: read.carry, fork: None })
 }
 
 /// A hash of one message, to tell which messages are already in the journal.

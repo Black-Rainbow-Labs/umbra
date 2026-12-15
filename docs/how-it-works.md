@@ -101,7 +101,7 @@ session with no hooks starts no hook process.
 | Best for | Current models with tool calling | Any model, including ones with no tool calling |
 | Commands in one reply | One or more | Exactly one |
 | MCP tools | Native tool calls named `mcp__<server>__<tool>` | A fenced block marked `umbra_mcp` with JSON |
-| `edit`, `tool_search`, `recall` and `remember` | Offered when their settings allow | Not offered |
+| `edit`, `tool_search`, `recall`, `remember` and `task` | Offered when their settings allow | Not offered |
 
 `action_format = "text"` in the config is the same as `--text`. A model on a local server that does
 tool calling badly often does better in text mode.
@@ -120,6 +120,7 @@ the tools below, and each reply names at most the tools in the request.
 | `tool_search` | MCP tool definitions are deferred. See [Tool search](#tool-search) | `query` (required) and `max_results` (optional) |
 | `recall` | `memory.recall_tool` is true. It is false by default | `query` (required) and `all_projects` (optional) |
 | `remember` | `memory.remember_tool` is true. It is false by default | `text` and `kind` (required) and `scope` (optional) |
+| `task` | `agents.enabled` is true. It is false by default. See [Sub agents](sub-agents.md) | `prompt` (required) and `agent` (optional), which is `explore` or `general` |
 | `mcp__<server>__<tool>` | An MCP server is ready and the tool is not deferred | The arguments the server declares |
 
 In text mode no tool definitions are sent. The model writes one `umbra_bash` block, or one

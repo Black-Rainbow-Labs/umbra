@@ -35,6 +35,7 @@ If a word on another page is not here and should be, add it.
 | **Session** | One conversation with Umbra, saved after every step, with an id that is its start time in milliseconds. `umbra sessions` lists them. |
 | **Session journal** | The file Umbra saves a session in: one line appended per step, with parts that repeat other parts left out and rebuilt when it is read. |
 | **Step** | One model call and the actions it asked for. |
+| **Sub agent** | A second conversation the model starts with the `task` tool to do one sub task. Only its report and the facts Umbra checks come back to the main conversation. Off by default. See [Sub agents](sub-agents.md). |
 | **Steering** | Typing a message while the agent works. The message reaches the model before its next call. See [Ctrl+C and steering](interrupting.md). |
 | **Submit style** | The finish style `finish = "submit"`, which keeps mini-swe-agent's behavior. Every reply must run a command, and a command that prints `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` as its first line and exits with code 0 ends the run. |
 | **System prompt** | The first message of every session. It holds Umbra's instructions to the model, your instruction files and the list of your skills. `umbra prompt "<task>"` prints it. |

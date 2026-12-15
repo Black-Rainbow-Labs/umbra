@@ -104,6 +104,15 @@ pub fn trigger() {
     PENDING.store(true, Ordering::SeqCst);
 }
 
+/// Sets the flag again after a sub agent consumed a press, so the agent that started it sees the
+/// interrupt too. On a thread with its own cancel flag, that flag is set.
+pub fn raise() {
+    let on_thread = THREAD_FLAG.with(|cell| cell.borrow().as_ref().map(|flag| flag.store(true, Ordering::SeqCst)).is_some());
+    if !on_thread {
+        PENDING.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Sleeps for `duration`, waking early when Ctrl+C is pressed. Returns false when it was cut short.
 /// @param duration - how long to sleep
 pub fn sleep(duration: Duration) -> bool {

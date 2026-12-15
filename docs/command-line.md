@@ -106,6 +106,8 @@ and which model it uses are also accepted by `umbra prompt`, `umbra acp`, `umbra
 | `--no-instructions` | Load no instruction files |
 | `--no-source <names>` | Ignore the files of one tool. Repeatable or comma separated. The names are `claude`, `codex`, `gemini`, `opencode`, `cursor`, `copilot`, `windsurf`, `cline`, `agents`, `vscode`, `claude_desktop` and `umbra`. Another name fails with `unknown source '<name>'` |
 | `--no-hooks` | Run no hooks. See [Hooks](hooks.md) |
+| `--agents` | Offer the `task` tool for this run, as if `agents.enabled` were true. See [Sub agents](sub-agents.md) |
+| `--no-agents` | Do not offer the `task` tool for this run |
 | `--trust-project-hooks` | Run the hooks of the project's `.umbra/config.toml` without asking, and record no approval |
 
 ### Output and display

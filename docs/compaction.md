@@ -106,6 +106,7 @@ as they are:
   never more than `compaction.protect_recent_max` tokens.
 - Outputs shorter than `compaction.mask_min_chars`, 400 characters by default.
 - Outputs that were read from a `SKILL.md` file, because the model needs a skill for the whole task.
+- The results of `task` calls, because each one is a [sub agent's](sub-agents.md) report and the only record of its work.
 - Outputs that are already masked.
 - The first part of the history, when `compaction.keep_first_ratio` is above 0. See
   [the kept first part](#the-kept-first-part).

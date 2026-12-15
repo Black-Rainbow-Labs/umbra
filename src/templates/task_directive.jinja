@@ -1,0 +1,6 @@
+Sub task started. You are now the sub agent for this call, working from a copy of the conversation above.
+Do only this task: {{ prompt }}
+{% if read_only %}Do not change any file. A command that writes is refused.
+{% endif %}Do not call task. You cannot ask the person anything. If something is unclear, choose the most reasonable reading and say so in the report.
+When the task is done, reply with no tool call. That reply is your report. It is all the main agent keeps: every command and output from here on is removed from its conversation.
+Report: {{ report_line }}

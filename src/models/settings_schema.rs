@@ -157,6 +157,7 @@ const MODELS_AND_PROVIDERS: &[SettingSpec] = &[
     s!("providers.*.thinking", Providers, "Thinking", "Qwen style templates: on, off, or first (think only on the first request of a turn). Empty leaves it to the server.", Text, Call),
     s!("providers.*.reply_limit", Providers, "Reply limit", "OpenAI compatible servers: max_tokens for an ordinary reply. A reply cut at it is asked again once with the normal limit. Empty or 0 means no reply limit. Off when thinking is off.", Integer { min: 0, max: 1_000_000 }, Call),
     s!("providers.*.reply_limit_resend", Providers, "Reply limit resend", "thinking_off (the default) or thinking_on: how the reply after a cut is asked for.", Text, Call),
+    s!("providers.*.cache_keeps", Providers, "Cache keeps", "one or many: whether the server keeps a conversation's prompt cache while another conversation runs. Empty chooses from the server. Decides the context of a read only sub agent.", Choice(crate::models::sub_agent::CACHE_KEEPS), Call),
     s!("providers.*.reasoning_budget", Providers, "Reasoning budget", "OpenAI compatible servers: the most reasoning tokens one reply may spend. The server ends the thinking at it inside the same reply. Must be below max_tokens. Empty or 0 sends nothing.", Integer { min: 0, max: 1_000_000 }, Call),
     s!("providers.*.reasoning_budget_after_change", Providers, "Reasoning budget after a change", "The reasoning budget once the current turn has changed a file, in place of the reasoning budget. Must be below max_tokens. Empty or 0 keeps the reasoning budget.", Integer { min: 0, max: 1_000_000 }, Call),
     s!("providers.*.reasoning_budget_field", Providers, "Reasoning budget field", "The request field that carries the reasoning budget: thinking_budget (NInfer, the default) or thinking_token_budget (vLLM).", Text, Call),
@@ -290,6 +291,17 @@ const PLAN: &[SettingSpec] = &[
     s!("plan.guard", Behavior, "Plan guard", "enforce refuses edits and commands that write while planning and reports files changed anyway; prompt only asks the model.", Choice(crate::models::plan::PLAN_GUARDS), Next),
 ];
 
+/// Sub agents: the `task` tool and its limits.
+const AGENTS: &[SettingSpec] = &[
+    s!("agents.enabled", Behavior, "Sub agents", "Offer the task tool, which runs a sub task in a separate context and returns only its report.", Toggle, Next),
+    s!("agents.context", Behavior, "Sub agent context", "auto chooses from the provider; inherit starts a sub agent with a copy of the conversation; fresh starts it with only a brief.", Choice(crate::models::sub_agent::CONTEXT_CHOICES), Next),
+    s!("agents.report_chars", Behavior, "Report length", "Characters of a sub agent's report kept in its result.", Integer { min: 200, max: 1_000_000 }, Next),
+    s!("agents.excerpt_chars", Behavior, "Excerpt length", "Characters of file lines copied for the places a report cites. 0 copies none.", Integer { min: 0, max: 1_000_000 }, Next),
+    s!("agents.brief_request", Behavior, "Brief holds the request", "A sub agent with a fresh context gets the person's messages of the turn as background.", Toggle, Next),
+    s!("agents.explore.steps", Behavior, "Explore steps", "The most requests a read only sub agent makes.", Integer { min: 1, max: 10_000 }, Next),
+    s!("agents.general.steps", Behavior, "General steps", "The most requests a sub agent that may change files makes.", Integer { min: 1, max: 10_000 }, Next),
+];
+
 const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[
     s!("images.max_long_edge", Images, "Long edge", "Pixels. Larger images are scaled down. 0 never scales.", Integer { min: 0, max: 100_000 }, Now),
     s!("images.max_bytes", Images, "Largest image", "Bytes of base64 text. Larger images are refused.", Integer { min: 0, max: 2_000_000_000 }, Now),
@@ -300,7 +312,7 @@ const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[
 /// Every editable setting, in the order the modal lists them.
 pub fn settings() -> &'static [SettingSpec] {
     static ALL: std::sync::OnceLock<Vec<SettingSpec>> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| [MODELS_AND_PROVIDERS, COMPACTION_AND_MCP, BEHAVIOR_AND_DISPLAY, MEMORY, PLAN, ENVIRONMENT_AND_DISCOVERY, IMAGES_AND_TEMPLATES].concat())
+    ALL.get_or_init(|| [MODELS_AND_PROVIDERS, COMPACTION_AND_MCP, BEHAVIOR_AND_DISPLAY, MEMORY, PLAN, AGENTS, ENVIRONMENT_AND_DISCOVERY, IMAGES_AND_TEMPLATES].concat())
 }
 
 /// Returns true when a spec path, which may contain `*` segments, matches a concrete path.

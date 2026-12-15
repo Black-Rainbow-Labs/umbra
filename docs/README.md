@@ -39,21 +39,22 @@ What you see and do while Umbra works.
 | 8 | [How replies are drawn](rendering.md) | Markdown, footnotes, math, Mermaid diagrams and syntax colors in the transcript |
 | 9 | [Modes](modes.md) | Confirm, yolo and human mode, refusing a command, commands that run without asking, and the limits |
 | 10 | [Plan mode](plan-mode.md) | Writing a plan before any file changes, approving it, what Umbra refuses while it plans, and what it costs |
-| 11 | [Where commands run](environment.md) | The local shell, Docker, the workspace guard, timeouts and the change summary |
-| 12 | [Ctrl+C and steering](interrupting.md) | Stopping a run, and telling the model to do something else while it works |
-| 13 | [Sessions](sessions.md) | Saving, resuming, copying and exporting a session, and where sessions are kept |
-| 14 | [Images](images.md) | Sending an image with a task, and which models accept one |
-| 15 | [Long sessions and compaction](compaction.md) | What Umbra does when the conversation no longer fits the model, and how to change it |
-| 16 | [Memory](memory.md) | What Umbra remembers between sessions, `/remember` and `/forget`, and how to turn memory off |
+| 11 | [Sub agents](sub-agents.md) | The `task` tool: a sub task in a separate conversation that returns only its report, what it starts with, the result, and the settings |
+| 12 | [Where commands run](environment.md) | The local shell, Docker, the workspace guard, timeouts and the change summary |
+| 13 | [Ctrl+C and steering](interrupting.md) | Stopping a run, and telling the model to do something else while it works |
+| 14 | [Sessions](sessions.md) | Saving, resuming, copying and exporting a session, and where sessions are kept |
+| 15 | [Images](images.md) | Sending an image with a task, and which models accept one |
+| 16 | [Long sessions and compaction](compaction.md) | What Umbra does when the conversation no longer fits the model, and how to change it |
+| 17 | [Memory](memory.md) | What Umbra remembers between sessions, `/remember` and `/forget`, and how to turn memory off |
 
 ## Models and cost
 
 | | Page | What it covers |
 |---|---|---|
-| 17 | [Models and credentials](providers.md) | Claude and every other provider, adding an API key, provider settings, retries and the prompt cache |
-| 18 | [Local models](local-models.md) | Running Umbra against llama.cpp or another server on your machine |
-| 19 | [Thinking effort](effort.md) | `/effort`, `--effort`, and what each level sends to each provider |
-| 20 | [Cost and usage](cost.md) | The prices Umbra uses, what the status bar shows, and the cost of one task worked out |
+| 18 | [Models and credentials](providers.md) | Claude and every other provider, adding an API key, provider settings, retries and the prompt cache |
+| 19 | [Local models](local-models.md) | Running Umbra against llama.cpp or another server on your machine |
+| 20 | [Thinking effort](effort.md) | `/effort`, `--effort`, and what each level sends to each provider |
+| 21 | [Cost and usage](cost.md) | The prices Umbra uses, what the status bar shows, and the cost of one task worked out |
 
 ## Your own files
 
@@ -61,28 +62,28 @@ The files Umbra reads to learn about you and your project, and the ones Umbra wr
 
 | | Page | What it covers |
 |---|---|---|
-| 21 | [Where files are found](discovery.md) | Every place Umbra looks for instruction files, skills, command files and MCP servers, in order |
-| 22 | [Skills](skills.md) | Writing a skill, where the skill goes, and how the model uses it |
-| 23 | [MCP](mcp.md) | Adding a server, the MCP panel, the formats Umbra reads, and the limits |
-| 24 | [Hooks](hooks.md) | Commands Umbra runs before and after tool calls and at other points in a session |
-| 25 | [Files Umbra keeps](files.md) | Every file and folder Umbra reads or writes in your home folder and in a project |
+| 22 | [Where files are found](discovery.md) | Every place Umbra looks for instruction files, skills, command files and MCP servers, in order |
+| 23 | [Skills](skills.md) | Writing a skill, where the skill goes, and how the model uses it |
+| 24 | [MCP](mcp.md) | Adding a server, the MCP panel, the formats Umbra reads, and the limits |
+| 25 | [Hooks](hooks.md) | Commands Umbra runs before and after tool calls and at other points in a session |
+| 26 | [Files Umbra keeps](files.md) | Every file and folder Umbra reads or writes in your home folder and in a project |
 
 ## Settings, the command line and editors
 
 | | Page | What it covers |
 |---|---|---|
-| 26 | [Configuration](configuration.md) | Every setting with its default, a complete example, and the three ways to change a setting |
-| 27 | [Prompt templates](templates.md) | The text Umbra sends the model, and how to replace it |
-| 28 | [Command line](command-line.md) | Every command and option, the environment variables, updating, and the exit codes |
-| 29 | [Editors and ACP](acp.md) | Running Umbra in Zed, a JetBrains IDE or Unluminous |
-| 30 | [Usage statistics and privacy](privacy.md) | Every event that is sent, what is never sent, and how to turn the statistics off |
+| 27 | [Configuration](configuration.md) | Every setting with its default, a complete example, and the three ways to change a setting |
+| 28 | [Prompt templates](templates.md) | The text Umbra sends the model, and how to replace it |
+| 29 | [Command line](command-line.md) | Every command and option, the environment variables, updating, and the exit codes |
+| 30 | [Editors and ACP](acp.md) | Running Umbra in Zed, a JetBrains IDE or Unluminous |
+| 31 | [Usage statistics and privacy](privacy.md) | Every event that is sent, what is never sent, and how to turn the statistics off |
 
 ## Measurements
 
 | | Page | What it covers |
 |---|---|---|
-| 31 | [Feature comparison](feature-comparison.md) | Umbra against mini-swe-agent, Claude Code, Codex CLI and opencode, feature by feature, and why some features are left out |
-| 32 | [Eval status](../evals/STATUS.md) | Umbra against pi on 61 graded tasks: the metrics where Umbra is ahead and the ones where it is not yet |
+| 32 | [Feature comparison](feature-comparison.md) | Umbra against mini-swe-agent, Claude Code, Codex CLI and opencode, feature by feature, and why some features are left out |
+| 33 | [Eval status](../evals/STATUS.md) | Umbra against pi on 61 graded tasks: the metrics where Umbra is ahead and the ones where it is not yet |
 
 ## Working on it
 
@@ -90,10 +91,10 @@ For a person or an agent who changes this repository.
 
 | | Page | What it covers |
 |---|---|---|
-| 33 | [Architecture](architecture.md) | The layers, one run from start to finish, and which files hold each feature |
-| 34 | [Repository and building](repository.md) | What is where, building, what each set of tests checks, and the evals |
-| 35 | [Releasing](releasing.md) | How a tag becomes a GitHub release, a Homebrew formula and an ACP registry entry |
-| 36 | [Writing style](writing-style.md) | How to write and check a page in this folder or a chapter on umbra.ing |
+| 34 | [Architecture](architecture.md) | The layers, one run from start to finish, and which files hold each feature |
+| 35 | [Repository and building](repository.md) | What is where, building, what each set of tests checks, and the evals |
+| 36 | [Releasing](releasing.md) | How a tag becomes a GitHub release, a Homebrew formula and an ACP registry entry |
+| 37 | [Writing style](writing-style.md) | How to write and check a page in this folder or a chapter on umbra.ing |
 | | [`AGENTS.md`](../AGENTS.md) | The starting page for an AI agent that changes this repository |
 
 ## Design documents
@@ -116,7 +117,7 @@ now.
 | [`umbra-hooks-tdd.md`](../tasks/umbra-hooks-tdd.md) | Hooks, and the evals that judge them |
 | [`umbra-effort-tdd.md`](../tasks/umbra-effort-tdd.md) | The `/effort` command and completion of command arguments |
 | [`umbra-plan-mode-tdd.md`](../tasks/umbra-plan-mode-tdd.md) | Whether a plan mode would help, measured |
-| [`umbra-sub-agents-tdd.md`](../tasks/umbra-sub-agents-tdd.md) | Sub agents, designed and not built yet, and the evals that will judge them |
+| [`umbra-sub-agents-tdd.md`](../tasks/umbra-sub-agents-tdd.md) | Sub agents, and the evals that judge them |
 | [`umbra-hillclimb-tdd.md`](../tasks/umbra-hillclimb-tdd.md) | The first experiments that improve Umbra against pi |
 | [`umbra-hillclimb-3-tdd.md`](../tasks/umbra-hillclimb-3-tdd.md) | The third round of experiments against pi |
 | [`umbra-hillclimb-4-tdd.md`](../tasks/umbra-hillclimb-4-tdd.md) | The fourth round: reasoning tokens and precise edits |

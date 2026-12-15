@@ -73,7 +73,7 @@ The `feature` field comes from fixed lists in Umbra's code. A name the person ty
 | Category | Features |
 |---|---|
 | `command` | The subcommand: `run`, `skills`, `instructions`, `commands`, `mcp`, `config`, `models`, `session`, `update`, `prompt`, `sessions`, `resume`, `export`, `acp`, `setup`, `memory` or `hooks`. A typed slash command: `/config`, `/model`, `/mcp`, `/mode`, `/clear`, `/compact`, `/resume`, `/skills`, `/update`, `/remember`, `/forget`, `/hooks`, `/help` or `/quit`. `/exit` is sent as `/quit`. Every custom slash command is sent as `/custom`, and every skill as `/skill` |
-| `tool` | `bash`, `edit`, `tool_search`, `recall` or `remember`, and `mcp` for every tool of an MCP server |
+| `tool` | `bash`, `edit`, `tool_search`, `recall`, `remember` or `task`, and `mcp` for every tool of an MCP server |
 | `provider_kind` | One use for each model request: `local` when the model server runs on this machine or the provider is the replay provider, and `remote` otherwise |
 
 The slash command `/effort` is not in the list of command names, so a typed `/effort` is sent as
@@ -87,7 +87,7 @@ The slash command `/effort` is not in the list of command names, so a typed `/ef
 - A tool use is an error when Umbra could not give the model a result. The `kind` is `timeout` when
   the command timed out, `io` when it could not start, `network` when an MCP call or an MCP server
   failed, `invalid_input` when the workspace guard refused a path or a built in tool (`edit`,
-  `tool_search`, `recall` or `remember`) failed, and `internal` for the rest.
+  `tool_search`, `recall`, `remember` or `task`) failed, and `internal` for the rest.
 - A command that ran and exited with a code other than 0 is not an error, and neither is a use the
   person interrupted with Ctrl+C.
 

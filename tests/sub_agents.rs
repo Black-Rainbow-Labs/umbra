@@ -1,0 +1,167 @@
+//! Sub agents: the `task` tool runs a sub task in a second conversation and returns only its
+//! report. These tests run the real binary with a scripted model whose script lists the replies of
+//! the session and of its sub agents in the order they are asked for, and read the requests each
+//! one sent.
+
+mod common;
+
+use common::{read_trajectory, recorded_requests, replay_model, run_umbra_with, slash, text, Scratch};
+use serde_json::{json, Value};
+
+/// Runs one session with sub agents on and returns the recorded requests and the trajectory.
+/// @param s - the test folder
+/// @param replies - the script
+/// @param extra_config - extra lines for the config file
+/// @param flags - extra command line flags
+fn run(s: &Scratch, replies: Value, extra_config: &str, flags: &[&str]) -> (Vec<Value>, Value, String) {
+    let model = replay_model(s, "script.json", &replies);
+    let config = s.write("config.toml", &format!("[agents]\nenabled = true\n{extra_config}\n"));
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("notes.txt"), "one\nretry cap 5\nthree\n").unwrap();
+    let (traj, record) = (s.path("run.traj.json"), s.path("record.jsonl"));
+    let mut args: Vec<String> = ["-m", &model, "-y", "--no-mcp", "--no-memory", "-c", &slash(&config), "--cwd", &slash(&work), "-o", &slash(&traj)].iter().map(|a| a.to_string()).collect();
+    args.extend(flags.iter().map(|f| f.to_string()));
+    args.push("find the retry cap".into());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let output = run_umbra_with(&s.path("home"), &args, &[("UMBRA_REPLAY_RECORD", &slash(&record))], "");
+    let trajectory = if traj.exists() { read_trajectory(&traj) } else { json!({}) };
+    (recorded_requests(&record), trajectory, text(&output))
+}
+
+/// A script entry that calls `task`.
+/// @param agent - the agent
+/// @param prompt - the prompt
+fn task_call(agent: &str, prompt: &str) -> Value {
+    json!({ "content": "Delegating.", "tool_calls": [{ "name": "task", "arguments": { "prompt": prompt, "agent": agent } }] })
+}
+
+/// A script entry that runs one command.
+/// @param command - the command
+fn bash(command: &str) -> Value {
+    json!({ "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": command } }] })
+}
+
+/// The text of the last message of a request. A tool result is JSON, so its output and its
+/// exception text are returned.
+/// @param request - one recorded request
+fn last_text(request: &Value) -> String {
+    message_text(request["messages"].as_array().unwrap().last().unwrap())
+}
+
+/// The text of one message, with a tool result's JSON read.
+/// @param message - one recorded message
+fn message_text(message: &Value) -> String {
+    let content = message["content"].as_str().unwrap_or("").to_string();
+    match serde_json::from_str::<Value>(&content) {
+        Ok(parsed) if parsed.get("returncode").is_some() => format!("{}{}", parsed["output"].as_str().unwrap_or(""), parsed["exception_info"].as_str().unwrap_or("")),
+        _ => content,
+    }
+}
+
+#[test]
+fn an_inherited_child_copies_the_conversation_and_the_parent_keeps_only_the_result() {
+    let s = Scratch::new("sub-inherit");
+    let replies = json!([task_call("explore", "Find where the retry cap is written and report the place."), bash("grep -n retry notes.txt"), "The cap is at notes.txt:2. Also notes.txt:9.", "The cap is 5."]);
+    let (requests, trajectory, output) = run(&s, replies, "context = \"inherit\"", &[]);
+    assert_eq!(requests.len(), 4, "{output}");
+    assert_eq!(requests[0]["tools"], json!(["bash", "edit", "task"]));
+    assert_eq!(requests[1]["agent"], 1, "the second request is the sub agent's");
+    assert_eq!(requests[1]["tools"], requests[0]["tools"], "the sub agent sends the parent's tools");
+    let parent = requests[0]["messages"].as_array().unwrap();
+    let child = requests[1]["messages"].as_array().unwrap();
+    assert_eq!(&child[..parent.len()], &parent[..], "the sub agent starts with the parent's messages");
+    assert!(last_text(&requests[1]).starts_with("Sub task started."), "the directive is the result of the task call");
+    let after = requests[3]["messages"].as_array().unwrap();
+    assert_eq!(after.len(), parent.len() + 2, "the parent's next request holds the call and its result only");
+    let result = last_text(&requests[3]);
+    assert!(result.contains("sub agent: explore, done, 1 command"), "{result}");
+    assert!(result.contains("--- notes.txt:2\nretry cap 5"), "{result}");
+    assert!(result.contains("not found: notes.txt:9 (the file has 3 lines)"), "{result}");
+    assert!(result.contains("changed: none"), "{result}");
+    assert_eq!(trajectory["info"]["model_stats"]["api_calls"], 4, "the parent's totals count the sub agent's requests");
+    assert_eq!(trajectory["info"]["sub_agents"][0]["context"], "inherit");
+}
+
+#[test]
+fn a_fresh_child_gets_the_system_message_and_a_brief() {
+    let s = Scratch::new("sub-fresh");
+    let replies = json!([task_call("explore", "Find where the retry cap is written and report the place."), "It is at notes.txt:2.", "Done."]);
+    let (requests, _, output) = run(&s, replies, "context = \"fresh\"", &[]);
+    assert_eq!(requests.len(), 3, "{output}");
+    let child = requests[1]["messages"].as_array().unwrap();
+    assert_eq!(child.len(), 2, "the system message and one brief");
+    assert_eq!(child[0], requests[0]["messages"][0], "the parent's system message, unchanged");
+    let brief = child[1]["content"].as_str().unwrap();
+    assert!(brief.contains("<task>\nFind where the retry cap is written and report the place.\n</task>"), "{brief}");
+    assert!(brief.contains("find the retry cap"), "the person's request is background: {brief}");
+}
+
+#[test]
+fn a_read_only_child_cannot_write_and_a_child_cannot_start_a_child() {
+    let s = Scratch::new("sub-readonly");
+    let replies = json!([
+        task_call("explore", "Find where the retry cap is written and report the place."),
+        { "content": "", "tool_calls": [{ "name": "bash", "arguments": { "command": "echo x > made.txt" } }, { "name": "task", "arguments": { "prompt": "Search deeper for the retry cap please." } }] },
+        "Could not write. notes.txt:2 holds it.",
+        "Done."
+    ]);
+    let (requests, _, output) = run(&s, replies, "", &[]);
+    assert_eq!(requests.len(), 4, "no second sub agent started: {output}");
+    let results: Vec<String> = requests[2]["messages"].as_array().unwrap().iter().rev().take(2).map(message_text).collect();
+    assert!(results[1].contains("Refused: this sub task is read only. `> made.txt` changes files."), "{results:?}");
+    assert!(results[0].contains("Not available in a sub task. Do the task yourself."), "{results:?}");
+    assert!(!s.path("work").join("made.txt").exists());
+}
+
+#[test]
+fn a_general_child_reports_what_it_changed_and_the_check_after_it() {
+    let s = Scratch::new("sub-general");
+    let replies = json!([
+        task_call("general", "Change the retry cap in notes.txt to 7 and check it."),
+        bash("sed -i.bak 's/cap 5/cap 7/' notes.txt && rm notes.txt.bak"),
+        bash("grep -c 'cap 9' notes.txt"),
+        "Changed the cap to 7. The check passes.",
+        "Done."
+    ]);
+    let (requests, trajectory, output) = run(&s, replies, "", &[]);
+    assert_eq!(requests.len(), 5, "{output}");
+    let result = last_text(&requests[4]);
+    assert!(result.contains("changed: M notes.txt: 1 line changed at line 2"), "{result}");
+    assert!(result.contains("after the last change: `grep -c 'cap 9' notes.txt` returned 1"), "a failing check is shown beside the claim: {result}");
+    assert_eq!(trajectory["info"]["sub_agents"][0]["changed"], json!(["M notes.txt: 1 line changed at line 2"]));
+}
+
+#[test]
+fn a_child_at_its_step_limit_is_asked_for_its_report() {
+    let s = Scratch::new("sub-limit");
+    let replies = json!([
+        task_call("explore", "Find where the retry cap is written and report the place."),
+        bash("cat notes.txt"),
+        bash("echo still looking"),
+        "The cap is at notes.txt:2.",
+    ]);
+    let (requests, trajectory, output) = run(&s, replies, "[agents.explore]\nsteps = 2", &[]);
+    assert_eq!(requests.len(), 4, "{output}");
+    assert!(last_text(&requests[2]).starts_with("This is your last step."), "the last step message comes before the last request");
+    let result = last_text(&requests[3]);
+    assert!(result.starts_with("sub agent: explore, step limit, 1 command"), "{result}");
+    assert!(result.contains("report (the sub agent's own account):\n\n"), "the report is the text of the last reply, empty here: {result}");
+    assert_eq!(trajectory["info"]["sub_agents"][0]["status"], "step limit");
+}
+
+#[test]
+fn the_tool_is_not_offered_with_the_setting_off_or_with_no_agents() {
+    let s = Scratch::new("sub-off");
+    let (requests, _, output) = run(&s, json!(["Hello."]), "", &["--no-agents"]);
+    assert_eq!(requests[0]["tools"], json!(["bash", "edit"]), "{output}");
+}
+
+#[test]
+fn a_bad_call_is_refused_with_the_reason() {
+    let s = Scratch::new("sub-bad");
+    let replies = json!([{ "content": "", "tool_calls": [{ "name": "task", "arguments": { "prompt": "Find the retry cap in the notes.", "instructions": "be quick" } }] }, "Done."]);
+    let (requests, _, output) = run(&s, replies, "", &[]);
+    assert_eq!(requests.len(), 2, "no sub agent started: {output}");
+    assert!(last_text(&requests[1]).contains("Unknown argument 'instructions': put the instructions in `prompt`."));
+}

@@ -47,6 +47,34 @@ pub trait AgentEvents {
     fn confirm(&mut self, _actions: &[Action]) -> Option<Decision> {
         None
     }
+
+    /// A sub agent started for a `task` call.
+    /// @param _number - the session's count of sub agents, 1 for the first
+    /// @param _agent - `explore` or `general`
+    /// @param _prompt - the first line of its prompt
+    fn child_started(&mut self, _number: u32, _agent: &str, _prompt: &str) {}
+
+    /// A sub agent's action started (no observation yet) or finished (with its observation).
+    /// @param _number - the sub agent's number
+    /// @param _agent - `explore` or `general`
+    /// @param _index - its position in the sub agent's reply
+    /// @param _action - the action
+    /// @param _observation - its result, once it finished
+    fn child_action(&mut self, _number: u32, _agent: &str, _index: usize, _action: &Action, _observation: Option<&Observation>) {}
+
+    /// A sub agent ended.
+    /// @param _number - the sub agent's number
+    /// @param _agent - `explore` or `general`
+    /// @param _status - how it ended, such as `done` or `step limit`
+    /// @param _commands - how many commands it ran
+    /// @param _seconds - how long it ran
+    fn child_finished(&mut self, _number: u32, _agent: &str, _status: &str, _commands: usize, _seconds: f64) {}
+
+    /// True when this front end draws sub agents itself, so the terminal does not print their start
+    /// and end lines.
+    fn draws_children(&self) -> bool {
+        false
+    }
 }
 
 /// The hook the terminal uses: it does nothing, because the terminal prints the run itself.

@@ -41,6 +41,9 @@ pub struct TrajectoryInfo {
     /// What memory did in this session, when memory is on.
     #[serde(skip_serializing_if = "Value::is_null")]
     pub memory: Value,
+    /// Every sub agent the session ran, oldest first, when it ran any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sub_agents: Vec<crate::models::sub_agent::SubAgentRecord>,
 }
 
 /// A whole trajectory file.
