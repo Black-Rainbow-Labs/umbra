@@ -247,14 +247,14 @@ impl Agent {
     }
 
     /// The first messages of a child with a fresh context: the parent's system message and one
-    /// brief that holds the task and, unless `agents.brief_request` is off, the person's messages
-    /// of this turn.
+    /// brief that holds the task, the line of `agents.brief_read_less` when it is on, and, unless
+    /// `agents.brief_request` is off, the person's messages of this turn.
     /// @param spec - the checked call
     fn fresh_messages(&self, spec: &ChildSpec) -> Vec<Message> {
         let system = self.messages.first().cloned().unwrap_or_else(|| Message::system(""));
         let request = if self.parts.config.agents.brief_request { person_messages_of_turn(&self.messages) } else { String::new() };
         let shell = self.shell_cwd().filter(|dir| dir != "." && !dir.is_empty()).unwrap_or_default();
-        vec![system, Message::user(brief_text(spec, &request, &shell))]
+        vec![system, Message::user(brief_text(spec, &request, &shell, self.parts.config.agents.brief_read_less))]
     }
 
     /// Runs the child to the end of its turn, gives back what was lent, adds its numbers to the

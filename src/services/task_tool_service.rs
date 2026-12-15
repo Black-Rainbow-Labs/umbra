@@ -203,8 +203,9 @@ pub fn directive_text(spec: &ChildSpec) -> String {
 /// @param spec - the checked call
 /// @param request - the person's messages of this turn, or empty to leave the block out
 /// @param shell_folder - the shell's folder when it is below the working directory, else empty
-pub fn brief_text(spec: &ChildSpec, request: &str, shell_folder: &str) -> String {
-    let vars = json!({ "prompt": spec.prompt, "read_only": spec.agent.read_only(), "report_line": report_line(spec.agent), "request": cut_request(request), "shell_folder": shell_folder });
+/// @param read_less - add the line of `agents.brief_read_less`
+pub fn brief_text(spec: &ChildSpec, request: &str, shell_folder: &str, read_less: bool) -> String {
+    let vars = json!({ "prompt": spec.prompt, "read_only": spec.agent.read_only(), "report_line": report_line(spec.agent), "request": cut_request(request), "shell_folder": shell_folder, "read_less": read_less });
     render(BRIEF, &vars).unwrap_or_else(|_| spec.prompt.clone()).trim().to_string()
 }
 
@@ -270,11 +271,13 @@ mod tests {
     #[test]
     fn the_texts_name_the_task() {
         let spec = ChildSpec { prompt: "Find the retry cap".into(), agent: AgentKind::Explore, context: ContextChoice::Fresh, steps: 20 };
-        let brief = brief_text(&spec, "make retries stop at 5 s", "");
+        let brief = brief_text(&spec, "make retries stop at 5 s", "", false);
+        assert!(!brief.contains("Read only what the task needs"));
+        assert!(brief_text(&spec, "", "", true).contains("Read only what the task needs"));
         assert!(brief.contains("<task>\nFind the retry cap\n</task>"));
         assert!(brief.contains("make retries stop at 5 s"));
         assert!(brief.contains("A command that writes is refused."));
-        assert!(!brief_text(&spec, "", "").contains("request_from_the_person"));
+        assert!(!brief_text(&spec, "", "", false).contains("request_from_the_person"));
         let directive = directive_text(&ChildSpec { agent: AgentKind::General, ..spec });
         assert!(directive.starts_with("Sub task started."));
         assert!(!directive.contains("refused"));

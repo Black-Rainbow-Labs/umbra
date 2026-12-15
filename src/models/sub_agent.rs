@@ -20,6 +20,8 @@ pub struct AgentsConfig {
     pub excerpt_chars: usize,
     /// A child with a fresh context gets the person's messages of this turn as background.
     pub brief_request: bool,
+    /// A child with a fresh context is told to read only what the task needs and to pull out the lines that matter with shell commands.
+    pub brief_read_less: bool,
     /// The description of the `task` tool: `default`, `use_list` (a list of when to use it) or `self_list` (a list of when to do the work yourself).
     pub tool_wording: String,
     /// Where a child with the inherited context reads its directive: `result` (the result of its own `task` call) or `message` (a user message after a short result).
@@ -48,7 +50,7 @@ impl Default for AgentLimits {
 impl Default for AgentsConfig {
     /// The tool off, the context chosen from the provider, and the limits of the design.
     fn default() -> Self {
-        AgentsConfig { enabled: false, context: "auto".into(), report_chars: 2400, excerpt_chars: 6000, brief_request: true, tool_wording: "default".into(), directive_place: "result".into(), explore: AgentLimits { steps: 20 }, general: AgentLimits { steps: 40 } }
+        AgentsConfig { enabled: false, context: "auto".into(), report_chars: 2400, excerpt_chars: 6000, brief_request: true, brief_read_less: false, tool_wording: "default".into(), directive_place: "result".into(), explore: AgentLimits { steps: 20 }, general: AgentLimits { steps: 40 } }
     }
 }
 
