@@ -3,6 +3,7 @@
 // scorecard needs no second code path.
 
 import { createHash } from "node:crypto";
+import { conversationKey } from "./chatShape.mjs";
 
 /**
  * Returns a copy of a value with every `cache_control` field removed. Claude Code moves its cache
@@ -47,6 +48,7 @@ export function describeAnthropicRequest(body) {
   return {
     messageCount: messages.length,
     messageHashes: anthropicMessageHashes(messages),
+    conversation: conversationKey(systemText(body.system), withoutCacheControl(messages.find((m) => m.role === "user"))),
     toolCount: tools.length,
     systemBytes: Buffer.byteLength(systemText(body.system), "utf8"),
     toolsBytes: tools.length ? Buffer.byteLength(JSON.stringify(tools), "utf8") : 0,

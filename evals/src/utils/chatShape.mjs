@@ -13,6 +13,19 @@ export function messageHashes(messages) {
 }
 
 /**
+ * A key for the conversation a request belongs to: a hash of the system text and the first user
+ * message. A sub agent with its own system text or its own first message gets another key, so the
+ * scorecard can tell its requests from the main conversation's (tasks/umbra-sub-agents-tdd.md,
+ * section 8.2). A sub agent that starts from a copy of the main conversation has the same key, and
+ * Umbra names those with the x-umbra-agent header.
+ * @param systemText - the system text of the request
+ * @param firstUser - the first user message, or undefined
+ */
+export function conversationKey(systemText, firstUser) {
+  return createHash("sha1").update(`${systemText}\u0000${JSON.stringify(firstUser ?? null)}`).digest("hex").slice(0, 12);
+}
+
+/**
  * Applies the run's sampling settings to a chat request body. Messages and tools are left alone.
  * Thinking is turned on unless the agent itself asked for it off on this request (task-2712: Umbra's
  * resend after a reply cut at its reply limit). pi never sends false.
@@ -40,6 +53,7 @@ export function describeRequest(body) {
   return {
     messageCount: messages.length,
     messageHashes: messageHashes(messages),
+    conversation: conversationKey(systemText, messages.find((m) => m.role === "user")),
     toolCount: tools.length,
     systemBytes: Buffer.byteLength(systemText, "utf8"),
     toolsBytes: tools.length ? Buffer.byteLength(JSON.stringify(tools), "utf8") : 0,

@@ -143,6 +143,7 @@ function baseRecord(req, state, started, isChat) {
     startedAt: new Date(started).toISOString(), firstByteMs: null, firstContentMs: null, firstNonEmptyContentMs: null, durationMs: 0,
     status: 0, usage: null, timings: null, messageCount: 0, toolCount: 0, systemBytes: 0, toolsBytes: 0,
     finishReason: null, hasToolCall: false, windowExceeded: false, contextWindow: state.contextWindow, aborted: false,
+    subAgent: req.headers["x-umbra-agent"] || null,
   };
 }
 
@@ -192,6 +193,8 @@ function forward(ctx) {
   const secure = options.upstreamProtocol === "https";
   const headers = { ...req.headers, host: secure ? options.upstreamHost : `${options.upstreamHost}:${options.upstreamPort}`, "content-length": String(body.length) };
   delete headers["accept-encoding"];
+  // The header that names an Umbra sub agent is for the records only.
+  delete headers["x-umbra-agent"];
   const upstream = (secure ? https : http).request({ host: options.upstreamHost, port: options.upstreamPort, method: req.method, path: req.url, headers }, (up) => relayResponse(ctx, up));
   upstream.on("error", (error) => failRequest(ctx, error));
   res.on("close", () => {

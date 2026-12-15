@@ -178,3 +178,22 @@ test("a small mean count is printed with two decimals (task-3026)", async () => 
   assert.equal(formatValue(0, "overall.runsHitLimit"), "0");
   assert.equal(formatValue(1496, "overall.requests"), "1,496");
 });
+
+test("requests are grouped by conversation, and a sub agent's requests are not compactions (sub agents, section 8.2)", async () => {
+  const { subAgentStats } = await import("../src/services/conversations.mjs");
+  const { compactionIndexes } = await import("../src/services/scorecardMetrics.mjs");
+  const at = (n) => `2026-12-15T00:00:${String(n).padStart(2, "0")}.000Z`;
+  const req = (n, conversation, hashes, extra = {}) => ({ kind: "chat", phase: 0, toolCount: 3, startedAt: at(n), conversation, messageHashes: hashes, messageCount: hashes.length, usage: { prompt_tokens: hashes.length * 100, cached_tokens: hashes.length * 50 }, ...extra });
+  const requests = [
+    req(1, "main", ["a", "b"]), req(2, "main", ["a", "b", "c", "d"]),
+    req(3, "main", ["a", "b", "c", "d", "e", "x"], { subAgent: "1" }), req(4, "main", ["a", "b", "c", "d", "e", "x", "y", "z"], { subAgent: "1" }),
+    req(5, "fresh", ["q"]), req(6, "fresh", ["q", "r", "s"]),
+    req(7, "main", ["a", "b", "c", "d", "e", "f"]), req(8, "main", ["a", "B", "c", "d", "e", "f", "g", "h"]),
+  ];
+  const stats = subAgentStats({ requests });
+  assert.equal(stats.children, 2);
+  assert.equal(stats.childRequests, 4);
+  assert.equal(stats.parentPeakPromptTokens, 800);
+  assert.equal(stats.afterChildPrompt, 600);
+  assert.deepEqual(compactionIndexes(requests, []), [7]);
+});

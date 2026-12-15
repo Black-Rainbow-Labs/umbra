@@ -3,6 +3,7 @@
 
 import { sum, mean, ratio } from "../utils/stats.mjs";
 import { reachedOutputLimit } from "./replyStats.mjs";
+import { conversationOf, subAgentMetrics } from "./conversations.mjs";
 
 /**
  * Returns the chat requests of a cell that got a usage record.
@@ -58,13 +59,31 @@ function rewroteHistory(previous, current) {
 export function compactionIndexes(chats, phases) {
   const indexes = [];
   for (let i = 1; i < chats.length; i += 1) {
-    const samePhase = chats[i].phase === chats[i - 1].phase;
-    const rewritten = samePhase ? rewroteHistory(chats[i - 1], chats[i]) : null;
+    const j = previousInConversation(chats, i);
+    if (j < 0) continue;
+    const samePhase = chats[i].phase === chats[j].phase;
+    const rewritten = samePhase ? rewroteHistory(chats[j], chats[i]) : null;
     const previous = rewritten === null ? previousMessageCount(chats, i, phases) : null;
     const compacted = rewritten ?? (previous !== null && chats[i].messageCount < previous);
-    if (compacted && indexes[indexes.length - 1] !== i - 1) indexes.push(i);
+    if (compacted && indexes[indexes.length - 1] !== j) indexes.push(i);
   }
   return indexes;
+}
+
+/**
+ * The index of the request a request is compared with to find a compaction: the one before it in
+ * the same conversation (tasks/umbra-sub-agents-tdd.md, section 8.2), so a sub agent's requests
+ * between two requests of the main conversation are not taken for a compaction. Records from
+ * before the proxy wrote a conversation key use the request before. The first request of a
+ * conversation in a phase returns -1, unless it starts the phase, where the resume rule applies.
+ * @param chats - the chat requests of one cell, in order
+ * @param i - the index of the request
+ */
+function previousInConversation(chats, i) {
+  if (!chats[i].conversation) return i - 1;
+  const key = conversationOf(chats[i]);
+  for (let k = i - 1; k >= 0; k -= 1) if (conversationOf(chats[k]) === key) return k;
+  return chats[i].phase !== chats[i - 1].phase ? i - 1 : -1;
 }
 
 /**
@@ -207,7 +226,7 @@ export function metricsFor(cells) {
     completionTokensPerPass: ratio(cost.completionTokens, passed.length), requestsPerPass: ratio(cost.requests, passed.length),
     reasoningTokensPerPass: ratio(cost.reasoningTokens, passed.length),
     passedOnlyPromptTokensPerTask: ratio(passedCost.promptTokens, passed.length),
-    ...speedMetrics(cells), ...reliabilityMetrics(cells),
+    ...speedMetrics(cells), ...reliabilityMetrics(cells), ...subAgentMetrics(cells),
   };
 }
 

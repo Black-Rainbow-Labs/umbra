@@ -37,6 +37,10 @@ export const HEAD_TO_HEAD = [
   ["overall.outputLimitReplies", "Replies that reached the output limit (reported)", false, true],
   ["overall.misplacedOutputRuns", "Cells whose last written file is outside the workspace root (reported)", false, true],
   ["hard.passRate", "Hard tier pass rate", true], ["hard.meanScore", "Hard tier mean score", true],
+  ["overall.cellsWithChildRate", "Cells with a sub agent (reported)", false, true], ["overall.childrenPerCell", "Sub agents per cell (reported)", false, true],
+  ["overall.childRequestShare", "Share of requests made by sub agents (reported)", false, true], ["overall.childPromptTokenShare", "Share of prompt tokens sent by sub agents (reported)", false, true],
+  ["overall.parentPeakPromptTokens", "Largest prompt of the main conversation, mean per cell (reported)", false, true],
+  ["overall.cacheHitRateAfterChild", "Cache hit rate of the main conversation's first request after a sub agent (reported)", true, true],
 ];
 
 /**
