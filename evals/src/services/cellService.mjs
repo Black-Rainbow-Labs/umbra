@@ -9,7 +9,7 @@ import { runPhase } from "./phaseService.mjs";
 import { taskPhases, importTaskModule } from "../repositories/taskRepository.mjs";
 import { writeCellResult } from "../repositories/runRepository.mjs";
 import { copyTree, removeCreatedTree, readJsonl, snapshotTree, changedFiles } from "../utils/files.mjs";
-import { UPSTREAM, WORK_ROOT, WINDOW_RULE, hooksOn } from "../utils/config.mjs";
+import { UPSTREAM, WORK_ROOT, WINDOW_RULE, IS_ANTHROPIC, hooksOn } from "../utils/config.mjs";
 import { refuseInstructionLeak, refuseLeakedRequest } from "./instructionLeak.mjs";
 import { reachedTaskDefinitions } from "./scorecardCells.mjs";
 import * as memory from "./memoryCell.mjs";
@@ -108,6 +108,7 @@ export async function runCell(ctx) {
   if (ctx.freeze) return finishFreeze(ctx, scratch, phases);
   const requests = readJsonl(requestsPath);
   refuseWrongModel(requests, ctx.model, scratch);
+  refuseRevokedLogin(requests, scratch);
   refuseLeakedRequest(adapter.name, requests, scratch.workspaceDir);
   const homeDir = path.join(cellDir, "home");
   const verdict = await runVerifier(task, scratch.workspaceDir, { task, agent: adapter.name, phases, requests, taskDir: task.dir, homeDir, arm: isMemory ? memory.memoryArm() : null, umbraBin: adapter.UMBRA_BIN });
@@ -226,6 +227,22 @@ function refuseWrongModel(requests, model, scratch) {
   if (!other) return;
   removeCreatedTree(scratch.root);
   throw Object.assign(new Error(`the server answered with model ${other.model}, not ${model}; no result is written, and the runner tries this cell again`), { wrongModel: true });
+}
+
+/**
+ * Throws when the Anthropic API refused a request of the cell with HTTP 401, so the runner records a
+ * runner error, writes no result.json, and a resumed run tries the cell again. Claude Code revokes
+ * the old access token when it refreshes its login, and a cell that started with that token then
+ * ends at its next request through no fault of the agent. Removes the scratch copy first.
+ * @param requests - the cell's request records
+ * @param scratch - { root, workspaceDir }
+ */
+function refuseRevokedLogin(requests, scratch) {
+  if (!IS_ANTHROPIC) return;
+  const refused = requests.find((r) => r.status === 401);
+  if (!refused) return;
+  removeCreatedTree(scratch.root);
+  throw Object.assign(new Error(`the Anthropic API answered HTTP 401 at ${refused.startedAt}, the login was refreshed during the cell; no result is written, and the runner tries this cell again`), { revokedLogin: true });
 }
 
 /**

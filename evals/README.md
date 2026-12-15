@@ -316,6 +316,9 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
 - The runner skips the local server check, takes the lock `~/.umbra-evals-runner-anthropic.lock`
   (`EVAL_LOCK_FILE` names another, so two runs of different arms can go at once),
   and runs `--parallel` cells at once.
+- A cell that got HTTP 401 from the API writes no result. Claude Code revokes the old access token when
+  it refreshes its login, so a cell that started before a refresh ends at its next request. The runner
+  records a runner error, and a resumed run tries the cell again.
 - The window rule is off (`EVAL_WINDOW_RULE=1` turns it on). Claude Code's first request is about
   19,000 tokens (ini-parser: 19,415), more than the 16,384 and 32,768 windows, and Claude Code compacts at about 67,000
   tokens whatever smaller window it is given. So on a task with a window both agents are set to
