@@ -33,6 +33,7 @@ const USAGE = `usage:
   node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
   node evals/run.mjs predict <run id>,<run id>,... [--ref <pi reference run id>] [--zero-band-ref <pi run id>] [--draws N] [--prior F]
   node evals/run.mjs proxycheck [--run <run id>]
+  EVAL_UPSTREAM=anthropic node evals/run.mjs cacheprobe [--run-id name]
   node evals/run.mjs freeze [--freeze-id f1] [--tasks id,id]
   node evals/run.mjs memreport <run id> [--off <run id>] [--oracle <run id>] [--split train|test]
   node evals/run.mjs climbrecord <run id> --flow <dir> --round <baseline|vN> --change <text> [--layer 1]
@@ -135,6 +136,11 @@ async function main(argv) {
   if (command === "armdiff" && positional[1]) {
     const { writeArmDiff } = await import("./src/services/armDiffService.mjs");
     console.log(writeArmDiff(positional[0], positional[1], listFlag(flags.tasks)));
+    return 0;
+  }
+  if (command === "cacheprobe") {
+    const { runCacheProbe } = await import("./src/services/cacheProbe.mjs");
+    console.log(await runCacheProbe(flags["run-id"] || defaultRunId()));
     return 0;
   }
   if (command === "proxycheck") return (await runProxyCheck(flags.run || null)) ? 0 : 1;

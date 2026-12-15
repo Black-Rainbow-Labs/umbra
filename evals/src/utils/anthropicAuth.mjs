@@ -3,6 +3,7 @@
 // over; the refresh token stays where it is, because a refresh replaces the refresh token that the
 // person's own Claude Code depends on.
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,7 +20,7 @@ const DROPPED_PREFIXES = ["CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_AGENT_", "CLAUDE
  */
 export function readAccessToken() {
   if (process.env.EVAL_ANTHROPIC_TOKEN) return process.env.EVAL_ANTHROPIC_TOKEN;
-  const oauth = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, "utf8")).claudeAiOauth || {};
+  const oauth = readCredentials().claudeAiOauth || {};
   if (!oauth.accessToken) throw new Error(`${CREDENTIALS_FILE} has no claudeAiOauth.accessToken`);
   if (oauth.expiresAt && oauth.expiresAt < Date.now() + 120000) throw new Error(`the Claude Code login in ${CREDENTIALS_FILE} expires at ${new Date(oauth.expiresAt).toISOString()}; run any claude command to refresh it`);
   return oauth.accessToken;
@@ -29,7 +30,19 @@ export function readAccessToken() {
  * Returns the time the saved access token expires, in ms, or null.
  */
 export function accessTokenExpiry() {
-  try { return JSON.parse(fs.readFileSync(CREDENTIALS_FILE, "utf8")).claudeAiOauth?.expiresAt || null; } catch { return null; }
+  try { return readCredentials().claudeAiOauth?.expiresAt || null; } catch { return null; }
+}
+
+/**
+ * Reads the saved Claude Code login. Claude Code on macOS keeps it in the login Keychain under
+ * "Claude Code-credentials" and writes no `.credentials.json`, so the Keychain is read when the
+ * file does not exist.
+ */
+function readCredentials() {
+  if (fs.existsSync(CREDENTIALS_FILE) || process.platform !== "darwin") return JSON.parse(fs.readFileSync(CREDENTIALS_FILE, "utf8"));
+  const found = spawnSync("security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"], { encoding: "utf8" });
+  if (found.status !== 0) throw new Error(`no ${CREDENTIALS_FILE} and no "Claude Code-credentials" entry in the Keychain`);
+  return JSON.parse(found.stdout);
 }
 
 /**
