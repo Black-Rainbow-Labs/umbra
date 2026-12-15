@@ -26,7 +26,7 @@ use crate::services::interaction_service::Decision;
 use crate::services::prompt_service::render_observation;
 use crate::services::providers::create_provider;
 use crate::services::task_result_service::{changed_files, compose_result};
-use crate::services::task_tool_service::{brief_text, child_spec, directive_text, parse_task_call, LAST_STEP, NOT_RUN_YET};
+use crate::services::task_tool_service::{brief_text, child_spec, directive_text, parse_task_call, LAST_STEP, NOT_RUN_YET, STARTED_NOTE};
 use crate::utils::interrupt;
 
 /// What makes an `Agent` a child: its number and agent, the parent's callable tools, its step
@@ -220,21 +220,28 @@ impl Agent {
 
     /// The first messages of a child with the inherited context: the parent's messages, the
     /// results of this reply's earlier calls, the directive as the result of this call, and a
-    /// "not run yet" result for each later call (section 6.4).
+    /// "not run yet" result for each later call (section 6.4). With `agents.directive_place` set
+    /// to `message`, this call's result is a short note and the directive is a user message after
+    /// every result.
     /// @param spec - the checked call
     fn inherited_messages(&self, spec: &ChildSpec) -> Vec<Message> {
         let mut messages = self.messages.clone();
         let Some((actions, outputs)) = self.reply_progress.as_ref() else { return messages };
+        let as_message = self.parts.config.agents.directive_place == "message";
         let vars = self.template_vars("");
         let index = outputs.len();
         for (position, action) in actions.iter().enumerate() {
             let Some(id) = action.tool_call_id() else { continue };
             let content = match position {
                 p if p < index => render_observation(&self.templates.observation, &vars, &outputs[p]).unwrap_or_else(|_| outputs[p].output.clone()),
+                p if p == index && as_message => STARTED_NOTE.to_string(),
                 p if p == index => directive_text(spec),
                 _ => NOT_RUN_YET.to_string(),
             };
             messages.push(Message::tool(id, content));
+        }
+        if as_message {
+            messages.push(Message::user(directive_text(spec)));
         }
         messages
     }

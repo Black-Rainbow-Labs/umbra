@@ -24,6 +24,10 @@ const BRIEF: &str = include_str!("../templates/task_brief.jinja");
 /// The result of a later call of the same reply while a child with the inherited context runs.
 pub const NOT_RUN_YET: &str = "Not run yet. This call runs after the sub task ends.";
 
+/// The result of a child's own `task` call when `agents.directive_place` is `message`: the
+/// directive follows in a user message.
+pub const STARTED_NOTE: &str = "Sub task started. Its instructions follow in the next message.";
+
 /// The result of a tool a child may not call.
 pub const NOT_IN_CHILD: &str = "Not available in a sub task. Do the task yourself.";
 

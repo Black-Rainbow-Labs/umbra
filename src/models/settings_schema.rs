@@ -298,6 +298,7 @@ const AGENTS: &[SettingSpec] = &[
     s!("agents.report_chars", Behavior, "Report length", "Characters of a sub agent's report kept in its result.", Integer { min: 200, max: 1_000_000 }, Next),
     s!("agents.excerpt_chars", Behavior, "Excerpt length", "Characters of file lines copied for the places a report cites. 0 copies none.", Integer { min: 0, max: 1_000_000 }, Next),
     s!("agents.brief_request", Behavior, "Brief holds the request", "A sub agent with a fresh context gets the person's messages of the turn as background.", Toggle, Next),
+    s!("agents.directive_place", Behavior, "Inherited directive place", "Where a sub agent that starts with a copy of the conversation reads its task. result puts it in the result of its own task call; message puts a short result there and the task in a user message after it.", Choice(crate::models::sub_agent::DIRECTIVE_PLACES), Next),
     s!("agents.tool_wording", Behavior, "Task tool wording", "default is the short description; use_list adds a list of when to use the tool; self_list adds a list of when to do the work yourself.", Choice(crate::models::sub_agent::TOOL_WORDINGS), Next),
     s!("agents.explore.steps", Behavior, "Explore steps", "The most requests a read only sub agent makes.", Integer { min: 1, max: 10_000 }, Next),
     s!("agents.general.steps", Behavior, "General steps", "The most requests a sub agent that may change files makes.", Integer { min: 1, max: 10_000 }, Next),

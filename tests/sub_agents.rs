@@ -84,6 +84,23 @@ fn an_inherited_child_copies_the_conversation_and_the_parent_keeps_only_the_resu
 }
 
 #[test]
+fn an_inherited_child_reads_its_directive_in_a_user_message_when_directive_place_is_message() {
+    let s = Scratch::new("sub-inherit-message");
+    let replies = json!([task_call("explore", "Find where the retry cap is written and report the place."), "The cap is at notes.txt:2.", "The cap is 5."]);
+    let (requests, _, output) = run(&s, replies, "context = \"inherit\"\ndirective_place = \"message\"", &[]);
+    assert_eq!(requests.len(), 3, "{output}");
+    let parent = requests[0]["messages"].as_array().unwrap();
+    let child = requests[1]["messages"].as_array().unwrap();
+    assert_eq!(&child[..parent.len()], &parent[..], "the sub agent starts with the parent's messages");
+    assert_eq!(child.len(), parent.len() + 3, "the call, its short result and the directive");
+    assert_eq!(child[parent.len() + 1]["role"], "tool");
+    assert_eq!(message_text(&child[parent.len() + 1]), "Sub task started. Its instructions follow in the next message.");
+    let directive = &child[parent.len() + 2];
+    assert_eq!(directive["role"], "user", "the directive is a user message after the result");
+    assert!(directive["content"].as_str().unwrap().contains("Do only this task: Find where the retry cap is written"), "{directive}");
+}
+
+#[test]
 fn a_fresh_child_gets_the_system_message_and_a_brief() {
     let s = Scratch::new("sub-fresh");
     let replies = json!([task_call("explore", "Find where the retry cap is written and report the place."), "It is at notes.txt:2.", "Done."]);

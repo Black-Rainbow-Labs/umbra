@@ -41,7 +41,7 @@ question. In confirm mode its commands ask for approval like any other command.
 
 | Context | The sub agent's first messages |
 |---|---|
-| `inherit` | A copy of the main conversation, then a short directive with the task as the result of its own `task` call |
+| `inherit` | A copy of the main conversation, then a short directive with the task as the result of its own `task` call. With `agents.directive_place = "message"`, the result says only that the sub task started, and the directive follows as a user message |
 | `fresh` | The main conversation's system message, then one message with the task and the person's messages of this turn as background |
 
 With `agents.context = "auto"`, the default, `general` always inherits. `explore` starts fresh when
@@ -134,6 +134,7 @@ group, with the agent's name and number in front of it, such as `[explore 1] gre
 | `agents.report_chars` | `2400` | Characters of a report kept in the result |
 | `agents.excerpt_chars` | `6000` | Characters of excerpts in the result. `0` copies none |
 | `agents.brief_request` | `true` | A sub agent with a fresh start gets the person's messages of the turn as background |
+| `agents.directive_place` | `result` | Where a sub agent that inherits the conversation reads its task: `result`, the result of its own `task` call, or `message`, a user message after a short result |
 | `agents.tool_wording` | `default` | The description of the `task` tool the model reads. `use_list` adds a list of when to use the tool, and `self_list` a list of when to do the work yourself |
 | `agents.explore.steps` | `20` | The most requests of an `explore` sub agent |
 | `agents.general.steps` | `40` | The most requests of a `general` sub agent |
