@@ -551,7 +551,7 @@ of the model's context window.
 | `agents.brief_request` | true or false | `true` | A sub agent with a fresh start gets the person's messages of the turn as background |
 | `agents.brief_read_less` | true or false | `false` | A sub agent with a fresh start is told to read only what the task needs and to pull out the lines that matter with shell commands before it reads a whole file. See [Sub agents](sub-agents.md) |
 | `agents.directive_place` | `result, message` | `result` | Where a sub agent that inherits the conversation reads its task. `result` puts it in the result of its own `task` call, and `message` puts it in a user message after a short result. See [Sub agents](sub-agents.md) |
-| `agents.tool_wording` | `default, use_list, self_list` | `default` | The description of the `task` tool. `use_list` adds a list of when to use it, and `self_list` a list of when to do the work yourself. See [Sub agents](sub-agents.md) |
+| `agents.tool_wording` | `default, use_list, self_list, short` | `default` | The description of the `task` tool. `use_list` adds a list of when to use it, `self_list` a list of when to do the work yourself, and `short` is only the sentence that says what the tool does. See [Sub agents](sub-agents.md) |
 | `agents.explore.steps` | integer | `20` | The most requests of a read only sub agent |
 | `agents.general.steps` | integer | `40` | The most requests of a sub agent that may change files |
 

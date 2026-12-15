@@ -67,10 +67,13 @@ const USE_LIST_MIDDLE: &str = "Use it when:\n- a search spans many files and you
 /// The middle of the `self_list` wording: a list of when to do the work yourself.
 const SELF_LIST_MIDDLE: &str = "Do the work yourself when:\n- a few commands find what you need, such as a grep or reading one or two files\n- a script or a command can pull the facts you need out of many files at once\n- the work needs what you already learned in this conversation\nUse it for reading that no command can reduce and that you do not need to keep.";
 
-/// The description of the `task` tool for a value of `agents.tool_wording`. An unknown value
-/// gives the `default` wording.
+/// The description of the `task` tool for a value of `agents.tool_wording`. `short` is the first
+/// sentence alone. An unknown value gives the `default` wording.
 /// @param wording - the value of `agents.tool_wording`
 pub fn tool_description(wording: &str) -> String {
+    if wording == "short" {
+        return DESCRIPTION_START.to_string();
+    }
     let middle = match wording {
         "use_list" => USE_LIST_MIDDLE,
         "self_list" => SELF_LIST_MIDDLE,
@@ -236,6 +239,7 @@ mod tests {
         assert_eq!(tool_description("unknown"), tool_description("default"));
         assert!(tool_description("use_list").contains("Use it when:\n- a search"));
         assert!(tool_description("self_list").contains("Do the work yourself when:\n- a few commands"));
+        assert_eq!(tool_description("short"), "Runs a sub task in a separate context and returns only its report.");
         assert_eq!(task_spec(ContextChoice::Fresh, ContextChoice::Inherit, "self_list").description, tool_description("self_list"));
     }
 

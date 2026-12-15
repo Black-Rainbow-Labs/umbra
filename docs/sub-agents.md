@@ -136,7 +136,7 @@ group, with the agent's name and number in front of it, such as `[explore 1] gre
 | `agents.brief_request` | `true` | A sub agent with a fresh start gets the person's messages of the turn as background |
 | `agents.brief_read_less` | `false` | A sub agent with a fresh start is told to read only what the task needs and to pull out the lines that matter with shell commands before it reads a whole file |
 | `agents.directive_place` | `result` | Where a sub agent that inherits the conversation reads its task: `result`, the result of its own `task` call, or `message`, a user message after a short result |
-| `agents.tool_wording` | `default` | The description of the `task` tool the model reads. `use_list` adds a list of when to use the tool, and `self_list` a list of when to do the work yourself |
+| `agents.tool_wording` | `default` | The description of the `task` tool the model reads. `use_list` adds a list of when to use the tool, `self_list` a list of when to do the work yourself, and `short` is only the sentence that says what the tool does |
 | `agents.explore.steps` | `20` | The most requests of an `explore` sub agent |
 | `agents.general.steps` | `40` | The most requests of a `general` sub agent |
 | `providers.<name>.cache_keeps` | unset | `one` or `many`, as described above |

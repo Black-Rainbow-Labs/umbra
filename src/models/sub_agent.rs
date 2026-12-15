@@ -22,7 +22,7 @@ pub struct AgentsConfig {
     pub brief_request: bool,
     /// A child with a fresh context is told to read only what the task needs and to pull out the lines that matter with shell commands.
     pub brief_read_less: bool,
-    /// The description of the `task` tool: `default`, `use_list` (a list of when to use it) or `self_list` (a list of when to do the work yourself).
+    /// The description of the `task` tool: `default`, `use_list` (a list of when to use it) or `self_list` (a list of when to do the work yourself) or `short` (the first sentence alone).
     pub tool_wording: String,
     /// Where a child with the inherited context reads its directive: `result` (the result of its own `task` call) or `message` (a user message after a short result).
     pub directive_place: String,
@@ -58,7 +58,7 @@ impl Default for AgentsConfig {
 pub const CONTEXT_CHOICES: &[&str] = &["auto", "inherit", "fresh"];
 
 /// The values of `agents.tool_wording`.
-pub const TOOL_WORDINGS: &[&str] = &["default", "use_list", "self_list"];
+pub const TOOL_WORDINGS: &[&str] = &["default", "use_list", "self_list", "short"];
 
 /// The values of `agents.directive_place`.
 pub const DIRECTIVE_PLACES: &[&str] = &["result", "message"];
