@@ -20,6 +20,8 @@ pub struct AgentsConfig {
     pub excerpt_chars: usize,
     /// A child with a fresh context gets the person's messages of this turn as background.
     pub brief_request: bool,
+    /// The description of the `task` tool: `default`, `use_list` (a list of when to use it) or `self_list` (a list of when to do the work yourself).
+    pub tool_wording: String,
     /// The read only agent.
     pub explore: AgentLimits,
     /// The agent that may change files.
@@ -44,12 +46,15 @@ impl Default for AgentLimits {
 impl Default for AgentsConfig {
     /// The tool off, the context chosen from the provider, and the limits of the design.
     fn default() -> Self {
-        AgentsConfig { enabled: false, context: "auto".into(), report_chars: 2400, excerpt_chars: 6000, brief_request: true, explore: AgentLimits { steps: 20 }, general: AgentLimits { steps: 40 } }
+        AgentsConfig { enabled: false, context: "auto".into(), report_chars: 2400, excerpt_chars: 6000, brief_request: true, tool_wording: "default".into(), explore: AgentLimits { steps: 20 }, general: AgentLimits { steps: 40 } }
     }
 }
 
 /// The values of `agents.context`.
 pub const CONTEXT_CHOICES: &[&str] = &["auto", "inherit", "fresh"];
+
+/// The values of `agents.tool_wording`.
+pub const TOOL_WORDINGS: &[&str] = &["default", "use_list", "self_list"];
 
 /// The values of `providers.<name>.cache_keeps`.
 pub const CACHE_KEEPS: &[&str] = &["one", "many"];

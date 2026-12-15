@@ -549,6 +549,7 @@ of the model's context window.
 | `agents.report_chars` | integer | `2400` | Characters of a sub agent's report kept in its result |
 | `agents.excerpt_chars` | integer | `6000` | Characters of the file lines Umbra copies for the places a report cites. `0` copies none |
 | `agents.brief_request` | true or false | `true` | A sub agent with a fresh start gets the person's messages of the turn as background |
+| `agents.tool_wording` | `default, use_list, self_list` | `default` | The description of the `task` tool. `use_list` adds a list of when to use it, and `self_list` a list of when to do the work yourself. See [Sub agents](sub-agents.md) |
 | `agents.explore.steps` | integer | `20` | The most requests of a read only sub agent |
 | `agents.general.steps` | integer | `40` | The most requests of a sub agent that may change files |
 

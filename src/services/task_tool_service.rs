@@ -48,15 +48,43 @@ pub fn is_task(server: &str, tool: &str) -> bool {
     server == BUILTIN_SERVER && tool == TASK_TOOL_NAME
 }
 
+/// The first sentence of every wording of the tool description.
+const DESCRIPTION_START: &str = "Runs a sub task in a separate context and returns only its report.";
+
+/// The last sentence of every wording of the tool description.
+const DESCRIPTION_END: &str = "The result also holds the lines of each place the report cites and the files the sub task changed.";
+
+/// The middle of the `default` wording.
+const DEFAULT_MIDDLE: &str = "Use it for work that reads far more than you need to keep: a search across many files, a long log, or one item of a long list. Do a lookup or a change that takes a few commands yourself.";
+
+/// The middle of the `use_list` wording: a list of when to use the tool.
+const USE_LIST_MIDDLE: &str = "Use it when:\n- a search spans many files and you need only the places it finds\n- a log or a command's output is long and you need a few facts from it\n- each item of a long list needs reading before a short decision\n- the conversation is long and much work remains\nDo a lookup or a change that takes a few commands yourself.";
+
+/// The middle of the `self_list` wording: a list of when to do the work yourself.
+const SELF_LIST_MIDDLE: &str = "Do the work yourself when:\n- a few commands find what you need, such as a grep or reading one or two files\n- a script or a command can pull the facts you need out of many files at once\n- the work needs what you already learned in this conversation\nUse it for reading that no command can reduce and that you do not need to keep.";
+
+/// The description of the `task` tool for a value of `agents.tool_wording`. An unknown value
+/// gives the `default` wording.
+/// @param wording - the value of `agents.tool_wording`
+pub fn tool_description(wording: &str) -> String {
+    let middle = match wording {
+        "use_list" => USE_LIST_MIDDLE,
+        "self_list" => SELF_LIST_MIDDLE,
+        _ => DEFAULT_MIDDLE,
+    };
+    format!("{DESCRIPTION_START} {middle} {DESCRIPTION_END}")
+}
+
 /// The `task` tool definition. The sentence on what each agent starts with follows the session's
 /// context choice, so the model is told what the child knows.
 /// @param explore_context - the context an `explore` child starts with in this session
 /// @param general_context - the context a `general` child starts with in this session
-pub fn task_spec(explore_context: ContextChoice, general_context: ContextChoice) -> ToolSpec {
+/// @param wording - the value of `agents.tool_wording`
+pub fn task_spec(explore_context: ContextChoice, general_context: ContextChoice, wording: &str) -> ToolSpec {
     let agent = format!("explore (the default) reads and searches and changes nothing. {} general may change files. {}", starts_with(explore_context), starts_with(general_context));
     ToolSpec {
         name: TASK_TOOL_NAME.into(),
-        description: "Runs a sub task in a separate context and returns only its report. Use it for work that reads far more than you need to keep: a search across many files, a long log, or one item of a long list. Do a lookup or a change that takes a few commands yourself. The result also holds the lines of each place the report cites and the files the sub task changed.".into(),
+        description: tool_description(wording),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -195,6 +223,15 @@ mod tests {
         let mut config = UmbraConfig { model: "p/m".into(), ..Default::default() };
         config.providers.insert("p".into(), ProviderConfig { kind: kind.into(), base_url: url.into(), ..Default::default() });
         config
+    }
+
+    #[test]
+    fn default_wording_is_the_measured_text_and_lists_differ() {
+        assert_eq!(tool_description("default"), "Runs a sub task in a separate context and returns only its report. Use it for work that reads far more than you need to keep: a search across many files, a long log, or one item of a long list. Do a lookup or a change that takes a few commands yourself. The result also holds the lines of each place the report cites and the files the sub task changed.");
+        assert_eq!(tool_description("unknown"), tool_description("default"));
+        assert!(tool_description("use_list").contains("Use it when:\n- a search"));
+        assert!(tool_description("self_list").contains("Do the work yourself when:\n- a few commands"));
+        assert_eq!(task_spec(ContextChoice::Fresh, ContextChoice::Inherit, "self_list").description, tool_description("self_list"));
     }
 
     #[test]

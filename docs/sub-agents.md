@@ -134,6 +134,7 @@ group, with the agent's name and number in front of it, such as `[explore 1] gre
 | `agents.report_chars` | `2400` | Characters of a report kept in the result |
 | `agents.excerpt_chars` | `6000` | Characters of excerpts in the result. `0` copies none |
 | `agents.brief_request` | `true` | A sub agent with a fresh start gets the person's messages of the turn as background |
+| `agents.tool_wording` | `default` | The description of the `task` tool the model reads. `use_list` adds a list of when to use the tool, and `self_list` a list of when to do the work yourself |
 | `agents.explore.steps` | `20` | The most requests of an `explore` sub agent |
 | `agents.general.steps` | `40` | The most requests of a `general` sub agent |
 | `providers.<name>.cache_keeps` | unset | `one` or `many`, as described above |

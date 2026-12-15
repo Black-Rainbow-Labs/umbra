@@ -309,7 +309,7 @@ impl Agent {
             self.tools.extend(memory_tool_specs(&memory.config));
         }
         if self.task_tool_on() {
-            self.tools.push(task_spec(choose_context(&self.parts.config, crate::models::sub_agent::AgentKind::Explore), choose_context(&self.parts.config, crate::models::sub_agent::AgentKind::General)));
+            self.tools.push(task_spec(choose_context(&self.parts.config, crate::models::sub_agent::AgentKind::Explore), choose_context(&self.parts.config, crate::models::sub_agent::AgentKind::General), &self.parts.config.agents.tool_wording));
         }
         let claude_reply = self.parts.provider.describe()["provider"] == "anthropic" && self.parts.config.finish == Finish::Reply;
         if let Some(bash) = self.tools.first_mut().filter(|t| t.name == "bash" && claude_reply) {
