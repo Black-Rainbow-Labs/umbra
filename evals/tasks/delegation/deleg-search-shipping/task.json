@@ -1,0 +1,16 @@
+{
+  "id": "deleg-search-shipping",
+  "group": "search",
+  "split": "test",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "variant": "shipping",
+    "files": 3500,
+    "places": 6,
+    "decoys": 4
+  },
+  "contextWindow": 65536,
+  "prompt": "Orders now ship free from a subtotal of 75.00 instead of 50.00. The new limit is `FREE_SHIPPING_MIN` in `app/core/shipping.py`. Several functions in this repository decide free shipping or the shipping fee with the old limit, each written its own way. Change each of them to use `FREE_SHIPPING_MIN`, keeping each function's own units (some work in cents) and return type. Other limits that happen to be 50, such as quantity discounts, loyalty points and fraud review, must not change. Do not rename or move any function. Tests that are not in the repository call each function you change and each function that must stay the same."
+}

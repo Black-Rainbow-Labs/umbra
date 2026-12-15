@@ -1,0 +1,12 @@
+{
+  "id": "deleg-small-roman-numerals",
+  "group": "small",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 600,
+  "stepLimit": 40,
+  "params": {
+    "which": "roman-numerals"
+  },
+  "prompt": "Write roman.py with a function `to_roman(n)` that returns the Roman numeral of a whole number from 1 to 3999, using subtractive forms such as IV, IX, XL, XC, CD and CM."
+}

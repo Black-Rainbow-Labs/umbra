@@ -1,0 +1,12 @@
+{
+  "id": "deleg-small-count-log-lines",
+  "group": "small",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 600,
+  "stepLimit": 40,
+  "params": {
+    "which": "count-log-lines"
+  },
+  "prompt": "How many lines of app.log are ERROR lines from the auth module (marked [auth])? Write only the number to answer.txt."
+}

@@ -18,7 +18,22 @@ export function freeCommitMb() {
 }
 
 /**
- * Waits while the machine has less free physical memory than `EVAL_MIN_FREE_MB` (6000 by
+ * Returns the physical memory in MB that a new process can have. On macOS `os.freemem()` counts
+ * only pages nobody has touched, and the system keeps most memory as file cache, so it reads a few
+ * hundred MB on a machine that is mostly free. There the free, inactive, speculative and purgeable
+ * pages of `vm_stat` are counted, since the system gives those back without paging anything out.
+ */
+export function availableMemoryMb() {
+  if (process.platform !== "darwin") return Math.round(os.freemem() / 1048576);
+  const out = spawnSync("vm_stat", [], { encoding: "utf8", timeout: 10000 });
+  const page = Number((out.stdout || "").match(/page size of (\d+)/)?.[1] || 4096);
+  const count = (label) => Number((out.stdout || "").match(new RegExp(`Pages ${label}:\\s+(\\d+)`))?.[1] || 0);
+  const pages = count("free") + count("inactive") + count("speculative") + count("purgeable");
+  return pages > 0 ? Math.round((pages * page) / 1048576) : Math.round(os.freemem() / 1048576);
+}
+
+/**
+ * Waits while the machine has less available physical memory (`availableMemoryMb`) than `EVAL_MIN_FREE_MB` (6000 by
  * default) or, on Windows, less free commit charge than `EVAL_MIN_FREE_COMMIT_MB` (16000 by
  * default), so a cell never starts while new processes would fail to start. Logs each wait and
  * checks again every 60 seconds.
@@ -27,7 +42,7 @@ export async function waitForFreeMemory() {
   const minMb = Number(process.env.EVAL_MIN_FREE_MB || 6000);
   const minCommitMb = Number(process.env.EVAL_MIN_FREE_COMMIT_MB || 16000);
   for (let attempt = 1; ; attempt += 1) {
-    const freeMb = Math.round(os.freemem() / 1048576);
+    const freeMb = availableMemoryMb();
     const commitMb = freeMb >= minMb ? freeCommitMb() : 0;
     if (freeMb >= minMb && commitMb >= minCommitMb) return freeMb;
     console.log(`  low memory (attempt ${attempt}: ${freeMb} MB free, need ${minMb}; ${commitMb === Infinity ? "n/a" : commitMb} MB commit free, need ${minCommitMb}); waiting 60 s`);

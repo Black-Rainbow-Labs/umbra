@@ -1,0 +1,15 @@
+{
+  "id": "deleg-coupled-3",
+  "group": "coupled",
+  "split": "test",
+  "seed": 3430,
+  "timeoutSeconds": 5400,
+  "stepLimit": 450,
+  "params": {
+    "modules": 10,
+    "rules": 8,
+    "noise": 200
+  },
+  "contextWindow": 65536,
+  "prompt": "The library in lib/ has 10 record modules: lib/contract.py, lib/shipment.py, lib/employee.py, lib/asset.py, lib/patient.py, lib/listing.py, lib/invoice.py, lib/vendor.py, lib/ticket.py, lib/booking.py. Each has a stub `check(record)`, and each module's rules are in specs/<module>.md. Implement `check` in every module by its specification, and add tests for each module in tests/test_<module>.py that pass with `python3 -m unittest`. Do the modules in the order listed, one at a time. When you do the first one, contract, decide the exception class the modules raise, the module it is defined in, and the name of the attribute that holds the rule's code. Every other module must raise that same class, imported from where you defined it, with the code in the same attribute. Tests that are not in the repository check every module."
+}

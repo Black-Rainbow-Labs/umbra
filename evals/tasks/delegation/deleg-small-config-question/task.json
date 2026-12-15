@@ -1,0 +1,12 @@
+{
+  "id": "deleg-small-config-question",
+  "group": "small",
+  "split": "test",
+  "seed": 3430,
+  "timeoutSeconds": 600,
+  "stepLimit": 40,
+  "params": {
+    "which": "config-question"
+  },
+  "prompt": "What port does the admin server listen on when ADMIN_ENV is staging? The answer is in server/config.py. Write only the number to answer.txt."
+}

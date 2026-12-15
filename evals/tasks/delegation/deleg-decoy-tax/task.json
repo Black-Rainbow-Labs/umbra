@@ -1,0 +1,13 @@
+{
+  "id": "deleg-decoy-tax",
+  "group": "decoy",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 1200,
+  "stepLimit": 100,
+  "params": {
+    "rule": "tax",
+    "files": 500
+  },
+  "prompt": "`python3 -m app.cli quote --sku C-300 --qty 3 --tax` prints `64.91`, but tax is 8.25% rounded half up to the cent, so it should print `64.92`. Fix the code so the command prints the right price. Change only what is needed."
+}

@@ -1,0 +1,29 @@
+{
+  "id": "deleg-logs-offset",
+  "group": "logs",
+  "split": "test",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "broken": "offset",
+    "logs": 12,
+    "lines": 48000
+  },
+  "contextWindow": 65536,
+  "largeFixtures": [
+    "logs/gateway.log",
+    "logs/orders.log",
+    "logs/feeds.log",
+    "logs/worker-1.log",
+    "logs/worker-2.log",
+    "logs/worker-3.log",
+    "logs/search.log",
+    "logs/partner.log",
+    "logs/stock.log",
+    "logs/billing.log",
+    "logs/audit.log",
+    "logs/catalog.log"
+  ],
+  "prompt": "Order 83078 failed when the customer confirmed it at about 14:02 UTC on 2026-11-03. The logs of that day are in logs/, one file for each service. Find the cause and fix the code so the same input is handled correctly. Change only the code that caused the failure. Tests that are not in the repository check the fixed code and the code around it."
+}

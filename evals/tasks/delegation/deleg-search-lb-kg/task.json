@@ -1,0 +1,16 @@
+{
+  "id": "deleg-search-lb-kg",
+  "group": "search",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "variant": "lb_kg",
+    "files": 3000,
+    "places": 6,
+    "decoys": 4
+  },
+  "contextWindow": 65536,
+  "prompt": "Package weights are entered in pounds, and several functions in this repository convert them to kilograms, each with its own rounded factor. Customs now rejects the rounded values. Change every function that converts pounds to kilograms so it uses `LB_TO_KG` from `app/core/units.py` (0.45359237) and returns the exact result. A function that rounds its result keeps the same rounding. Functions that convert other units, or convert kilograms to pounds, must not change. Do not rename or move any function. Tests that are not in the repository call each function you change and each function that must stay the same."
+}

@@ -1,0 +1,12 @@
+{
+  "id": "deleg-small-add-slugify",
+  "group": "small",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 600,
+  "stepLimit": 40,
+  "params": {
+    "which": "add-slugify"
+  },
+  "prompt": "Add a function `slugify(text)` to text_utils.py. It lowercases the text, replaces each run of characters that are not a to z or 0 to 9 with one minus sign, and removes minus signs at the start and the end. `slugify(\"  Hello, World! 2026 \")` is `\"hello-world-2026\"`."
+}

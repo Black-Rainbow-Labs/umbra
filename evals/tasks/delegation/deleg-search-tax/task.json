@@ -1,0 +1,16 @@
+{
+  "id": "deleg-search-tax",
+  "group": "search",
+  "split": "test",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "variant": "tax",
+    "files": 5000,
+    "places": 6,
+    "decoys": 4
+  },
+  "contextWindow": 65536,
+  "prompt": "The sales tax rate went from 7.25% to 7.75%. The rate is now `TAX_RATE` in `app/core/tax.py`. Several functions in this repository compute sales tax with the old rate, each written its own way. Change every function that computes sales tax so it uses `TAX_RATE`. A function that rounds its result keeps the same rounding. Other charges that happen to use 7.25%, such as fees and premiums, must not change. Do not rename or move any function. Tests that are not in the repository call each function you change and each function that must stay the same."
+}

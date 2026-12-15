@@ -9,10 +9,11 @@ import { basePhases, planArmPhases } from "../services/planArm.mjs";
 export const EVALS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // EVAL_TASKS_DIR points the runner at another tasks folder, for a task being rewritten while a run uses this one.
 export const TASKS_DIR = process.env.EVAL_TASKS_DIR ? path.resolve(process.env.EVAL_TASKS_DIR) : path.join(EVALS_DIR, "tasks");
-const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory", "hooks", "plan"];
+const CATEGORY_ORDER = ["smoke", "create", "bugfix", "edit-precision", "navigate", "large-output", "instructions", "compaction", "session", "hard", "memory", "hooks", "plan", "delegation"];
 // Categories a default run leaves out and a run with --category runs: the plan tier (task-3158)
-// is measured on its own, so the 61 task suite stays the same 61 tasks.
-const OWN_RUN_CATEGORIES = ["plan"];
+// is measured on its own, so the 61 task suite stays the same 61 tasks. The delegation tier of the
+// sub agents work (task-3430) is measured on its own too.
+const OWN_RUN_CATEGORIES = ["plan", "delegation"];
 
 /**
  * Loads every task, sorted by category order and then by id.

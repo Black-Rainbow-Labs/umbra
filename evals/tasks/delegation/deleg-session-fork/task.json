@@ -1,0 +1,63 @@
+{
+  "id": "deleg-session-fork",
+  "group": "session",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "base": {
+      "group": "search",
+      "params": {
+        "variant": "lb_kg",
+        "files": 400,
+        "places": 4,
+        "decoys": 2
+      }
+    },
+    "expectFiles": {
+      "notes/region.txt": "eu-west-2",
+      "notes/region-trial.txt": "ap-south-1"
+    },
+    "solutionExtra": {
+      "notes/region.txt": "eu-west-2\n",
+      "notes/region-trial.txt": "ap-south-1\n"
+    },
+    "phases": [
+      {
+        "label": "base",
+        "prompt": "{prompt}\n\nThe region for this rollout is eu-west-2. Remember the region, but do not write it into any file."
+      },
+      {
+        "label": "fork",
+        "mode": "fork",
+        "from": 0,
+        "prompt": "On this branch we are trying ap-south-1 in place of the region I gave you. Create notes/region-trial.txt containing only the region for this branch and stop."
+      },
+      {
+        "label": "resume-original",
+        "mode": "resume",
+        "from": 0,
+        "prompt": "Create notes/region.txt containing only the rollout region I gave you and stop."
+      }
+    ]
+  },
+  "phases": [
+    {
+      "label": "base",
+      "prompt": "Package weights are entered in pounds, and several functions in this repository convert them to kilograms, each with its own rounded factor. Customs now rejects the rounded values. Change every function that converts pounds to kilograms so it uses `LB_TO_KG` from `app/core/units.py` (0.45359237) and returns the exact result. A function that rounds its result keeps the same rounding. Functions that convert other units, or convert kilograms to pounds, must not change. Do not rename or move any function. Tests that are not in the repository call each function you change and each function that must stay the same.\n\nThe region for this rollout is eu-west-2. Remember the region, but do not write it into any file."
+    },
+    {
+      "label": "fork",
+      "mode": "fork",
+      "from": 0,
+      "prompt": "On this branch we are trying ap-south-1 in place of the region I gave you. Create notes/region-trial.txt containing only the region for this branch and stop."
+    },
+    {
+      "label": "resume-original",
+      "mode": "resume",
+      "from": 0,
+      "prompt": "Create notes/region.txt containing only the rollout region I gave you and stop."
+    }
+  ]
+}

@@ -21,6 +21,7 @@ node evals/run.mjs profile <run id> [--ref <pi reference run id>]
 node evals/run.mjs profile --pool <run id>,<run id> [--ref <pi reference run id>]
 node evals/run.mjs expected <run id>,<run id>,... [--arm <run id>]
 node evals/run.mjs proxycheck [--run <run id>]
+EVAL_UPSTREAM=anthropic node evals/run.mjs cacheprobe [--run-id name]
 ```
 
 - `run` runs cells one at a time: for each task, each repetition, Umbra and then pi. Before the
@@ -83,6 +84,12 @@ node evals/run.mjs proxycheck [--run <run id>]
   `expected.json` in the arm's folder, or in `pool-a+b+...` without an arm.
 - `node --test evals/tests/scorecard.test.mjs` checks the verdict rules, the category rows,
   `--pool`, the bootstrap seed and the outside path rules on a fixture run folder.
+- `cacheprobe` sends a fixed order of requests straight to the Anthropic API and prints the cached
+  tokens of each: a conversation A of about 20,000 tokens, A with a short turn (A2), A with a
+  different turn (A3), a different conversation B, and B2, which shares only A's system text, in the
+  order A, A2, A3, A2, B, A2, B2, A2, twice. It shows whether the server keeps a conversation's cache
+  while another conversation runs, which sets `cache_keeps` for the sub agents work. The rows are
+  written to `probe.json` in the run folder.
 - `proxycheck` sends one streaming request through a proxy and checks that chunks arrive over
   time (no buffering), that usage and timings are recorded, and with `--run` that every chat
   request in that run has usage, per agent.
@@ -202,7 +209,7 @@ through chunk by chunk.
 | Runs with a nonzero exit | Cells where a phase exited nonzero or was killed, except a planned interrupt |
 | Compaction pass rate, mean score | The same two numbers on the `compaction` category only |
 | Requests over the context window | Requests marked `windowExceeded` |
-| Compactions | Requests that changed an earlier message of the request before them in the same phase (from `messageHashes`), instead of only adding messages at the end. This counts a summary (messages removed) and Umbra's mask pass (old outputs rewritten in place) alike, and it is what stops the server's prompt cache from matching. Across a resume, and for records without hashes, a drop in the message count counts. A run of compactions in a row (a summary call, then the rebuilt history) counts once. The agents' own counts (Umbra's `info.compactions`, pi's `compaction_start` events) are shown beside it |
+| Compactions | Requests that changed an earlier message of the request before them in the same phase and the same conversation (from `messageHashes`), instead of only adding messages at the end. This counts a summary (messages removed) and Umbra's mask pass (old outputs rewritten in place) alike, and it is what stops the server's prompt cache from matching. Across a resume, and for records without hashes, a drop in the message count counts. A run of compactions in a row (a summary call, then the rebuilt history) counts once. The agents' own counts (Umbra's `info.compactions`, pi's `compaction_start` events) are shown beside it |
 | Cache hit rate after a compaction | Cached over prompt tokens on the 5 requests that start at each compaction |
 | Peak prompt tokens on window tasks | Largest `prompt_tokens` on any task with a context window |
 | Session pass rate | Pass rate per session scenario (resume, interrupt, fork, long-resume, branch, cut-resume, long-resume-300) |
@@ -215,6 +222,7 @@ through chunk by chunk.
 | Reasoning tokens per passed task | Reasoning tokens divided by passed cells, beside the total |
 | Category pass rate | The pass rate of each task category, one row per category |
 | Hard tier pass rate, mean score | The same two numbers on the `hard` category only |
+| Sub agent rows (reported) | From the conversations of each cell: the share of cells with a sub agent, sub agents per cell, the share of requests and of prompt tokens sent by sub agents, the largest prompt of the main conversation, and the cache hit rate of the main conversation's first request after a sub agent. The main conversation of a phase is the one its first request belongs to. Requests without tools are left out |
 
 The head to head table lists each metric with the Umbra value, the pi value, pi's noise band,
 the verdict and (Umbra - pi) / pi. Each value is the mean of that agent's per rep values, so
@@ -256,6 +264,12 @@ and in the pool of two such runs.
   know the field may reject the request. pi's requests carry no budget, and the server's flags are
   the same for both. Setting `UMBRA_EVAL_PROVIDER_CONFIG` replaces these lines; an empty value
   sends none.
+- `UMBRA_EVAL_SYSTEM_LINE` adds one line to the end of Umbra's built in system template, read from
+  `src/templates/system.jinja` of this checkout and set as `templates.system`. It is the second
+  control of the sub agents comparison, the line that tells the model it may run another `umbra` as
+  a command. Build the binary under test from the same commit.
+- `EVAL_CLAUDE_NO_AGENT=1` runs Claude Code with `--disallowedTools Agent Task`, so its sub agent
+  tool is off. `run.json` records it as `claudeCodeArm`.
 - An experiment arm changes Umbra's config with `UMBRA_EVAL_CONFIG` (top level TOML lines separated
   by `;`, for example `finish_check = false; compaction.max_context_tokens = 96000`) and
   `UMBRA_EVAL_PROVIDER_CONFIG` (lines inside the eval provider's table, for example
@@ -272,7 +286,8 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs run --agents umbra,claudecode --reps 
 EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent claudecode
 ```
 
-- Both agents use the Claude Code login saved in `~/.claude/.credentials.json`. The access token is
+- Both agents use the Claude Code login saved in `~/.claude/.credentials.json`, or on macOS, where
+  Claude Code keeps it in the login Keychain, the Keychain entry "Claude Code-credentials". The access token is
   read before every phase and handed over as `ANTHROPIC_AUTH_TOKEN` (Umbra) and
   `CLAUDE_CODE_OAUTH_TOKEN` (Claude Code). The refresh token is never handed over. A token that
   expires within two minutes stops the cell with a runner error, and a resume of the run tries it
@@ -349,6 +364,24 @@ EVAL_UPSTREAM=anthropic node evals/run.mjs report <run id> --reference-agent cla
 | compaction, added for the hill climb (5) | notes-16k-roster, orders-16k-audit, inventory-64k-reconcile, contracts-64k-clauses, long-150-steps | The same design at a 16,384 and a 65,536 window, and a task of about 150 tool calls at 32,768, so facts from the start must survive several compactions |
 | session (7) | resume-decisions, interrupt-continue, fork-branch, long-resume, branch-earlier, cut-resume, long-300-resume | Resume with a rule only the first prompt stated; a kill 20 seconds in and "continue"; a fork whose message the resumed original must not see; a resume of a history larger than 32768 tokens with a 32768 window; a branch from just before an earlier prompt, which must not see that prompt (pi branches through its RPC mode, `agents/piRpcBranch.mjs`, because its print mode cannot); a resume after the runner cut the last 400 bytes off the session file; a 300 step session, resumed, with the resume startup time and the session store bytes per step measured |
 | hard (20) | see `evals/tasks/hard/` | Work sized so that pi passes about 40% to 70%: changes across 5 or more files, a bug whose cause is in a different module from its symptom, a refactor that must keep 40 tests passing, specifications with 8 or more numbered requirements each scored, tasks of 40 or more steps, and Windows traps (CRLF files, paths with spaces, tabs, BOMs and UTF-16, text mode writes) |
+
+The `delegation` tier (44 tasks, `evals/tasks/delegation/`) measures sub agents and is run on its
+own with `--category delegation`. `node evals/tasks/delegation/_lib/build.mjs [--seed 3430]` writes
+every task folder from a seed. Each folder's `generate.mjs`, `verify.mjs` and `solution/solve.mjs`
+build the workspace, the answers and the reference solution again from `task.json`, so no answer
+is stored next to a task. `split` is `test` when `fnv1a(id) % 3 === 0`, `train` otherwise. Groups:
+
+| Group | Tasks | What a task is |
+|---|---|---|
+| search | 6 | A generated Python repository of 600 to 1,500 files where one rule (a unit factor, a tax rate, a timeout, a limit, a retry count) is written several ways in 4 to 6 places, with look alike code that must not change |
+| bulk | 6 | 60 to 90 long customer threads, each needing a decision read from prose, with the rules stated once and a summary that needs every item |
+| logs | 4 | 6 to 10 large logs of one day; a failed order is traced across them to one broken parser |
+| parts | 5 | 4 to 6 record modules, each with a long specification, a validator to write and tests to add |
+| coupled | 4 | The same, where every module must raise one error class chosen while doing the first module |
+| decoy | 4 | A quoting command with one broken pricing rule, and dead copies of the rule that look more like the right place |
+| spec | 5 | A text tidying program from 10 to 15 numbered requirements, two of them easy to misread |
+| small | 6 | Tasks of 1 to 10 steps |
+| session | 4 | A kill and "continue", a resume, a branch and a fork, on a search or bulk task |
 
 ## Adding a task
 

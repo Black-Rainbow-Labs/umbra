@@ -1,0 +1,16 @@
+{
+  "id": "deleg-search-mi-km",
+  "group": "search",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "variant": "mi_km",
+    "files": 4000,
+    "places": 6,
+    "decoys": 4
+  },
+  "contextWindow": 65536,
+  "prompt": "Distances are entered in miles, and several functions in this repository convert them to kilometers, each with its own rounded factor. The new route planner needs exact values. Change every function that converts miles to kilometers so it uses `MI_TO_KM` from `app/core/units.py` (1.609344) and returns the exact result. A function that rounds its result keeps the same rounding. Functions that convert other units, or convert kilometers to miles, must not change. Do not rename or move any function. Tests that are not in the repository call each function you change and each function that must stay the same."
+}

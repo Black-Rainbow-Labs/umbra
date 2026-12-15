@@ -1,0 +1,15 @@
+{
+  "id": "deleg-parts-1",
+  "group": "parts",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 5400,
+  "stepLimit": 450,
+  "params": {
+    "modules": 8,
+    "rules": 8,
+    "noise": 200
+  },
+  "contextWindow": 65536,
+  "prompt": "The library in lib/ has 8 record modules: lib/invoice.py, lib/booking.py, lib/listing.py, lib/shipment.py, lib/ticket.py, lib/asset.py, lib/patient.py, lib/contract.py. Each has a stub `validate(record)`, and each module's rules are in specs/<module>.md. Implement `validate` in every module by its specification, and add tests for each module in tests/test_<module>.py that pass with `python3 -m unittest`. Do the modules one at a time. Tests that are not in the repository check every module."
+}

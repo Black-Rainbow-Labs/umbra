@@ -1,0 +1,12 @@
+{
+  "id": "deleg-small-rename-function",
+  "group": "small",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 600,
+  "stepLimit": 40,
+  "params": {
+    "which": "rename-function"
+  },
+  "prompt": "Rename the function `fetch_data` to `fetch_records` in client.py, and update its one caller in main.py. Nothing else changes."
+}

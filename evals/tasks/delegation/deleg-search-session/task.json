@@ -1,0 +1,16 @@
+{
+  "id": "deleg-search-session",
+  "group": "search",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "variant": "session",
+    "files": 6000,
+    "places": 6,
+    "decoys": 4
+  },
+  "contextWindow": 65536,
+  "prompt": "A signed in session now lasts 45 minutes instead of 30. The new length is `SESSION_TIMEOUT_S` in `app/core/session.py`, in seconds. Several functions in this repository compute when a session or a login ends, each with 30 minutes written its own way. Change each of them to use `SESSION_TIMEOUT_S`, keeping each function's own units and return type. Other durations of 30 minutes, such as cache lifetimes, report windows and autosaves, must not change. Do not rename or move any function. Tests that are not in the repository call each function you change and each function that must stay the same."
+}

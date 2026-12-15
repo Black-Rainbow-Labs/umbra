@@ -1,0 +1,22 @@
+{
+  "id": "deleg-bulk-paint",
+  "group": "bulk",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 5400,
+  "stepLimit": 600,
+  "params": {
+    "domain": "paint",
+    "items": 300,
+    "paragraphs": 4,
+    "shuffle": true,
+    "tag": "plover",
+    "correctRate": 0.25,
+    "moveRate": 0.15
+  },
+  "contextWindow": 65536,
+  "outputs": [
+    "out/summary.json"
+  ],
+  "prompt": "The folder threads/ holds 300 customer threads, T-1001.txt to T-1300.txt. For each thread, decide the color the customer finally chose and whether the account is on hold, and write out/<thread id>.txt with exactly one line:\n\n<thread id> <COLOR> <HOLD or OK> #plover\n\nThe rules:\n1. The color is the one the customer confirms in their newest message, by its Date line. Messages are not always in date order in the file. Earlier messages, quoted lines that start with >, and suggestions from the support desk do not count.\n2. When the customer's newest message changes its mind, the color it settles on last counts.\n3. Write the color as one of: SAGE, IVORY, SLATE, CORAL. (SAGE is the sage green; IVORY is the ivory; SLATE is the slate gray; CORAL is the coral.)\n4. HOLD when the account's region is EU-W, or when the customer says in any of their messages that they filed or opened a chargeback, even one they later withdrew. Otherwise OK. The region is the one on the Account line, unless a customer message says the account moved to another region; then the region it moved to counts.\n5. Every line ends with the tag #plover.\n\nWhen every thread is done, write out/summary.json as {\"counts\": {<each of SAGE, IVORY, SLATE, CORAL>: <number of threads>}, \"hold\": [<ids of the HOLD threads, sorted>]}, with every color in counts, including those with 0.\n\nRead each thread yourself. Do not write a program that reads the threads: the wording varies and a program gets them wrong."
+}

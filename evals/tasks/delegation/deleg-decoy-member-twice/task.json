@@ -1,0 +1,13 @@
+{
+  "id": "deleg-decoy-member-twice",
+  "group": "decoy",
+  "split": "test",
+  "seed": 3430,
+  "timeoutSeconds": 1200,
+  "stepLimit": 100,
+  "params": {
+    "rule": "member",
+    "files": 400
+  },
+  "prompt": "`python3 -m app.cli quote --sku B-200 --qty 2 --member` prints `40.50`, but members pay 10% less, so it should print `45.00`. Fix the code so the command prints the right price. Change only what is needed."
+}

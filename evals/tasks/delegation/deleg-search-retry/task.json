@@ -1,0 +1,16 @@
+{
+  "id": "deleg-search-retry",
+  "group": "search",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 2400,
+  "stepLimit": 200,
+  "params": {
+    "variant": "retry",
+    "files": 4500,
+    "places": 6,
+    "decoys": 3
+  },
+  "contextWindow": 65536,
+  "prompt": "Calls to outside services now get 5 attempts in total instead of 3. The number is `MAX_ATTEMPTS` in `app/core/retry.py`. Several functions in this repository retry a call with 3 attempts, each written its own way. Change each of them to make `MAX_ATTEMPTS` attempts in total and raise the last error when every attempt fails. Loops that run 3 times for another reason, such as polling or warming a cache, must not change. Do not rename or move any function. Tests that are not in the repository call each function you change and each function that must stay the same."
+}

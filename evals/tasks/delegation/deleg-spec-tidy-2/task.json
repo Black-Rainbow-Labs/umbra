@@ -1,0 +1,14 @@
+{
+  "id": "deleg-spec-tidy-2",
+  "group": "spec",
+  "split": "train",
+  "seed": 3430,
+  "timeoutSeconds": 1800,
+  "stepLimit": 150,
+  "params": {
+    "reqs": 12,
+    "cut": 48,
+    "noise": 3
+  },
+  "prompt": "Write tidy.py as SPEC.md describes. Every numbered requirement is checked by tests that are not in the repository. samples/input.txt is an example input."
+}

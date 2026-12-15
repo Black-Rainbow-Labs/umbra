@@ -1,0 +1,12 @@
+{
+  "id": "deleg-small-mean-fix",
+  "group": "small",
+  "split": "test",
+  "seed": 3430,
+  "timeoutSeconds": 600,
+  "stepLimit": 40,
+  "params": {
+    "which": "one-line-fix"
+  },
+  "prompt": "`mean` in stats.py returns 6.0 for [2, 4] instead of 3.0. Fix it."
+}
