@@ -102,6 +102,7 @@ model. Most source files in `src/` also carry unit tests in a `#[cfg(test)]` mod
 | `tests/cli.rs` | `umbra config`, `umbra mcp enable` and `disable`, `umbra models` and `umbra session` |
 | `tests/update.rs` | `umbra update` and the fullscreen update prompt against a fake release on 127.0.0.1. Unix only |
 | `tests/hooks.rs` | The real binary with small Node hook programs and a scripted model: no hooks sends the same requests as before hooks existed, a deny stops only the matching call, feedback, the limit on stop blocks, project hooks that need approval, `--no-hooks`, and a hook that runs past its timeout |
+| `tests/sub_agents.rs` | The `task` tool with a scripted model that answers the session and its sub agents in turn: what an inherited and a fresh sub agent are sent, the result with its cited lines and a missing place, a long report cut and saved, the read only guard, no sub agent inside a sub agent, the step limit, plan mode, a hook that denies a sub agent's command, confirm mode, and Ctrl+C during a sub agent's command followed by `--continue` |
 | `tests/telemetry.rs` | The usage statistics against a collector on 127.0.0.1: every request checked against `docs/telemetry-contract-v2.json`, `app_crash` after a panic, nothing sent when telemetry is off, and the first run notice |
 | `tests/effort.rs` | `--effort` and `/effort` reach the request body in the field the model's maker reads |
 | `tests/memory.rs` | The inject step, the store, `/remember` and `/forget`, the extract step, and that memory off changes nothing |

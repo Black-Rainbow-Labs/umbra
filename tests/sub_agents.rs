@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{read_trajectory, recorded_requests, replay_model, run_umbra_with, slash, text, Scratch};
+use common::{read_trajectory, recorded_requests, replay_model, run_umbra_with, slash, text, Running, Scratch};
 use serde_json::{json, Value};
 
 /// Runs one session with sub agents on and returns the recorded requests and the trajectory.
@@ -181,4 +181,134 @@ fn a_bad_call_is_refused_with_the_reason() {
     let (requests, _, output) = run(&s, replies, "", &[]);
     assert_eq!(requests.len(), 2, "no sub agent started: {output}");
     assert!(last_text(&requests[1]).contains("Unknown argument 'instructions': put the instructions in `prompt`."));
+}
+
+#[test]
+fn a_report_gets_the_cited_lines_and_a_missing_place_is_named() {
+    let s = Scratch::new("sub-excerpts");
+    let replies = json!([task_call("explore", "Find where the retry cap is written and report the place."), "The cap is at notes.txt:2, in notes.txt:1-3. Also gone.txt:4 and notes.txt:9.", "Done."]);
+    let (requests, _, output) = run(&s, replies, "context = \"fresh\"", &[]);
+    assert_eq!(requests.len(), 3, "{output}");
+    let result = last_text(&requests[2]);
+    assert!(result.contains("excerpts (copied from the files by Umbra):"), "{result}");
+    assert!(result.contains("--- notes.txt:2\nretry cap 5\n"), "the excerpt equals the file's line: {result}");
+    assert!(result.contains("--- notes.txt:1-3\none\nretry cap 5\nthree\n"), "{result}");
+    assert!(result.contains("not found: gone.txt:4 (no such file)"), "{result}");
+    assert!(result.contains("not found: notes.txt:9 (the file has 3 lines)"), "{result}");
+}
+
+#[test]
+fn a_long_report_is_cut_and_saved_whole() {
+    let s = Scratch::new("sub-long");
+    let long = format!("The cap is at notes.txt:2. {}", "More detail about the search. ".repeat(40));
+    let replies = json!([task_call("explore", "Find where the retry cap is written and report the place."), long.clone(), "Done."]);
+    let (requests, _, output) = run(&s, replies, "context = \"fresh\"\nreport_chars = 300", &[]);
+    assert_eq!(requests.len(), 3, "{output}");
+    let result = last_text(&requests[2]);
+    assert!(result.contains("characters of the report left out"), "{result}");
+    let path = result.split("(the whole report is in ").nth(1).and_then(|rest| rest.split(')').next()).unwrap_or_else(|| panic!("no saved path: {result}"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), long.trim(), "the saved file holds the whole report");
+}
+
+#[test]
+fn plan_mode_refuses_general_and_runs_explore() {
+    let s = Scratch::new("sub-plan");
+    let replies = json!([
+        task_call("general", "Change the retry cap in notes.txt to 7 and check it."),
+        task_call("explore", "Find where the retry cap is written and report the place."),
+        "It is at notes.txt:2.",
+        "Plan: change notes.txt:2 to cap 7, then check it."
+    ]);
+    let (requests, _, output) = run(&s, replies, "", &["--plan-only"]);
+    assert_eq!(requests.len(), 4, "{output}");
+    assert!(last_text(&requests[1]).contains("Refused while planning. The general agent changes files"), "{}", last_text(&requests[1]));
+    assert!(last_text(&requests[3]).starts_with("sub agent: explore"), "{}", last_text(&requests[3]));
+    assert_eq!(std::fs::read_to_string(s.path("work").join("notes.txt")).unwrap(), "one\nretry cap 5\nthree\n");
+}
+
+/// A hook program that logs its input and denies every call.
+const DENY_HOOK: &str = r#"
+import { appendFileSync, readFileSync } from "node:fs";
+appendFileSync(process.argv[2], readFileSync(0, "utf8").trim() + "\n");
+console.log(JSON.stringify({ decision: "deny", reason: "no commands in a sub task" }));
+"#;
+
+#[test]
+fn a_hook_denies_a_child_command_and_its_payload_names_the_agent() {
+    let s = Scratch::new("sub-hook");
+    let program = slash(&s.write("hook.mjs", DENY_HOOK));
+    let log = s.path("hook-log.jsonl");
+    let hook = format!("context = \"fresh\"\n\n[[hooks.pre_tool_use]]\nname = \"deny child\"\ntool = \"bash\"\nrun = [\"node\", \"{program}\", \"{}\"]\n", slash(&log));
+    let replies = json!([task_call("explore", "Find where the retry cap is written and report the place."), bash("cat notes.txt"), "Could not read it.", "Done."]);
+    let (requests, _, output) = run(&s, replies, &hook, &[]);
+    assert_eq!(requests.len(), 4, "{output}");
+    assert!(last_text(&requests[2]).contains("no commands in a sub task"), "the child's model reads the reason: {}", last_text(&requests[2]));
+    let payload: Value = serde_json::from_str(std::fs::read_to_string(&log).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!(payload["agent"]["name"], "explore", "{payload}");
+}
+
+#[test]
+fn ctrl_c_during_a_child_command_ends_the_child_and_the_session_resumes() {
+    let s = Scratch::new("sub-interrupt");
+    let model = replay_model(&s, "script.json", &json!([task_call("general", "Change the retry cap in notes.txt to 7 and check it."), bash("sleep 30 && echo late > late.txt"), "never", "never"]));
+    let config = s.write("config.toml", "[agents]\nenabled = true\n");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("notes.txt"), "one\nretry cap 5\nthree\n").unwrap();
+    let traj = s.path("run.traj.json");
+    let args = ["-m", model.as_str(), "-y", "--no-mcp", "--no-memory", "-c", &slash(&config), "--cwd", &slash(&work), "-o", &slash(&traj), "--exit-immediately", "find the retry cap"];
+    let running = Running::start(&s.path("home"), &args, &[]);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    if !running.ctrl_c() {
+        eprintln!("skipped: this machine cannot send a console event");
+        return;
+    }
+    let output = running.finish(std::time::Duration::from_secs(15));
+    assert_eq!(output.status.code(), Some(130), "{}", text(&output));
+    assert!(!work.join("late.txt").exists(), "the child's command was stopped");
+    let trajectory = read_trajectory(&traj);
+    assert_eq!(trajectory["info"]["sub_agents"][0]["status"], "interrupted", "{}", trajectory["info"]["sub_agents"]);
+    let messages = trajectory["messages"].as_array().unwrap();
+    let calls = messages.iter().filter(|m| m["role"] == "assistant").flat_map(|m| m["tool_calls"].as_array().cloned().unwrap_or_default()).count();
+    let results = messages.iter().filter(|m| m["role"] == "tool").count();
+    assert_eq!(calls, results, "every tool call has a result: {messages:?}");
+    let next = replay_model(&s, "next.json", &json!(["Resumed."]));
+    let resumed = run_umbra_with(&s.path("home"), &["-m", &next, "-y", "--no-mcp", "--no-memory", "-c", &slash(&config), "--continue", "--cwd", &slash(&work), "carry on"], &[], "");
+    assert_eq!(resumed.status.code(), Some(0), "{}", text(&resumed));
+}
+
+/// Waits until the record holds at least `count` requests, then half a second more so the
+/// question that follows is on the screen before a line is typed.
+/// @param record - the record file
+/// @param count - the number of requests
+fn wait_for_requests(record: &std::path::Path, count: usize) {
+    let started = std::time::Instant::now();
+    while recorded_requests(record).len() < count && started.elapsed() < std::time::Duration::from_secs(20) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+}
+
+#[test]
+fn in_confirm_mode_a_child_command_asks_and_a_typed_reason_reaches_the_child() {
+    let s = Scratch::new("sub-confirm");
+    let model = replay_model(&s, "script.json", &json!([task_call("explore", "Find where the retry cap is written and report the place."), bash("cat notes.txt"), "It is at notes.txt:2.", "Done."]));
+    let config = s.write("config.toml", "[agents]\nenabled = true\ncontext = \"fresh\"\n");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("notes.txt"), "one\nretry cap 5\nthree\n").unwrap();
+    let record = s.path("record.jsonl");
+    let envs = [("UMBRA_FORCE_INTERACTIVE", "1"), ("UMBRA_REPLAY_RECORD", &slash(&record) as &str)];
+    let args = ["-m", model.as_str(), "--mode", "confirm", "--no-mcp", "--no-memory", "-c", &slash(&config), "--cwd", &slash(&work), "find the retry cap"];
+    let mut running = Running::start(&s.path("home"), &args, &envs);
+    wait_for_requests(&record, 1);
+    running.type_line("");
+    wait_for_requests(&record, 2);
+    running.type_line("use grep instead");
+    let output = running.finish(std::time::Duration::from_secs(30));
+    let requests = recorded_requests(&record);
+    let lasts: Vec<String> = requests.iter().map(last_text).collect();
+    assert_eq!(requests.len(), 4, "{}\n{lasts:#?}", text(&output));
+    let child_second = last_text(&requests[2]);
+    assert!(child_second.contains("The user rejected your commands with the following message: use grep instead"), "{child_second}");
 }
