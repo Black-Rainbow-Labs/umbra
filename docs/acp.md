@@ -339,7 +339,8 @@ send the whole text again after the pieces. White space at the end of a piece is
 piece. These are two pieces of one reply:
 
 ```text
-@@EXAMPLE@@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"1798260976027","update":{"content":{"text":"Sunlight","type":"text"},"sessionUpdate":"agent_message_chunk"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"1798260976027","update":{"content":{"text":" entering","type":"text"},"sessionUpdate":"agent_message_chunk"}}}
 ```
 
 Umbra drops a reply that has already sent text in three cases, and asks the model again:
