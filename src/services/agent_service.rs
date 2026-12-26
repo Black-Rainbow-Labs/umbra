@@ -23,7 +23,7 @@ use super::compaction_service::{apply_mask, budget_for, mark_kept_first, Budget,
 use super::change_summary_service::{non_ascii_runs, Snapshot};
 use super::plan_guard_service;
 use super::plan_service::{self, PLAN_MESSAGE_TYPE};
-use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit};
+use super::edit_tool_service::{edit_spec, edit_tool, is_edit, run_edit, EDIT_TOOL_NAME};
 use super::environment::{submission_from, Environment};
 use super::finish_check_service::{is_code_path, FinishCheck};
 use super::output_spill_service::{outputs_dir, spill_long_output};
@@ -32,7 +32,7 @@ use super::interaction_service::{show_assistant, show_event, show_observation, s
 use super::session_service::ResumedSession;
 use super::workspace_guard_service::{GuardMode, GuardState, WorkspaceGuard};
 use super::task_tool_service::{choose_context, is_task, task_spec, task_tool, NOT_IN_CHILD};
-use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool, BUILTIN_SERVER};
+use super::tool_search_service::{describe_found, is_tool_search, max_results, search_tools, should_defer, tool_search_spec, tool_search_tool, BUILTIN_SERVER, TOOL_SEARCH_NAME};
 use super::mcp::McpManager;
 use super::telemetry;
 use super::memory::note_service::Origin;
@@ -268,7 +268,7 @@ impl Agent {
         let window = resolve_window(&parts.config.compaction, parts.provider.as_mut());
         let mcp_tokens = estimate_tools_tokens(&tool_specs(&mcp_tools)[1..]);
         let mcp = &parts.config.mcp;
-        let deferred = !mcp_tools.is_empty() && should_defer(mcp.defer_tools, mcp_tokens, window, mcp.defer_ratio);
+        let deferred = !mcp_tools.is_empty() && parts.config.tools.offers(TOOL_SEARCH_NAME) && should_defer(mcp.defer_tools, mcp_tokens, window, mcp.defer_ratio);
         let compaction = CompactionState { window: Some(window), ..Default::default() };
         let requirements = parts.config.requirement_check == "message";
         let short_turn = parts.config.requirement_check == "short";
@@ -287,7 +287,8 @@ impl Agent {
     }
 
     /// Builds the tools sent with each request: `bash`, then every MCP tool, or with deferral
-    /// `bash`, `tool_search` and only the MCP tools loaded so far. Text mode sends no tools.
+    /// `bash`, `tool_search` and only the MCP tools loaded so far. Text mode sends no tools. The
+    /// built in tools named in `tools.disabled` are left out.
     fn rebuild_tools(&mut self) {
         if self.child.is_some() {
             return;
@@ -315,14 +316,16 @@ impl Agent {
         if let Some(bash) = self.tools.first_mut().filter(|t| t.name == "bash" && claude_reply) {
             bash.description = claude_bash_description(self.parts.environment.describe()["persistent_shell"].as_bool().unwrap_or(false));
         }
+        let choice = &self.parts.config.tools;
+        self.tools.retain(|tool| choice.offers(&tool.name));
         self.compaction.tools_tokens = estimate_tools_tokens(&self.tools);
     }
 
     /// Returns true when the `edit` tool is offered: tool mode, the local environment, and the
-    /// `edit_tool` setting on.
+    /// `edit_tool` setting on, and `tools.disabled` does not name it.
     fn edit_tool_on(&self) -> bool {
         let config = &self.parts.config;
-        config.edit_tool && config.action_format == ActionFormat::Tools && config.environment.kind == "local"
+        config.edit_tool && config.tools.offers(EDIT_TOOL_NAME) && config.action_format == ActionFormat::Tools && config.environment.kind == "local"
     }
 
     /// Reads the tools again when an MCP server became ready, failed or was turned on or off since
@@ -352,7 +355,7 @@ impl Agent {
         let window = self.context_window();
         let mcp = &self.parts.config.mcp;
         let tokens = estimate_tools_tokens(&tool_specs(&tools)[1..]);
-        self.deferred = !tools.is_empty() && should_defer(mcp.defer_tools, tokens, window, mcp.defer_ratio);
+        self.deferred = !tools.is_empty() && self.parts.config.tools.offers(TOOL_SEARCH_NAME) && should_defer(mcp.defer_tools, tokens, window, mcp.defer_ratio);
         self.mcp_tools = tools;
         self.rebuild_tools();
         self.compaction.reported = None;
@@ -430,6 +433,7 @@ impl Agent {
         next.templates = old.templates.clone();
         next.environment = old.environment.clone();
         next.mcp = old.mcp.clone();
+        next.tools = old.tools.clone();
         next.mcp_servers = old.mcp_servers.clone();
         next.sources = old.sources.clone();
         next.instructions = old.instructions.clone();
@@ -610,6 +614,7 @@ impl Agent {
         if self.task_tool_on() {
             tools.push(task_tool());
         }
+        tools.retain(|tool| tool.server != BUILTIN_SERVER || self.parts.config.tools.offers(&tool.name));
         tools
     }
 
@@ -1247,7 +1252,9 @@ impl Agent {
         self.parts.provider.set_reply_kind(kind);
         self.parts.provider.set_files_changed(self.changed_in_turn);
         self.finish_check.count_request();
-        let response = self.parts.provider.complete(&self.messages, &self.tools)?;
+        let events = &mut self.parts.events;
+        events.reply_started();
+        let response = self.parts.provider.complete_streaming(&self.messages, &self.tools, &mut |delta| events.reply_delta(&delta))?;
         let usage = &response.usage;
         let tokens = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
         self.compaction.reported = (tokens > 0).then_some(ReportedSize { tokens, messages: sent });
@@ -1510,6 +1517,9 @@ impl Agent {
     fn parse_actions(&self, response: &ModelResponse) -> Result<Parsed, String> {
         let finish = self.parts.config.finish;
         let tools = self.callable_tools();
+        if !self.parts.config.tools.offers("bash") && response.tool_calls.iter().any(|call| call.name == "bash") {
+            return Err("Unknown tool 'bash'. This session has no shell.".into());
+        }
         match self.parts.config.action_format {
             ActionFormat::Tools => match parse_tool_reply(response, &tools, finish) {
                 Ok(Parsed::Reply) if self.parts.config.text_tool_call_check && has_text_tool_call(&response.content) => Err(TEXT_TOOL_CALL_ERROR.into()),
@@ -1768,6 +1778,7 @@ impl Agent {
         self.messages.push(Message::user(REPLY_LIMIT_TEXT).with_extra(json!({ "interrupt_type": "ReplyLimit" })));
         self.cut_resend = true;
         show_event(Tone::Info, "↺", "the reply reached the reply limit; asked the model to act now");
+        self.parts.events.reply_dropped("the reply reached the reply limit; asked the model to act now");
         Step::Continue
     }
 
@@ -2051,6 +2062,7 @@ impl Agent {
         vars["action_format"] = json!(self.parts.config.action_format);
         vars["finish"] = json!(self.parts.config.finish);
         vars["edit_tool"] = json!(self.edit_tool_on());
+        vars["bash_tool"] = json!(self.parts.config.tools.offers("bash"));
         vars["requirement_check"] = json!(self.parts.config.requirement_check);
         vars["batch_commands"] = json!(self.parts.config.batch_commands && self.parts.config.action_format == ActionFormat::Tools);
         vars["windows_temp_note"] = json!(self.parts.config.windows_temp_note);

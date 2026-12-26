@@ -4,10 +4,12 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{recorded_requests, replay_model, slash, umbra_command, Scratch};
@@ -518,5 +520,256 @@ fn plan_mode_plans_without_writing_asks_for_approval_and_then_does_the_work() {
     let requests = recorded_requests(&record);
     let texts: Vec<String> = requests[2]["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect();
     assert!(texts.iter().any(|t| t.starts_with("You are still planning")), "the second prompt revised the plan: {texts:?}");
+    editor.finish();
+}
+
+/// One scripted HTTP answer of the streaming model server.
+#[derive(Clone)]
+struct Streamed {
+    /// The body, piece by piece, with the wait before each one in milliseconds.
+    pieces: Vec<(u64, String)>,
+    /// `application/json` for a reply that is not streamed.
+    content_type: &'static str,
+}
+
+/// An event stream answer: each payload is sent as one `data:` line after `wait_ms`.
+/// @param wait_ms - the wait before each payload
+/// @param payloads - the payloads
+fn events(wait_ms: u64, payloads: &[Value]) -> Streamed {
+    Streamed { pieces: payloads.iter().map(|p| (wait_ms, format!("data: {p}\n\n"))).collect(), content_type: "text/event-stream" }
+}
+
+/// A Chat Completions chunk with one delta.
+/// @param delta - the delta
+fn chunk(delta: Value) -> Value {
+    json!({ "choices": [{ "index": 0, "delta": delta, "finish_reason": null }] })
+}
+
+/// The last Chat Completions chunk.
+/// @param reason - the finish reason
+fn chunk_end(reason: &str) -> Value {
+    json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": reason }], "usage": { "prompt_tokens": 5, "completion_tokens": 5 } })
+}
+
+/// Reads one HTTP request and returns its first line.
+/// @param stream - the connection
+fn read_http(stream: &TcpStream) -> Option<String> {
+    let mut reader = BufReader::new(stream);
+    let mut first = String::new();
+    reader.read_line(&mut first).ok()?;
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).ok()?;
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap_or(0);
+        }
+    }
+    reader.read_exact(&mut vec![0; length]).ok()?;
+    Some(first)
+}
+
+/// Starts a model server that gives the scripted answers in order. Returns its address and the
+/// list of times at which the client closed a connection before its answer was complete.
+/// @param answers - the answers
+fn streaming_server(answers: Vec<Streamed>) -> (String, Arc<Mutex<Vec<Instant>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let closed = Arc::new(Mutex::new(Vec::new()));
+    let noted = closed.clone();
+    std::thread::spawn(move || {
+        let mut answers = answers.into_iter();
+        for mut stream in listener.incoming().flatten() {
+            let Some(first) = read_http(&stream) else { continue };
+            if !first.starts_with("POST") {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            }
+            let Some(answer) = answers.next() else { return };
+            let _ = stream.set_nodelay(true);
+            let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nConnection: close\r\n\r\n", answer.content_type).as_bytes());
+            for (wait, piece) in answer.pieces {
+                std::thread::sleep(Duration::from_millis(wait));
+                if stream.write_all(piece.as_bytes()).is_err() {
+                    noted.lock().unwrap().push(Instant::now());
+                    break;
+                }
+            }
+        }
+    });
+    (url, closed)
+}
+
+/// Starts an editor on a provider that points at the streaming server, in yolo mode, and opens a
+/// session. The session title request is off, so the server sees only the turn's requests.
+/// @param s - the scratch folder
+/// @param provider - the provider table's lines
+fn streaming_editor(s: &Scratch, provider: &str) -> (Editor, String) {
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    s.write("home/.umbra/config.toml", &format!("[sessions]\nauto_title = false\n[providers.scripted]\nmax_retries = 2\n{provider}\n"));
+    let mut editor = Editor::start(&s.path("home"), &["-m", "scripted/m", "--yolo"], &[]);
+    editor.initialize();
+    let session = editor.new_session(&work);
+    (editor, session)
+}
+
+/// The texts of the updates of one kind.
+/// @param editor - the editor
+/// @param kind - `agent_message_chunk` or `agent_thought_chunk`
+fn texts(editor: &Editor, kind: &str) -> Vec<String> {
+    editor.updates_of(kind).iter().map(|u| u["content"]["text"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_streamed_reply_is_sent_piece_by_piece_and_only_once() {
+    let s = Scratch::new("acp-stream");
+    let call = json!({ "tool_calls": [{ "index": 0, "id": "c1", "function": { "name": "bash", "arguments": "{\"command\":\"echo hi\"}" } }] });
+    let first = events(5, &[chunk(json!({ "reasoning_content": "Let me" })), chunk(json!({ "reasoning_content": " look." })), chunk(json!({ "content": "\n\nI will" })), chunk(json!({ "content": " look.\n" })), chunk(call), chunk_end("tool_calls")]);
+    let second = events(150, &[chunk(json!({ "content": "It" })), chunk(json!({ "content": " says" })), chunk(json!({ "content": " hi." })), chunk_end("stop")]);
+    let (url, _) = streaming_server(vec![first, second]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nbase_url = \"{url}/v1\""));
+    let id = editor.ask("session/prompt", prompt(&session, "what does it say?"));
+    let mut first_piece = None;
+    while first_piece.is_none() {
+        let message = editor.read(Duration::from_secs(30));
+        if message["params"]["update"]["content"]["text"] == "It" {
+            first_piece = Some(Instant::now());
+        }
+        editor.updates.push(message);
+    }
+    let answer = editor.answer_of(id, |_| json!({}));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    assert!(first_piece.unwrap().elapsed() > Duration::from_millis(250), "the first piece came before the reply was complete");
+    assert_eq!(texts(&editor, "agent_thought_chunk"), vec!["Let me", " look."]);
+    assert_eq!(texts(&editor, "agent_message_chunk"), vec!["I will", " look.", "It", " says", " hi."]);
+    assert_eq!(editor.updates_of("tool_call").len(), 1);
+    editor.finish();
+}
+
+#[test]
+fn an_anthropic_reply_is_sent_piece_by_piece() {
+    let s = Scratch::new("acp-stream-anthropic");
+    let answer = events(5, &[
+        json!({ "type": "message_start", "message": { "id": "m1", "role": "assistant", "usage": { "input_tokens": 1 } } }),
+        json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "", "signature": "" } }),
+        json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": "Easy." } }),
+        json!({ "type": "content_block_stop", "index": 0 }),
+        json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "text", "text": "" } }),
+        json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "Hello" } }),
+        json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": " there." } }),
+        json!({ "type": "content_block_stop", "index": 1 }),
+        json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" }, "usage": { "output_tokens": 9 } }),
+        json!({ "type": "message_stop" }),
+    ]);
+    let (url, _) = streaming_server(vec![answer]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"anthropic\"\nbase_url = \"{url}\"\nauth = \"api_key\"\napi_key = \"test\""));
+    let answer = editor.call("session/prompt", prompt(&session, "hello"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    assert_eq!(texts(&editor, "agent_thought_chunk"), vec!["Easy."]);
+    assert_eq!(texts(&editor, "agent_message_chunk"), vec!["Hello", " there."]);
+    editor.finish();
+}
+
+#[test]
+fn a_provider_that_does_not_stream_sends_the_reply_as_one_chunk() {
+    let s = Scratch::new("acp-no-stream");
+    let whole = json!({ "choices": [{ "message": { "role": "assistant", "reasoning_content": "Hm.", "content": "All of it at once." }, "finish_reason": "stop" }] });
+    let (url, _) = streaming_server(vec![Streamed { pieces: vec![(0, whole.to_string())], content_type: "application/json" }]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nstream = false\nbase_url = \"{url}/v1\""));
+    let answer = editor.call("session/prompt", prompt(&session, "hello"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    assert_eq!(texts(&editor, "agent_message_chunk"), vec!["All of it at once."]);
+    assert!(texts(&editor, "agent_thought_chunk").is_empty());
+    editor.finish();
+}
+
+#[test]
+fn a_reply_that_breaks_part_way_is_said_to_be_dropped_before_it_starts_again() {
+    let s = Scratch::new("acp-stream-broken");
+    let broken = events(5, &[chunk(json!({ "content": "The answer" })), json!({ "error": { "message": "out of slots" } })]);
+    let good = events(5, &[chunk(json!({ "content": "The answer is 4." })), chunk_end("stop")]);
+    let (url, _) = streaming_server(vec![broken, good]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nbase_url = \"{url}/v1\""));
+    let answer = editor.call("session/prompt", prompt(&session, "what is 2 + 2?"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    let shown: Vec<String> = editor.updates.iter().map(|u| u["params"]["update"].clone()).filter(|u| u["sessionUpdate"] == "agent_message_chunk" || u["sessionUpdate"] == "agent_thought_chunk").map(|u| u["content"]["text"].as_str().unwrap().to_string()).collect();
+    assert_eq!(shown, vec!["The answer", "reply dropped: the model call failed part way; the reply starts again", "The answer is 4."]);
+    editor.finish();
+}
+
+#[test]
+fn cancel_during_a_streamed_reply_stops_the_pieces_and_closes_the_request() {
+    let s = Scratch::new("acp-stream-cancel");
+    let endless: Vec<Value> = (0..1500).map(|n| chunk(json!({ "content": format!(" word{n}") }))).collect();
+    let after = events(5, &[chunk(json!({ "content": "Yes?" })), chunk_end("stop")]);
+    let (url, closed) = streaming_server(vec![events(20, &endless), after]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nbase_url = \"{url}/v1\""));
+    let id = editor.ask("session/prompt", prompt(&session, "count"));
+    while editor.updates_of("agent_message_chunk").len() < 5 {
+        let message = editor.read(Duration::from_secs(30));
+        editor.updates.push(message);
+    }
+    let cancelled = Instant::now();
+    editor.send(&json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": session } }));
+    let answer = editor.answer_of(id, |_| json!({}));
+    let took = cancelled.elapsed();
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer}");
+    assert!(took < Duration::from_secs(1), "the prompt was answered {took:?} after the cancel");
+    let count = editor.updates_of("agent_message_chunk").len();
+    std::thread::sleep(Duration::from_millis(500));
+    let at = *closed.lock().unwrap().first().expect("the model request was closed");
+    assert!(at.saturating_duration_since(cancelled) < Duration::from_secs(1), "the request stayed open");
+    let answer = editor.call("session/prompt", prompt(&session, "are you there?"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    let all = texts(&editor, "agent_message_chunk");
+    assert_eq!(&all[count..], ["Yes?"], "no piece of the cancelled reply came after its answer");
+    editor.finish();
+}
+
+#[test]
+fn disabled_tools_are_not_offered_and_mcp_tools_still_ask_and_run() {
+    let s = Scratch::new("acp-disabled-tools");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let record = s.path("requests.jsonl");
+    let tool = json!({ "content": "", "tool_calls": [{ "name": "mcp__fake__echo", "arguments": { "text": "hello" } }] });
+    let model = replay_model(&s, "disabled.json", &json!([run("", "printf x > made.txt"), tool, "It said hello."]));
+    let config = s.write("tools.toml", "[tools]\ndisabled = [\"bash\", \"edit\"]\n");
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "-c", &slash(&config)], &[("UMBRA_REPLAY_RECORD", &slash(&record))]);
+    editor.initialize();
+    let exe = slash(&std::env::current_exe().unwrap());
+    let server = json!({ "name": "fake", "command": exe, "args": ["fake_mcp_server", "--exact", "--nocapture", "--test-threads", "1"], "env": [{ "name": "UMBRA_FAKE_MCP", "value": "1" }] });
+    let opened = editor.call("session/new", json!({ "cwd": slash(&work), "mcpServers": [server] }));
+    let session = opened["result"]["sessionId"].as_str().unwrap_or_else(|| panic!("no session: {opened}")).to_string();
+    let id = editor.ask("session/prompt", prompt(&session, "echo hello"));
+    let answer = editor.answer_of(id, |_| json!({ "outcome": { "outcome": "selected", "optionId": "allow" } }));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    assert_eq!(editor.asked.len(), 1, "only the MCP call was asked about: {:?}", editor.asked);
+    assert_eq!(editor.asked[0]["method"], "session/request_permission");
+    assert_eq!(editor.asked[0]["params"]["toolCall"]["title"], "fake.echo");
+    assert!(!work.join("made.txt").exists(), "the bash call did not run");
+    let done = editor.updates_of("tool_call_update").into_iter().find(|u| u["status"] == "completed").expect("the MCP call finished");
+    assert!(done["rawOutput"]["output"].as_str().unwrap().contains("echo: hello"), "{done}");
+    let requests = recorded_requests(&record);
+    assert_eq!(requests[0]["tools"], json!(["mcp__fake__echo"]));
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("This session has no shell") && !system.contains("bash"), "{system}");
+    assert!(requests[1]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().contains("Unknown tool 'bash'"));
+    editor.finish();
+}
+
+#[test]
+fn a_name_that_is_not_a_built_in_tool_is_refused() {
+    let s = Scratch::new("acp-disabled-unknown");
+    let model = replay_model(&s, "none.json", &json!(["Hi."]));
+    let config = s.write("tools.toml", "[tools]\ndisabled = [\"shell\"]\n");
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "-c", &slash(&config)], &[]);
+    editor.initialize();
+    let answer = editor.call("session/new", json!({ "cwd": slash(&s.path("")), "mcpServers": [] }));
+    assert!(answer["error"]["message"].as_str().unwrap().contains("tools.disabled names 'shell'"), "{answer}");
     editor.finish();
 }

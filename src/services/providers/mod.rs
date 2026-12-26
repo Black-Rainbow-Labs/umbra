@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::models::config::{ProviderConfig, UmbraConfig};
 use crate::models::message::Message;
-use crate::models::model_response::ModelResponse;
+use crate::models::model_response::{ModelResponse, ReplyDelta};
 use crate::utils::http::RequestError;
 use crate::utils::interrupt;
 
@@ -115,12 +115,54 @@ pub enum ReplyKind {
     AfterCheck,
 }
 
+/// Passes the pieces of a reply on to a front end, and says when a request that already sent some
+/// is being sent again.
+pub struct DeltaSink<'a> {
+    on_delta: &'a mut dyn FnMut(ReplyDelta),
+    /// True once the current attempt has sent a piece.
+    sent: bool,
+}
+
+impl<'a> DeltaSink<'a> {
+    /// Builds the sink of one model call.
+    /// @param on_delta - receives each piece
+    pub fn new(on_delta: &'a mut dyn FnMut(ReplyDelta)) -> Self {
+        DeltaSink { on_delta, sent: false }
+    }
+
+    /// Called before each attempt of the call. After an attempt that sent pieces, it sends
+    /// `ReplyDelta::Restarted`.
+    pub fn start_attempt(&mut self) {
+        if std::mem::take(&mut self.sent) {
+            (self.on_delta)(ReplyDelta::Restarted);
+        }
+    }
+
+    /// Passes pieces on, in order.
+    /// @param deltas - the pieces one line of the stream held
+    pub fn send(&mut self, deltas: Vec<ReplyDelta>) {
+        for delta in deltas {
+            self.sent = true;
+            (self.on_delta)(delta);
+        }
+    }
+}
+
 /// One model behind one API.
 pub trait Provider: Send {
     /// Sends the conversation and returns the model's reply.
     /// @param messages - the whole history; `Exit` messages are never sent
     /// @param tools - the tools offered in tool mode, empty in text mode
-    fn complete(&mut self, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse, ProviderError>;
+    fn complete(&mut self, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse, ProviderError> {
+        self.complete_streaming(messages, tools, &mut |_| {})
+    }
+
+    /// Sends the conversation and returns the model's whole reply, passing its text and thinking
+    /// on piece by piece while it arrives. A provider that does not stream sends no pieces.
+    /// @param messages - the whole history; `Exit` messages are never sent
+    /// @param tools - the tools offered in tool mode, empty in text mode
+    /// @param on_delta - receives each piece, on the calling thread
+    fn complete_streaming(&mut self, messages: &[Message], tools: &[ToolSpec], on_delta: &mut dyn FnMut(ReplyDelta)) -> Result<ModelResponse, ProviderError>;
 
     /// The model id sent to the API.
     fn model_name(&self) -> &str;

@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 
 use super::credentials::api_key;
 use super::pricing::{cost_of, price_for};
-use super::{apply_extra_body, is_overflow_text, retry_count, with_retries, Provider, ProviderError, ReplyKind, ToolSpec};
+use super::{apply_extra_body, is_overflow_text, retry_count, with_retries, DeltaSink, Provider, ProviderError, ReplyKind, ToolSpec};
 use crate::models::config::ProviderConfig;
 use crate::models::message::{Message, Role, ToolCall};
-use crate::models::model_response::{ModelResponse, Usage};
+use crate::models::model_response::{ModelResponse, ReplyDelta, Usage};
 use crate::models::image::ImageData;
 use crate::utils::http::{get_text, http_agent, post_json_interruptible, post_stream, StreamEvent};
 use crate::utils::tokens::known_context_window;
@@ -164,10 +164,12 @@ impl OpenAiProvider {
     /// Sends one request and parses the reply. Both ways of sending give up as soon as Ctrl+C
     /// is pressed.
     /// @param body - the request body
-    fn send(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
+    /// @param sink - receives the pieces of a streamed reply
+    fn send(&self, body: &Value, sink: &mut DeltaSink) -> Result<ModelResponse, ProviderError> {
+        sink.start_attempt();
         let url = format!("{}/chat/completions", self.config.base_url.trim_end_matches('/'));
         let started = Instant::now();
-        let sent = if self.streaming() { self.send_streaming(&url, body, started) } else { self.send_whole(&url, body).map(|raw| (raw, None)) };
+        let sent = if self.streaming() { self.send_streaming(&url, body, started, sink) } else { self.send_whole(&url, body).map(|raw| (raw, None)) };
         let (raw, first_token) = sent.map_err(|error| error.naming_host(&url))?;
         if let Some(error) = raw.get("error").filter(|e| !e.is_null()) {
             if is_overflow_text(&error.to_string()) {
@@ -200,7 +202,8 @@ impl OpenAiProvider {
     /// @param url - the endpoint
     /// @param body - the request body
     /// @param started - when the call began
-    fn send_streaming(&self, url: &str, body: &Value, started: Instant) -> Result<(Value, Option<Duration>), ProviderError> {
+    /// @param sink - receives each piece of text and reasoning as it arrives
+    fn send_streaming(&self, url: &str, body: &Value, started: Instant, sink: &mut DeltaSink) -> Result<(Value, Option<Duration>), ProviderError> {
         let stream = post_stream(&self.agent, url, &self.headers(), body);
         let mut status = 0;
         let mut assembler = StreamAssembler { started: Some(started), ..Default::default() };
@@ -208,7 +211,10 @@ impl OpenAiProvider {
             match stream.next().map_err(ProviderError::from_request)? {
                 StreamEvent::Start(code, _) => status = code,
                 StreamEvent::ErrorBody(text) => return Err(ProviderError::from_status(status, &text)),
-                StreamEvent::Line(line) => assembler.push_line(&line),
+                StreamEvent::Line(line) => {
+                    assembler.push_line(&line);
+                    sink.send(assembler.take_deltas());
+                }
                 StreamEvent::End => break,
                 StreamEvent::Failed(message) => return Err(ProviderError::network(format!("the stream from {url} broke: {message}"))),
             }
@@ -237,10 +243,12 @@ impl Provider for OpenAiProvider {
     /// Sends the conversation, retrying rate limits, server errors and network failures.
     /// @param messages - the conversation
     /// @param tools - the tools offered to the model
-    fn complete(&mut self, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse, ProviderError> {
+    /// @param on_delta - receives each piece of a streamed reply
+    fn complete_streaming(&mut self, messages: &[Message], tools: &[ToolSpec], on_delta: &mut dyn FnMut(ReplyDelta)) -> Result<ModelResponse, ProviderError> {
         let body = self.request_body(messages, tools);
         self.limited = self.kind == ReplyKind::Normal && self.reply_limit().is_some();
-        let response = with_retries(retry_count(&self.config), || self.send(&body))?;
+        let mut sink = DeltaSink::new(on_delta);
+        let response = with_retries(retry_count(&self.config), || self.send(&body, &mut sink))?;
         self.note_reply(&response);
         Ok(response)
     }
@@ -628,6 +636,8 @@ struct StreamAssembler {
     model: Value,
     saw_data: bool,
     plain: String,
+    /// The pieces read since `take_deltas` was last called.
+    deltas: Vec<ReplyDelta>,
 }
 
 impl StreamAssembler {
@@ -673,12 +683,20 @@ impl StreamAssembler {
             }
             let delta = &choice["delta"];
             self.note_first_token(delta);
-            self.content.push_str(delta["content"].as_str().unwrap_or(""));
             self.push_reasoning_delta(delta);
+            if let Some(text) = delta["content"].as_str().filter(|text| !text.is_empty()) {
+                self.content.push_str(text);
+                self.deltas.push(ReplyDelta::Text(text.to_string()));
+            }
             for (position, call) in delta["tool_calls"].as_array().into_iter().flatten().enumerate() {
                 self.push_call_delta(call, position);
             }
         }
+    }
+
+    /// Returns the pieces of text and reasoning read since the last call.
+    fn take_deltas(&mut self) -> Vec<ReplyDelta> {
+        std::mem::take(&mut self.deltas)
     }
 
     /// Records the time of the first delta that carries content, reasoning or a tool call.
@@ -700,6 +718,7 @@ impl StreamAssembler {
             if let Some(text) = delta[key].as_str().filter(|text| !text.is_empty()) {
                 self.reasoning_key.get_or_insert(key);
                 self.reasoning.push_str(text);
+                self.deltas.push(ReplyDelta::Thinking(text.to_string()));
                 return;
             }
         }
@@ -765,6 +784,7 @@ mod tests {
         ];
         let mut assembler = StreamAssembler::default();
         lines.iter().for_each(|l| assembler.push_line(l));
+        assert_eq!(assembler.take_deltas(), vec![ReplyDelta::Thinking("think".into()), ReplyDelta::Text("Listing.".into())]);
         let parsed = parse_response(&assembler.finish().unwrap());
         assert_eq!(parsed.content, "Listing.");
         assert_eq!(parsed.tool_calls.len(), 2);

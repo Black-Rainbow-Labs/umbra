@@ -4,10 +4,23 @@
 
 use super::interaction_service::Decision;
 use crate::models::action::{Action, Observation};
+use crate::models::model_response::ReplyDelta;
 
 /// The events of a run, each called on the thread that runs the agent. Every method has a default
 /// that does nothing, so a front end only writes the ones it needs.
 pub trait AgentEvents {
+    /// A model call for the next step is about to start. Not called for a compaction summary.
+    fn reply_started(&mut self) {}
+
+    /// A piece of the reply arrived. The whole text still comes with `reply`.
+    /// @param _delta - a piece of text or thinking, or the news that the request is sent again
+    fn reply_delta(&mut self, _delta: &ReplyDelta) {}
+
+    /// The reply is not used, after its pieces were sent: the model is asked again. A reply that
+    /// could not be read is told with `notice` instead.
+    /// @param _reason - why it is not used
+    fn reply_dropped(&mut self, _reason: &str) {}
+
     /// The model replied. Called once per model call that produced usable actions.
     /// @param _content - the reply text
     /// @param _actions - the actions it asked for, in order

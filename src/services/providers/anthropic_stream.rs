@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use crate::models::model_response::ReplyDelta;
+
 /// One content block being put together from stream events. Tool input arrives as pieces of
 /// JSON text, which are parsed when the block ends.
 struct PartialBlock {
@@ -34,6 +36,10 @@ pub struct MessageStreamAssembler {
     pub first_token: Option<Duration>,
     /// The API's newest estimate of the thinking tokens so far (`estimated_tokens`).
     pub estimated_thinking: Option<u64>,
+    /// The pieces read since `take_deltas` was last called.
+    deltas: Vec<ReplyDelta>,
+    /// The text block the last piece of text came from.
+    text_block: Option<usize>,
 }
 
 impl MessageStreamAssembler {
@@ -58,6 +64,28 @@ impl MessageStreamAssembler {
         if let Ok(event) = serde_json::from_str::<Value>(payload.trim()) {
             self.saw_event = true;
             self.push_event(&event);
+        }
+    }
+
+    /// Returns the pieces of text and thinking read since the last call.
+    pub fn take_deltas(&mut self) -> Vec<ReplyDelta> {
+        std::mem::take(&mut self.deltas)
+    }
+
+    /// Keeps one delta's text or thinking as a piece to pass on. A second text block starts with a
+    /// line break, the way `parse_response` joins the blocks.
+    /// @param index - the delta's block
+    /// @param delta - the `delta` of a `content_block_delta` event
+    fn keep_piece(&mut self, index: usize, delta: &Value) {
+        let text = |key: &str| delta[key].as_str().filter(|text| !text.is_empty()).map(String::from);
+        match delta["type"].as_str().unwrap_or("") {
+            "text_delta" => {
+                let Some(piece) = text("text") else { return };
+                let new_block = self.text_block.replace(index).is_some_and(|last| last != index);
+                self.deltas.push(ReplyDelta::Text(if new_block { format!("\n{piece}") } else { piece }));
+            }
+            "thinking_delta" => self.deltas.extend(text("thinking").map(ReplyDelta::Thinking)),
+            _ => {}
         }
     }
 
@@ -108,7 +136,11 @@ impl MessageStreamAssembler {
             self.estimated_thinking = Some(estimate);
         }
         let index = event["index"].as_u64().unwrap_or(0) as usize;
-        let Some(slot) = self.blocks.get_mut(index) else { return };
+        if index >= self.blocks.len() {
+            return;
+        }
+        self.keep_piece(index, delta);
+        let slot = &mut self.blocks[index];
         match delta["type"].as_str().unwrap_or("") {
             "text_delta" => append_text(&mut slot.block, "text", delta["text"].as_str()),
             "thinking_delta" => append_text(&mut slot.block, "thinking", delta["thinking"].as_str()),
@@ -309,6 +341,25 @@ mod tests {
         assert!(assembler.first_token.is_some());
         let raw = assembler.finish().unwrap();
         assert_eq!(raw["content"][0], json!({"type":"thinking","thinking":"","signature":"SIG"}));
+    }
+
+    #[test]
+    fn text_and_thinking_are_passed_on_and_join_to_the_reply_text() {
+        let mut assembler = MessageStreamAssembler::new(Instant::now());
+        for line in [
+            r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
+            r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"","estimated_tokens":50}}"#,
+            r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}"#,
+            r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
+            r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"One"}}"#,
+            r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" two."}}"#,
+        ] {
+            assembler.push_line(line);
+        }
+        assert_eq!(assembler.take_deltas(), vec![ReplyDelta::Thinking("hm".into()), ReplyDelta::Text("One".into()), ReplyDelta::Text(" two.".into())]);
+        assembler.push_line(r#"data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}"#);
+        assembler.push_line(r#"data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Three."}}"#);
+        assert_eq!(assembler.take_deltas(), vec![ReplyDelta::Text("\nThree.".into())]);
     }
 
     #[test]

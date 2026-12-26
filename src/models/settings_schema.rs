@@ -195,6 +195,7 @@ const BEHAVIOR_AND_DISPLAY: &[SettingSpec] = &[
     s!("max_consecutive_format_errors", Behavior, "Format error limit", "Stop after this many replies in a row that cannot be parsed.", Integer { min: 1, max: 1000 }, Now),
     s!("edit_tool", Behavior, "Edit tool", "Offer an edit tool beside bash: an exact text replacement that keeps line endings and encoding.", Toggle, Next),
     s!("edit_tool_append_hint", Behavior, "Edit tool append hint", "The edit tool description also says to add lines at the end of a file with bash.", Toggle, Next),
+    s!("tools.disabled", Behavior, "Disabled tools", "Never offer these built in tools: bash, edit, tool_search, recall, remember or task.", List, Next),
     s!("compact_empty_result", Behavior, "Short empty results", "A command result with return code 0 and no output is sent as one short line.", Toggle, Next),
     s!("text_tool_call_check", Behavior, "Resend written tool calls", "A reply whose text holds a tool call written as markup is sent back instead of ending the turn.", Toggle, Next),
     s!("repeat_notice_after", Behavior, "Repeat notice", "After this many replies in a row run the same short command, the result says independent commands can go in one reply. 0 is off.", Integer { min: 0, max: 1000 }, Next),

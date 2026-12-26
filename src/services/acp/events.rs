@@ -13,6 +13,7 @@ use super::content::{text_block, tool_call, tool_call_id, tool_not_run, tool_res
 use super::wire::{wait_for_answer, Waited, Wire};
 use crate::models::action::{Action, Observation};
 use crate::models::config::Mode;
+use crate::models::model_response::ReplyDelta;
 use crate::services::agent_events::AgentEvents;
 use crate::services::interaction_service::Decision;
 
@@ -65,6 +66,32 @@ pub struct ClientShows {
     pub notices: bool,
 }
 
+/// Joins the pieces of one reply to the text the whole reply would have been sent as: no white
+/// space at its start or end. White space is held back until text follows it.
+#[derive(Default)]
+struct TrimmedPieces {
+    /// True once a piece was sent.
+    sent: bool,
+    held: String,
+}
+
+impl TrimmedPieces {
+    /// Takes the next piece and returns what to send now, if anything.
+    /// @param piece - the piece as the model wrote it
+    fn next(&mut self, piece: &str) -> Option<String> {
+        self.held.push_str(piece);
+        let start = if self.sent { 0 } else { self.held.len() - self.held.trim_start().len() };
+        let end = self.held.trim_end().len();
+        if end <= start {
+            return None;
+        }
+        let ready = self.held[start..end].to_string();
+        self.held.drain(..end);
+        self.sent = true;
+        Some(ready)
+    }
+}
+
 /// The events hook of one session.
 pub struct AcpEvents {
     wire: Arc<Wire>,
@@ -76,6 +103,9 @@ pub struct AcpEvents {
     calls: Vec<String>,
     /// Model replies so far, for tool call ids of actions that have none.
     replies: u64,
+    /// The text and the thinking of the reply being streamed.
+    text: TrimmedPieces,
+    thinking: TrimmedPieces,
 }
 
 impl AcpEvents {
@@ -87,7 +117,7 @@ impl AcpEvents {
     /// @param cwd - the session's working folder
     pub fn new(wire: Arc<Wire>, shared: Arc<SessionShared>, shows: ClientShows, whitelist: &[String], cwd: PathBuf) -> Self {
         let whitelist = whitelist.iter().filter_map(|p| Regex::new(&format!("^(?:{p})")).ok()).collect();
-        AcpEvents { wire, shared, shows, whitelist, cwd, calls: Vec::new(), replies: 0 }
+        AcpEvents { wire, shared, shows, whitelist, cwd, calls: Vec::new(), replies: 0, text: TrimmedPieces::default(), thinking: TrimmedPieces::default() }
     }
 
     /// Sends one session update.
@@ -194,10 +224,37 @@ fn program_of(command: &str) -> String {
 }
 
 impl AgentEvents for AcpEvents {
-    /// Sends the reply's text and a pending tool call for each action.
+    /// Forgets the pieces of the reply before.
+    fn reply_started(&mut self) {
+        self.text = TrimmedPieces::default();
+        self.thinking = TrimmedPieces::default();
+    }
+
+    /// Sends a piece of the reply as it arrives.
+    fn reply_delta(&mut self, delta: &ReplyDelta) {
+        let (kind, ready) = match delta {
+            ReplyDelta::Text(piece) => ("agent_message_chunk", self.text.next(piece)),
+            ReplyDelta::Thinking(piece) => ("agent_thought_chunk", self.thinking.next(piece)),
+            ReplyDelta::Restarted => return self.reply_dropped("the model call failed part way; the reply starts again"),
+        };
+        if let Some(text) = ready {
+            self.send(json!({ "sessionUpdate": kind, "content": text_block(&text) }));
+        }
+    }
+
+    /// Says that the text sent so far belongs to a reply that is not used, when there was any.
+    fn reply_dropped(&mut self, reason: &str) {
+        if self.text.sent {
+            self.notice("reply dropped", reason);
+        }
+        self.reply_started();
+    }
+
+    /// Sends the reply's text, unless its pieces were sent already, and a pending tool call for
+    /// each action.
     fn reply(&mut self, content: &str, actions: &[Action]) {
         self.replies += 1;
-        if !content.trim().is_empty() {
+        if !self.text.sent && !content.trim().is_empty() {
             self.send(json!({ "sessionUpdate": "agent_message_chunk", "content": text_block(content.trim()) }));
         }
         self.calls = actions.iter().enumerate().map(|(i, a)| tool_call_id(a, self.replies, i)).collect();
@@ -272,6 +329,13 @@ mod tests {
         assert_eq!(always_key(&bash("cd src")), "bash:cd");
         let mcp = Action::Mcp { server: "fs".into(), tool: "read".into(), arguments: json!({}), tool_call_id: None };
         assert_eq!(always_key(&mcp), "mcp:fs.read");
+    }
+
+    #[test]
+    fn pieces_join_to_the_trimmed_reply() {
+        let mut pieces = TrimmedPieces::default();
+        let sent: Vec<Option<String>> = ["\n", " One", " ", "two.\n", "\n", "Three \u{e9}", " \n"].iter().map(|p| pieces.next(p)).collect();
+        assert_eq!(sent, vec![None, Some("One".into()), None, Some(" two.".into()), None, Some("\n\nThree \u{e9}".into()), None]);
     }
 
     #[test]

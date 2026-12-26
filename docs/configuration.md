@@ -116,6 +116,7 @@ whitelist_actions = ["ls", "cat ", "git (status|diff|log)"]   # regexes; a comma
 output = ""                            # write the trajectory JSON here at each turn end; empty writes only the session journal
 edit_tool = true                       # offer the edit tool beside bash
 edit_tool_append_hint = false
+tools.disabled = []                    # built in tools never offered, such as ["bash", "edit"]
 compact_empty_result = true
 text_tool_call_check = true
 repeat_notice_after = 3                # 0 turns it off
@@ -381,6 +382,7 @@ settings change.
 |---|---|---|---|
 | `edit_tool` | boolean | true | In tool mode with a local environment, offer the `edit` tool beside `bash`. The `edit` tool replaces `old_text` with `new_text` in an existing file. Off, the model edits with `sed` or a heredoc |
 | `edit_tool_append_hint` | boolean | false | The description of the `edit` tool also says to add lines at the end of a file with `bash` |
+| `tools.disabled` | list | empty | Never offer these built in tools: `bash`, `edit`, `tool_search`, `recall`, `remember` or `task`. A call to one of them is refused, whatever the other settings say. Any other name is an error. Without `bash` the built in system prompt says that the session has no shell and does not list the skills, and `action_format` must be `tools` and `finish` must be `reply`. Without `tool_search` every MCP tool definition is sent. MCP servers are turned off with `mcp.disabled` |
 | `compact_empty_result` | boolean | true | A command that returns 0 and prints nothing is sent back as one short line, `{"returncode": 0, "output": ""}` |
 | `text_tool_call_check` | boolean | true | In tool mode, a reply that has no tool call but holds tool call markup as text, `<tool_call>` or `<function=`, is sent back to the model as a format error. Without it, such a reply ends the turn and nothing in it runs |
 | `repeat_notice_after` | integer | 3 | After this many replies in a row in one turn that each run the same short command, once each run of digits is replaced, Umbra adds one line to the last result. The line says that independent commands can go in one reply. 0 turns it off |

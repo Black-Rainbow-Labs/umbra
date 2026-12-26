@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use super::{Provider, ProviderError, ToolSpec};
 use crate::models::config::ProviderConfig;
 use crate::models::message::{Message, ToolCall};
-use crate::models::model_response::ModelResponse;
+use crate::models::model_response::{ModelResponse, ReplyDelta};
 use crate::utils::interrupt;
 
 thread_local! {
@@ -92,10 +92,12 @@ impl ReplayProvider {
 }
 
 impl Provider for ReplayProvider {
-    /// Returns the next scripted reply, or an error when the script has run out.
-    /// @param _messages - ignored
-    /// @param _tools - ignored
-    fn complete(&mut self, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse, ProviderError> {
+    /// Returns the next scripted reply, or an error when the script has run out. A scripted reply
+    /// comes whole, so no pieces are sent.
+    /// @param messages - recorded, and read to tell a title request apart
+    /// @param tools - recorded
+    /// @param _on_delta - never called
+    fn complete_streaming(&mut self, messages: &[Message], tools: &[ToolSpec], _on_delta: &mut dyn FnMut(ReplyDelta)) -> Result<ModelResponse, ProviderError> {
         if is_title_request(messages) {
             return self.title_reply();
         }

@@ -10,10 +10,10 @@ use super::anthropic_stream::{MessageStreamAssembler, StreamFailure};
 
 use super::credentials::{anthropic_credential, Credential};
 use super::pricing::{cost_of, price_for};
-use super::{apply_extra_body, retry_count, with_retries, Provider, ProviderError, ToolSpec};
+use super::{apply_extra_body, retry_count, with_retries, DeltaSink, Provider, ProviderError, ToolSpec};
 use crate::models::config::ProviderConfig;
 use crate::models::message::{Message, Role, ToolCall};
-use crate::models::model_response::{ModelResponse, Usage};
+use crate::models::model_response::{ModelResponse, ReplyDelta, Usage};
 use crate::models::image::ImageData;
 use crate::models::model_catalog::known_max_output;
 use crate::utils::http::{http_agent, post_json_interruptible, post_stream, StreamEvent};
@@ -188,13 +188,14 @@ impl AnthropicProvider {
     /// the other end while idle, sends it again at once on a new connection instead of waiting
     /// for the retry delay.
     /// @param body - the request body
-    fn send_once(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
-        match self.send(body) {
+    /// @param sink - receives the pieces of a streamed reply
+    fn send_once(&self, body: &Value, sink: &mut DeltaSink) -> Result<ModelResponse, ProviderError> {
+        match self.send(body, sink) {
             Err(error) if refuses_token_count(&error) && !self.token_count_refused.get() => {
                 self.token_count_refused.set(true);
-                self.send(body)
+                self.send(body, sink)
             }
-            Err(error) if error.message.starts_with(NO_REPLY_PREFIX) => self.send(body),
+            Err(error) if error.message.starts_with(NO_REPLY_PREFIX) => self.send(body, sink),
             other => other,
         }
     }
@@ -202,10 +203,12 @@ impl AnthropicProvider {
     /// Sends one request and parses the reply. Both ways of sending give up as soon as Ctrl+C
     /// is pressed.
     /// @param body - the request body
-    fn send(&self, body: &Value) -> Result<ModelResponse, ProviderError> {
+    /// @param sink - receives the pieces of a streamed reply
+    fn send(&self, body: &Value, sink: &mut DeltaSink) -> Result<ModelResponse, ProviderError> {
+        sink.start_attempt();
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
         let started = Instant::now();
-        let sent = if self.streaming() { self.send_streaming(&url, body, started) } else { self.send_whole(&url, body).map(|raw| (raw, StreamTimes::default())) };
+        let sent = if self.streaming() { self.send_streaming(&url, body, started, sink) } else { self.send_whole(&url, body).map(|raw| (raw, StreamTimes::default())) };
         let (raw, times) = sent.map_err(|error| error.naming_host(&url))?;
         let mut response = parse_response(&raw);
         response.cost = cost_of(&response.usage, price_for(&self.model, &self.config));
@@ -235,10 +238,11 @@ impl AnthropicProvider {
     /// @param url - the endpoint
     /// @param body - the request body
     /// @param started - when the call began
-    fn send_streaming(&self, url: &str, body: &Value, started: Instant) -> Result<(Value, StreamTimes), ProviderError> {
+    /// @param sink - receives each piece of text and thinking as it arrives
+    fn send_streaming(&self, url: &str, body: &Value, started: Instant, sink: &mut DeltaSink) -> Result<(Value, StreamTimes), ProviderError> {
         let stream = post_stream(&self.agent, url, &self.headers(), body);
         let mut assembler = MessageStreamAssembler::new(started);
-        let result = read_stream(&stream, &mut assembler);
+        let result = read_stream(&stream, &mut assembler, sink);
         crate::utils::console::show_thinking_tokens(None);
         result?;
         let times = StreamTimes { first_event: assembler.first_event, first_token: assembler.first_token };
@@ -267,7 +271,8 @@ fn refuses_token_count(error: &ProviderError) -> bool {
 /// it changes. The usage headers of a Claude Code login are read when the reply starts.
 /// @param stream - the streamed reply
 /// @param assembler - collects the events
-fn read_stream(stream: &crate::utils::http::EventStream, assembler: &mut MessageStreamAssembler) -> Result<(), ProviderError> {
+/// @param sink - receives each piece of text and thinking
+fn read_stream(stream: &crate::utils::http::EventStream, assembler: &mut MessageStreamAssembler, sink: &mut DeltaSink) -> Result<(), ProviderError> {
     let mut status = 0;
     loop {
         match stream.next().map_err(ProviderError::from_request)? {
@@ -279,6 +284,7 @@ fn read_stream(stream: &crate::utils::http::EventStream, assembler: &mut Message
             StreamEvent::ErrorBody(text) => return Err(ProviderError::from_status(status, &text)),
             StreamEvent::Line(line) => {
                 assembler.push_line(&line);
+                sink.send(assembler.take_deltas());
                 crate::utils::console::show_thinking_tokens(assembler.estimated_thinking.filter(|_| assembler.first_token.is_none()));
             }
             StreamEvent::End => return Ok(()),
@@ -329,9 +335,11 @@ impl Provider for AnthropicProvider {
     /// Sends the conversation, retrying rate limits and server errors.
     /// @param messages - the conversation
     /// @param tools - the tools offered to the model
-    fn complete(&mut self, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse, ProviderError> {
+    /// @param on_delta - receives each piece of a streamed reply
+    fn complete_streaming(&mut self, messages: &[Message], tools: &[ToolSpec], on_delta: &mut dyn FnMut(ReplyDelta)) -> Result<ModelResponse, ProviderError> {
         let body = self.request_body(messages, tools);
-        with_retries(retry_count(&self.config), || self.send_once(&body))
+        let mut sink = DeltaSink::new(on_delta);
+        with_retries(retry_count(&self.config), || self.send_once(&body, &mut sink))
     }
 
     /// The model id.

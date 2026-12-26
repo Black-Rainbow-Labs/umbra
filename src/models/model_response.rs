@@ -17,6 +17,18 @@ pub struct Usage {
     pub reasoning_tokens: u64,
 }
 
+/// A piece of a reply, sent on while the model is still writing it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplyDelta {
+    /// Text of the reply.
+    Text(String),
+    /// Text of the model's thinking.
+    Thinking(String),
+    /// The request failed after pieces were sent and is being sent again: the pieces so far belong
+    /// to a reply that will not be used, and the next ones start a new reply.
+    Restarted,
+}
+
 /// One model reply.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ModelResponse {

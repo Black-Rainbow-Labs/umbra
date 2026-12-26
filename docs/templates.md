@@ -48,7 +48,7 @@ a reply with no command ends the turn. With `finish = "submit"`, every reply run
 
 | Setting | Built in files | When Umbra uses it |
 |---|---|---|
-| `templates.system` | `system.jinja` | At the start of every request, as the system prompt. The built in file branches on `finish`, `action_format`, `edit_tool` and `batch_commands` |
+| `templates.system` | `system.jinja` | At the start of every request, as the system prompt. The built in file branches on `finish`, `action_format`, `bash_tool`, `edit_tool` and `batch_commands` |
 | `templates.instance` | `instance_reply.jinja`, `instance_tools.jinja`, `instance_text.jinja` | As the first message of a task. With `finish = "reply"`, the built in text is only `{{ task }}`. With `finish = "submit"`, it is `instance_tools.jinja` for tool calls and `instance_text.jinja` for text mode |
 | `templates.observation` | `observation_tools.jinja`, `observation_text.jinja` | As the result of a command that the model sent. `observation_tools.jinja` is used for tool calls and `observation_text.jinja` in text mode |
 | `templates.format_error` | `format_error_reply.jinja`, `format_error_tools.jinja`, `format_error_text.jinja` | When a reply cannot be used. With `finish = "reply"` it is `format_error_reply.jinja`. With `finish = "submit"` it is `format_error_tools.jinja` or `format_error_text.jinja` |
@@ -97,6 +97,7 @@ Every template receives the variables of its group below.
 | `provider_kind` | `anthropic`, `openai` or `replay` |
 | `unattended` | True when the run has no terminal to ask in, such as a run with its input piped |
 | `n_model_calls`, `model_cost`, `elapsed_seconds` | The run so far |
+| `bash_tool` | False when `tools.disabled` names `bash` |
 | `action_format`, `finish`, `edit_tool`, `requirement_check`, `batch_commands` | The settings of the same name |
 
 ### The result of a command

@@ -180,10 +180,20 @@ A session started in an editor continues in a terminal with `umbra --resume <id>
 session continues in an editor the same way. `umbra export <id>` writes a session as a trajectory
 JSON file. [Sessions](sessions.md) explains saving and resuming.
 
+### Replies as they are written
+
+Umbra sends the model's text to the editor piece by piece while the model writes it, and the model's
+thinking too when the provider sends it. A provider with `stream = false` gives Umbra the whole reply
+at once, and the editor gets it as one message without the thinking. See
+[The text of a reply](#the-text-of-a-reply) for the messages.
+
 ### Cancel
 
 Cancel in the editor stops the running command and everything it started, or the model call, the
-same way Ctrl+C does in a terminal. The next message carries on in the same session.
+same way Ctrl+C does in a terminal. While a reply is streaming, no more of its text is sent and Umbra
+closes the request, so the model server can stop generating. The part of the reply that was already
+sent is not kept in the conversation, so the model does not see it later. The next message carries on
+in the same session.
 
 ### Slash commands and skills
 
@@ -200,6 +210,20 @@ Umbra finds MCP servers for the session's folder with the same files a terminal 
 editor can also pass servers of its own in `session/new`. An editor server replaces a found server of
 the same name. See [MCP](mcp.md).
 
+### Running without a shell
+
+A program that starts `umbra acp` for work that needs no shell can turn off `bash` and `edit` in a
+config file and pass the file with `-c`:
+
+```toml
+[tools]
+disabled = ["bash", "edit"]
+```
+
+The model is then offered only the MCP tools and any other built in tool that is on, and the system
+prompt says that the session has no shell. See
+[Tools and what the model reads back](configuration.md#agent-tools-and-what-the-model-reads-back).
+
 ### Hooks
 
 An ACP session runs the [hooks](hooks.md) in `~/.umbra/config.toml` and in `-c` files, and `run_mode`
@@ -213,8 +237,7 @@ the session's mode.
 
 Umbra runs every command itself in the session's shell, and it edits files with those commands. It does
 not use the editor's file system methods (`fs/read_text_file`, `fs/write_text_file`) or its terminals
-(`terminal/create`). It sends no `plan` updates, because it keeps no step list, and it sends a model
-reply whole, when the reply arrives.
+(`terminal/create`). It sends no `plan` updates, because it keeps no step list.
 
 ## Trying it by hand
 
@@ -295,7 +318,9 @@ submit line.
 | What happens | What Umbra sends |
 |---|---|
 | The first prompt of a session | `session_info_update` with the title |
-| The model replies | `usage_update` (`used`, `size`, and `cost` as `{amount, currency: "USD"}`), then `agent_message_chunk` with its text |
+| The model writes its reply | `agent_message_chunk` for each piece of text and `agent_thought_chunk` for each piece of thinking, as they arrive |
+| The reply is complete | `usage_update` (`used`, `size`, and `cost` as `{amount, currency: "USD"}`). With `stream = false`, one `agent_message_chunk` with the whole text follows it |
+| A reply is dropped after some of its text was sent | `notice` with the title `reply dropped`, or `agent_thought_chunk` when the editor does not support notices |
 | The model asks for a command | `tool_call` with `kind: execute`, the first line of the command cut to 200 characters as `title`, and the whole command in `rawInput.command` |
 | The model asks for an MCP tool | `tool_call` with `kind: other` and `server.tool` as `title` |
 | Confirm mode | `session/request_permission` for each action, with the options below |
@@ -306,6 +331,26 @@ submit line.
 | A compaction, a format error | `notice` when the editor supports notices, otherwise `agent_thought_chunk` |
 | The model replies with no command | The reply has already gone as `agent_message_chunk`, and the `session/prompt` answer is `end_turn` |
 | A command prints the submit line (`finish = "submit"`) | `agent_message_chunk` with the submitted output, then `end_turn` |
+
+#### The text of a reply
+
+The pieces of a reply join to its whole text, without white space at its start or end. Umbra does not
+send the whole text again after the pieces. White space at the end of a piece is sent with the next
+piece. These are two pieces of one reply:
+
+```text
+@@EXAMPLE@@
+```
+
+Umbra drops a reply that has already sent text in three cases, and asks the model again:
+
+| Case | What Umbra sends |
+|---|---|
+| The model call failed part way, and Umbra sends the request again | `reply dropped`: `the model call failed part way; the reply starts again` |
+| The reply reached the provider's `reply_limit` | `reply dropped`: `the reply reached the reply limit; asked the model to act now` |
+| The reply could not be read | `format error`, with the reason |
+
+The next `agent_message_chunk` after one of these starts a new reply.
 
 The options of `session/request_permission` are `allow` (Allow), `allow-always` (Always allow
 `<program>` commands, or `<server>.<tool>`) and `reject` (Reject). A reject sends the model

@@ -107,6 +107,8 @@ pub struct UmbraConfig {
     /// The `edit` tool's description also says to add lines at the end of a file with bash
     /// (task-2766, E43). Off by default.
     pub edit_tool_append_hint: bool,
+    /// Which of Umbra's own tools the model is offered.
+    pub tools: ToolsConfig,
     /// A command result with return code 0 and no output is sent as one short line,
     /// `{"returncode": 0, "output": ""}`, with no line breaks or indentation (task-2766, E44b).
     /// On by default.
@@ -251,6 +253,7 @@ impl Default for UmbraConfig {
             requirement_check_code_only: true,
             edit_tool: true,
             edit_tool_append_hint: false,
+            tools: ToolsConfig::default(),
             compact_empty_result: true,
             text_tool_call_check: true,
             repeat_notice_after: 3,
@@ -559,6 +562,39 @@ impl Default for CommandsConfig {
     /// Commands on.
     fn default() -> Self {
         CommandsConfig { enabled: true }
+    }
+}
+
+/// The names of Umbra's own tools, which `tools.disabled` accepts.
+pub const BUILTIN_TOOLS: &[&str] = &["bash", "edit", "tool_search", "recall", "remember", "task"];
+
+/// Which of Umbra's own tools the model is offered. MCP tools are chosen with `mcp.disabled`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolsConfig {
+    /// Never offer these built in tools, whatever the other settings say. A call to one is refused.
+    pub disabled: Vec<String>,
+}
+
+impl ToolsConfig {
+    /// Returns true unless a built in tool is turned off here.
+    /// @param name - the tool's name
+    pub fn offers(&self, name: &str) -> bool {
+        !self.disabled.iter().any(|disabled| disabled == name)
+    }
+
+    /// Refuses a name that is not a built in tool, and a run without `bash` in the two styles that
+    /// need it: text mode runs bash blocks, and the submit style ends a turn with a command.
+    /// @param action_format - how the model asks for actions
+    /// @param finish - how a turn ends
+    pub fn check(&self, action_format: ActionFormat, finish: Finish) -> Result<(), String> {
+        if let Some(name) = self.disabled.iter().find(|name| !BUILTIN_TOOLS.contains(&name.as_str())) {
+            return Err(format!("tools.disabled names '{name}', which is not a built in tool. Use {}. MCP servers are turned off with mcp.disabled", BUILTIN_TOOLS.join(", ")));
+        }
+        if !self.offers("bash") && (action_format != ActionFormat::Tools || finish != Finish::Reply) {
+            return Err("tools.disabled names bash, which needs action_format = \"tools\" and finish = \"reply\"".into());
+        }
+        Ok(())
     }
 }
 

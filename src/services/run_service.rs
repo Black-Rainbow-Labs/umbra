@@ -96,7 +96,8 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
     config.agents.enabled = (config.agents.enabled || common.agents) && !common.no_agents;
     config.hooks.trust_this_run = common.trust_project_hooks;
     config.hooks.extra_files = common.config.clone();
-    disable_sources(config, &common.no_source)
+    disable_sources(config, &common.no_source)?;
+    config.tools.check(config.action_format, config.finish).map_err(|e| anyhow::anyhow!(e))
 }
 
 /// Turns off the named sources.
@@ -826,7 +827,7 @@ struct NoProvider;
 
 impl super::providers::Provider for NoProvider {
     /// Always fails; `umbra prompt` never calls it.
-    fn complete(&mut self, _m: &[crate::models::message::Message], _t: &[super::providers::ToolSpec]) -> Result<crate::models::model_response::ModelResponse, super::providers::ProviderError> {
+    fn complete_streaming(&mut self, _m: &[crate::models::message::Message], _t: &[super::providers::ToolSpec], _d: &mut dyn FnMut(crate::models::model_response::ReplyDelta)) -> Result<crate::models::model_response::ModelResponse, super::providers::ProviderError> {
         Err(super::providers::ProviderError::fatal("no model in prompt mode"))
     }
 

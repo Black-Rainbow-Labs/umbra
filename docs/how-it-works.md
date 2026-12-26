@@ -115,13 +115,16 @@ the tools below, and each reply names at most the tools in the request.
 
 | Tool | Offered when | Arguments |
 |---|---|---|
-| `bash` | Always in tool mode | `command` (required) is the command text. `timeout` is optional and is the seconds to allow this command, up to `environment.max_timeout` |
+| `bash` | Always in tool mode, unless `tools.disabled` names it | `command` (required) is the command text. `timeout` is optional and is the seconds to allow this command, up to `environment.max_timeout` |
 | `edit` | `edit_tool` is true (the default), the run is in tool mode, and commands run in the local environment | `path`, `old_text` and `new_text` (all required), and `replace_all` (optional) |
 | `tool_search` | MCP tool definitions are deferred. See [Tool search](#tool-search) | `query` (required) and `max_results` (optional) |
 | `recall` | `memory.recall_tool` is true. It is false by default | `query` (required) and `all_projects` (optional) |
 | `remember` | `memory.remember_tool` is true. It is false by default | `text` and `kind` (required) and `scope` (optional) |
 | `task` | `agents.enabled` is true. It is false by default. See [Sub agents](sub-agents.md) | `prompt` (required) and `agent` (optional), which is `explore` or `general` |
 | `mcp__<server>__<tool>` | An MCP server is ready and the tool is not deferred | The arguments the server declares |
+
+`tools.disabled` lists built in tools that are never offered, such as `["bash", "edit"]`. A call to one
+of them is refused. See [Configuration](configuration.md#agent-tools-and-what-the-model-reads-back).
 
 In text mode no tool definitions are sent. The model writes one `umbra_bash` block, or one
 `umbra_mcp` block with JSON, in its reply. See [Memory](memory.md) for `recall` and `remember`, and
