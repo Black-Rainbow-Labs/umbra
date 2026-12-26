@@ -75,7 +75,7 @@ When the install folder is not on your `PATH`, `install.sh` prints the line to a
 | Homebrew, macOS and Linux | `brew install black-rainbow-labs/umbra/umbra` |
 | cargo, from source | `cargo install --git https://github.com/Black-Rainbow-Labs/umbra --locked` |
 | A download | The `.tar.gz` or `.zip` for your machine from the [releases page](https://github.com/Black-Rainbow-Labs/umbra/releases/latest) |
-| From a checkout | `cargo install --path .`, with Rust 1.85 or newer |
+| From a checkout | `cargo install --path .`, with Rust 1.88 or newer |
 | An editor | Pick Umbra from the editor's ACP agent list. See [Editors and ACP](acp.md) |
 
 Check that Umbra is on your `PATH`:

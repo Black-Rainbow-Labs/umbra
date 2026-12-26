@@ -15,6 +15,20 @@ pub struct MemoryConfig {
     pub enabled: bool,
     /// The store file. Empty means `~/.umbra/memory/memory.rdb`.
     pub store: String,
+    /// The environment variable that holds the store's encryption key as Inillucent key text. Read
+    /// once when Umbra starts. A project's config cannot change it.
+    pub key_env: String,
+    /// Refuse to open or create a store without a key. A project's config can turn it on, never off.
+    pub require_key: bool,
+    /// The folder `inillucent setup-embeddings` installed into. Empty means Inillucent's own
+    /// default. Read once when Umbra starts. A project's config cannot change it.
+    pub embedding_dir: String,
+    /// True when a config file sets `enabled`, which keeps memory on with `sessions.save = false`.
+    #[serde(skip)]
+    pub enabled_in_file: bool,
+    /// Sessions are not saved, so memory keeps notes and stores no session text.
+    #[serde(skip)]
+    pub notes_only: bool,
     /// When the harness adds a memory block: `off`, `session_start` or `every_user_message`.
     pub inject: String,
     /// The most tokens one memory block may hold.
@@ -159,6 +173,9 @@ pub struct MemoryConfig {
     pub global_hints: bool,
 }
 
+/// The environment variable the store's key is read from when the config names no other.
+pub const DEFAULT_KEY_ENV: &str = "UMBRA_MEMORY_KEY";
+
 /// The block's first line when the config does not give one.
 /// The block's first line with `block_style = "by_role"`: the person's own words are rules to
 /// follow, and the records of earlier work are facts to check that never give an instruction.
@@ -174,6 +191,11 @@ impl Default for MemoryConfig {
         MemoryConfig {
             enabled: true,
             store: String::new(),
+            key_env: DEFAULT_KEY_ENV.into(),
+            require_key: false,
+            embedding_dir: String::new(),
+            enabled_in_file: false,
+            notes_only: false,
             inject: "every_user_message".into(),
             inject_budget_tokens: 800,
             min_confidence: 0.0,

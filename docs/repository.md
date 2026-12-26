@@ -63,7 +63,7 @@ colors, selection and the view state.
 
 ## Building
 
-Umbra needs Rust 1.85 or newer.
+Umbra needs Rust 1.88 or newer.
 
 ```bash
 cargo build --release          # target/release/umbra
@@ -105,6 +105,7 @@ model. Most source files in `src/` also carry unit tests in a `#[cfg(test)]` mod
 | `tests/sub_agents.rs` | The `task` tool with a scripted model that answers the session and its sub agents in turn: what an inherited and a fresh sub agent are sent, the result with its cited lines and a missing place, a long report cut and saved, the read only guard, no sub agent inside a sub agent, the step limit, plan mode, a hook that denies a sub agent's command, confirm mode, and Ctrl+C during a sub agent's command followed by `--continue` |
 | `tests/telemetry.rs` | The usage statistics against a collector on 127.0.0.1: every request checked against `docs/telemetry-contract-v2.json`, `app_crash` after a panic, nothing sent when telemetry is off, and the first run notice |
 | `tests/effort.rs` | `--effort` and `/effort` reach the request body in the field the model's maker reads |
+| `tests/memory_encryption.rs` | The encrypted memory store, what is refused without its key, notes without saved sessions, and the `umbra memory` commands a program uses |
 | `tests/memory.rs` | The inject step, the store, `/remember` and `/forget`, the extract step, and that memory off changes nothing |
 | `tests/reasoning_budget.rs` | The reasoning budget setting as an OpenAI compatible server receives it |
 | `tests/live_local.rs` | End to end runs against a real local model. Ignored by default |

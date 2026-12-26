@@ -2,7 +2,7 @@
 name = "umbra"
 version = "1.5.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "A small coding agent for the terminal and for editors that speak the Agent Client Protocol, modeled after mini-swe-agent"
 license = "MIT"
 homepage = "https://github.com/Black-Rainbow-Labs/umbra"
@@ -16,7 +16,7 @@ clap = { version = "4.6.7", features = ["derive"] }
 ctrlc = "3.5.2"
 dirs = "7.0.0"
 image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-inillucent = { version = "2.10.2", features = ["embed"] }
+inillucent = { version = "2.11.1", features = ["embed"] }
 minijinja = { version = "3.1.0", features = ["serde", "json", "builtins"] }
 regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -78,6 +78,9 @@ fn session_thread(server: Arc<ServerShared>, shared: Arc<SessionShared>, first: 
     let mut session = match Session::open(&server, &shared, &method, &params) {
         Ok(session) => session,
         Err(error) => {
+            if method == "session/new" {
+                crate::repositories::session_repository::release_unused_id(&shared.id);
+            }
             server.wire.respond_error(&id, &error);
             server.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&shared.id);
             return;
@@ -118,7 +121,8 @@ impl Session {
             _ => Some(load_saved(&shared.id)?),
         };
         let mcp: Vec<Value> = params["mcpServers"].as_array().cloned().unwrap_or_default();
-        build_session(server, shared, &cwd, &mcp, resumed)
+        let system_append = if resumed.is_none() { system_append(params)? } else { String::new() };
+        build_session(server, shared, &cwd, &ClientSetup { mcp: &mcp, system_append }, resumed)
     }
 
     /// Answers the request that opened the session, and on first opening tells the editor the
@@ -132,7 +136,7 @@ impl Session {
                 self.server.wire.update(&self.shared.id, update);
             }
         }
-        let mut result = json!({ "modes": modes(&self.shared), "models": models(&self.shared), "configOptions": config_options(&self.shared) });
+        let mut result = json!({ "modes": modes(&self.shared), "models": models(&self.shared), "configOptions": config_options(&self.shared), "_meta": { "umbra": { "memory": self.agent.memory_state() } } });
         if method == "session/new" {
             result["sessionId"] = json!(self.shared.id);
         }
@@ -341,6 +345,25 @@ fn absolute_cwd(params: &Value) -> Result<PathBuf, RpcError> {
     Ok(path)
 }
 
+/// What the client asked for besides the folder when it opened the session.
+struct ClientSetup<'a> {
+    /// The client's `mcpServers`.
+    mcp: &'a [Value],
+    /// Text for the end of the system prompt, or empty.
+    system_append: String,
+}
+
+/// Reads the system prompt addition of `session/new`: `_meta.umbra.systemPromptAppend`. A value
+/// that is not text is refused, so a client never believes a prompt was used that was not.
+/// @param params - the request parameters
+fn system_append(params: &Value) -> Result<String, RpcError> {
+    match &params["_meta"]["umbra"]["systemPromptAppend"] {
+        Value::Null => Ok(String::new()),
+        Value::String(text) => Ok(text.clone()),
+        _ => Err(RpcError::new(INVALID_PARAMS, "_meta.umbra.systemPromptAppend must be a string")),
+    }
+}
+
 /// Loads a saved session by id, for `session/load` and `session/resume`.
 /// @param id - the session id
 fn load_saved(id: &str) -> Result<ResumedSession, RpcError> {
@@ -357,13 +380,13 @@ fn load_saved(id: &str) -> Result<ResumedSession, RpcError> {
 /// @param server - the server's shared state
 /// @param shared - this session's shared state
 /// @param cwd - the session's working folder
-/// @param mcp - the editor's `mcpServers`
+/// @param client - the editor's MCP servers and system prompt addition
 /// @param resumed - the saved session, for load and resume
-fn build_session(server: &Arc<ServerShared>, shared: &Arc<SessionShared>, cwd: &Path, mcp: &[Value], resumed: Option<ResumedSession>) -> Result<Session, RpcError> {
+fn build_session(server: &Arc<ServerShared>, shared: &Arc<SessionShared>, cwd: &Path, client: &ClientSetup, resumed: Option<ResumedSession>) -> Result<Session, RpcError> {
     let config = session_config(&server.args, cwd, resumed.as_ref(), shared)?;
     let ctx = discovery_context(&config, cwd);
     let mut context = load_run_context(&config, &ctx);
-    let (from_client, problems) = client_mcp_servers(mcp);
+    let (from_client, problems) = client_mcp_servers(client.mcp);
     for problem in problems {
         eprintln!("umbra: {problem}");
     }
@@ -373,7 +396,7 @@ fn build_session(server: &Arc<ServerShared>, shared: &Arc<SessionShared>, cwd: &
     let (session, path) = session_record(&config, &shared.id, cwd, resumed.as_ref());
     let interaction = Interaction::detached(Mode::Yolo);
     let events = AcpEvents::new(server.wire.clone(), shared.clone(), server.shows, &config.whitelist_actions, cwd.to_path_buf());
-    let run = AgentSession { session, trajectory_path: path, need_provider: true, events: Box::new(events), mcp: None };
+    let run = AgentSession { session, trajectory_path: path, need_provider: true, events: Box::new(events), mcp: None, system_append: client.system_append.clone() };
     let mut agent = build_agent(config.clone(), cwd, &context, interaction, run).map_err(|e| RpcError::new(INTERNAL_ERROR, format!("{e:#}")))?;
     let opened = resumed.is_some();
     if let Some(resumed) = resumed {

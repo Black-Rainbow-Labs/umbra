@@ -61,7 +61,8 @@ pub fn note_hash(text: &str) -> String {
 }
 
 /// Writes a note and returns its id. A note from the extract service starts as a candidate;
-/// the others are active at once.
+/// the others are active at once. When a vector cannot be made, the note is stored without one and
+/// is found by its words.
 /// @param store - the memory store
 /// @param note - the note
 /// @param vectors - true to store a vector with it
@@ -74,7 +75,12 @@ pub fn remember(store: &MemoryStore, note: &NewNote, vectors: bool) -> Result<i6
     let scope = if note.scope == "global" { "global" } else { "project" };
     let status = if note.origin == Origin::Extractor { "candidate" } else { "active" };
     let record = Note { scope: scope.into(), project: note.project.into(), kind: kind.into(), body: text.clone(), origin: note.origin.name().into(), source_session: note.session.into(), created_at: super::today(), status: status.into(), keywords: super::secret_filter::redact(note.keywords.trim()), ..Note::default() };
-    store.insert_note(&record, &note_hash(&text), &super::today(), vectors)
+    let (hash, day) = (note_hash(&text), super::today());
+    match store.insert_note(&record, &hash, &day, vectors) {
+        // The embedding model is missing or does not load: keep the note without a vector.
+        Err(_) if vectors => store.insert_note(&record, &hash, &day, false),
+        written => written,
+    }
 }
 
 /// Words a forget never keys on, because nearly every window holds them.

@@ -35,6 +35,8 @@ fn main() {
 /// Runs the chosen subcommand and exits with its status code.
 fn run_main() {
     let cli = Cli::parse();
+    // Before any thread or child process: the memory key must be gone from the environment first.
+    services::memory::key_service::prepare_process(cli.config_files());
     update_service::remove_old_binary();
     start_telemetry(&cli);
     let result = match cli.command {

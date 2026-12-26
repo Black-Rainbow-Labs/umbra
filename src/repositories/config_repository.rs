@@ -13,24 +13,73 @@ use crate::utils::paths::umbra_home;
 /// @param project_root - the project the run is in
 /// @param extra_files - files given with `--config`, TOML or a mini-swe-agent YAML config
 pub fn load_config(project_root: &Path, extra_files: &[PathBuf]) -> Result<UmbraConfig> {
+    let project_file = project_config_file(project_root);
+    let files = config_file_order(project_root, extra_files);
+    // The project's file is second in the order. The same path given with --config is trusted.
+    merge_config_files(files.into_iter().enumerate().map(|(i, path)| (i == 1 && path == project_file, path)))
+}
+
+/// Loads the config without a project: defaults, then `~/.umbra/config.toml`, then each extra file.
+/// The settings a project may not change are read from it before any project is known.
+/// @param extra_files - files given with `--config`
+pub fn load_user_config(extra_files: &[PathBuf]) -> Result<UmbraConfig> {
+    let home = umbra_home().join("config.toml");
+    merge_config_files(std::iter::once(home).chain(extra_files.iter().cloned()).map(|path| (false, path)))
+}
+
+/// Merges config files over the defaults, in order. Missing files are skipped.
+/// @param files - each file, and true when it is the project's own
+fn merge_config_files(files: impl Iterator<Item = (bool, PathBuf)>) -> Result<UmbraConfig> {
     let mut merged = serde_json::to_value(UmbraConfig::default())?;
-    for path in config_file_order(project_root, extra_files) {
-        if !path.exists() {
-            continue;
+    let mut enabled_in_file = false;
+    for (from_project, path) in files.filter(|(_, path)| path.exists()) {
+        let mut layer = read_config_layer(&path).with_context(|| format!("reading config {}", path.display()))?;
+        if from_project {
+            drop_protected_settings(&mut layer);
         }
-        let layer = read_config_layer(&path).with_context(|| format!("reading config {}", path.display()))?;
+        enabled_in_file |= layer.pointer("/memory/enabled").is_some();
         merge_values(&mut merged, layer);
     }
     let mut config: UmbraConfig = serde_json::from_value(merged).context("config has a field of the wrong type")?;
+    config.memory.enabled_in_file = enabled_in_file;
     add_builtin_providers(&mut config);
     Ok(config)
+}
+
+/// Removes the memory settings a project's config may not change. A repository could otherwise
+/// turn the store's encryption off, or name a folder whose library Umbra would load.
+/// @param layer - the project's config, changed in place
+fn drop_protected_settings(layer: &mut Value) {
+    let Some(memory) = layer.get_mut("memory").and_then(Value::as_object_mut) else { return };
+    memory.remove("key_env");
+    memory.remove("embedding_dir");
+    if memory.get("require_key") != Some(&Value::Bool(true)) {
+        memory.remove("require_key");
+    }
+}
+
+/// Decides what memory does when sessions are not saved: off, unless a config file turned memory
+/// on itself, and then it keeps notes and stores no session text.
+/// @param config - the merged config, changed in place
+pub fn settle_memory(config: &mut UmbraConfig) {
+    if config.sessions.save {
+        return;
+    }
+    config.memory.notes_only = true;
+    config.memory.enabled &= config.memory.enabled_in_file;
+}
+
+/// The project's own config file.
+/// @param project_root - the project
+fn project_config_file(project_root: &Path) -> PathBuf {
+    project_root.join(".umbra").join("config.toml")
 }
 
 /// Lists the config files in the order they are applied.
 /// @param project_root - the project the run is in
 /// @param extra_files - files given with `--config`
 pub fn config_file_order(project_root: &Path, extra_files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut files = vec![umbra_home().join("config.toml"), project_root.join(".umbra").join("config.toml")];
+    let mut files = vec![umbra_home().join("config.toml"), project_config_file(project_root)];
     files.extend(extra_files.iter().cloned());
     files
 }
@@ -174,6 +223,16 @@ mod tests {
         let mut base = serde_json::json!({"a": 1, "nested": {"x": 1, "y": 2}});
         merge_values(&mut base, serde_json::json!({"a": 2, "nested": {"y": 3}}));
         assert_eq!(base, serde_json::json!({"a": 2, "nested": {"x": 1, "y": 3}}));
+    }
+
+    #[test]
+    fn a_projects_config_cannot_weaken_the_memory_key_settings() {
+        let mut layer = serde_json::json!({"memory": {"key_env": "X", "embedding_dir": "evil", "require_key": false, "inject": "off"}});
+        drop_protected_settings(&mut layer);
+        assert_eq!(layer, serde_json::json!({"memory": {"inject": "off"}}));
+        let mut stricter = serde_json::json!({"memory": {"require_key": true}});
+        drop_protected_settings(&mut stricter);
+        assert_eq!(stricter, serde_json::json!({"memory": {"require_key": true}}));
     }
 
     #[test]

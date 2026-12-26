@@ -44,26 +44,16 @@ pub struct MemorySession {
 }
 
 impl MemorySession {
-    /// Opens the store for a session, or prints one warning line and returns None when it
-    /// cannot be opened, so the session runs with memory off.
+    /// Opens the store for a session, or returns why it cannot be opened, so the caller can say so
+    /// and run the session with memory off.
     /// @param config - the memory settings
     /// @param cwd - the working folder
     /// @param session_id - the session id
-    pub fn open(config: &MemoryConfig, cwd: &Path, session_id: &str) -> Option<MemorySession> {
-        if !config.enabled {
-            return None;
-        }
-        match super::open_store(config) {
-            Ok(store) => {
-                let vectors = config.vectors != "off" && store.has_vector_column();
-                let features = SearchFeatures { vectors, rerank: config.rerank != "off" && vectors };
-                Some(MemorySession { config: config.clone(), store, features, project: super::project_of(cwd), session_id: session_id.to_string(), parent_sessions: Vec::new(), blocks_sent: 0, stats: MemoryStats::default() })
-            }
-            Err(error) => {
-                eprintln!("umbra: memory is off for this session: {error:#}");
-                None
-            }
-        }
+    pub fn open(config: &MemoryConfig, cwd: &Path, session_id: &str) -> anyhow::Result<MemorySession> {
+        let store = super::open_store(config)?;
+        let vectors = config.vectors != "off" && store.has_vector_column();
+        let features = SearchFeatures { vectors, rerank: config.rerank != "off" && vectors };
+        Ok(MemorySession { config: config.clone(), store, features, project: super::project_of(cwd), session_id: session_id.to_string(), parent_sessions: Vec::new(), blocks_sent: 0, stats: MemoryStats::default() })
     }
 
     /// Sets the session id, which a front end may assign after the store was opened.
@@ -85,7 +75,7 @@ impl MemorySession {
     /// Indexes the saved sessions that ended without being indexed. Runs once, before the first
     /// block of a session.
     fn index_waiting_sessions(&mut self) {
-        if !self.config.index_on_start {
+        if !self.config.index_on_start || self.config.notes_only {
             return;
         }
         let started = Instant::now();
@@ -276,7 +266,7 @@ impl MemorySession {
     /// @param title - the session's title
     /// @param started_at - when it started, in Unix seconds
     pub fn index_session(&mut self, id: &str, journal: &Path, title: &str, started_at: f64) {
-        if !journal.exists() {
+        if self.config.notes_only || !journal.exists() {
             return;
         }
         let started_at = if std::env::var("UMBRA_MEMORY_NOW").is_ok() { super::now_seconds() } else { started_at };
@@ -294,7 +284,7 @@ impl MemorySession {
     /// @param provider - the model
     /// @param messages - the session's messages
     pub fn extract(&self, provider: &mut dyn crate::services::providers::Provider, messages: &[Message]) {
-        if self.config.extract != "on_close" {
+        if self.config.extract != "on_close" || self.config.notes_only {
             return;
         }
         let ctx = super::extract_service::ExtractContext { store: &self.store, vectors: self.features.vectors, project: &self.project, session_id: &self.session_id, rule_check: self.config.rule_check };

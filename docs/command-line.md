@@ -348,12 +348,14 @@ another folder, and `-c <file>` adds a config file. [Hooks](hooks.md) explains e
 
 | Command | What it does |
 |---|---|
+| `status` | Whether memory is on, whether the store opens and why not, whether it is encrypted, and how it is searched |
 | `stats` | The size and counts of the store |
 | `list [--all]` | The notes for this project, or for every project |
 | `show <id>` | One note |
 | `search <query> [--all] [--limit <n>] [--min-confidence <x>]` | Searches the store |
 | `block <message>` | Prints the memory block that a message would get |
-| `remember <text> [--kind <kind>] [--global]` | Saves a note |
+| `remember <text> [--kind <kind>] [--global]` | Saves a note. `-` as the text reads the note from standard input |
+| `delete <id>` | Deletes one note for good. An id that does not exist exits with an error |
 | `forget <id> [--session]` | Removes a note, or with `--session` every note of a session |
 | `reindex` | Indexes sessions again |
 | `extract [--mark-done]` | Writes candidate notes from sessions |
@@ -457,6 +459,7 @@ the session's history, so the conversation continues.
 | `UMBRA_BANNER_ANIMATION=0` | Show the finished logo at once |
 | `UMBRA_UPDATE_CHECK=0` | Turn the update check off |
 | `UMBRA_MEMORY=0` | Turn memory between sessions off, the same as `--no-memory` |
+| `UMBRA_MEMORY_KEY` | The encryption key of the memory store. `memory.key_env` names another variable. Umbra removes it from its environment when it starts. See [Encrypting the store](memory.md#encrypting-the-store) |
 | `UMBRA_TELEMETRY` | `off`, `0`, `false` or `no` turns the anonymous usage statistics off. `on`, `1`, `true` or `yes` turns them on. `debug` turns them on with a copy of every request. See [Usage statistics and privacy](privacy.md) |
 | `UMBRA_TELEMETRY_URL` | Send the usage statistics to this address in place of the default |
 | `CI` | Any value except empty, `0` or `false` turns the usage statistics off |

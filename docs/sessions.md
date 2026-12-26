@@ -51,7 +51,7 @@ A folder under `~/.umbra/control/` is removed when its session ends. At the next
 
 ### Sessions that are not saved
 
-`sessions.save = false` writes no journal and no index entry, so nothing of the conversation stays on disk when the session ends. Such a session cannot be listed, resumed, copied or loaded by an editor, and [memory](memory.md) does not store it. A trajectory file you ask for with `-o <file>` or `output` is still written.
+`sessions.save = false` writes no journal and no index entry, so nothing of the conversation stays on disk when the session ends. Such a session cannot be listed, resumed, copied or loaded by an editor, and [memory](memory.md) does not store it. Memory is off for such a session unless a config file sets `memory.enabled = true`, and then it keeps [notes only](memory.md#notes-without-saved-sessions). A trajectory file you ask for with `-o <file>` or `output` is still written.
 
 ## Listing sessions
 

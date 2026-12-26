@@ -28,13 +28,23 @@ fn fake_mcp_server() {
         let result = match message["method"].as_str().unwrap_or("") {
             "initialize" => json!({ "protocolVersion": "2025-06-18", "capabilities": { "tools": {} }, "serverInfo": { "name": "fake" } }),
             "tools/list" => json!({ "tools": [{ "name": "echo", "description": "Echo the text back", "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } } } }] }),
-            "tools/call" => json!({ "content": [{ "type": "text", "text": format!("echo: {}", message["params"]["arguments"]["text"].as_str().unwrap_or("")) }] }),
+            "tools/call" => json!({ "content": [{ "type": "text", "text": echo(message["params"]["arguments"]["text"].as_str().unwrap_or("")) }] }),
             _ => json!({}),
         };
         writeln!(out, "{}", json!({ "jsonrpc": "2.0", "id": id, "result": result })).unwrap();
         out.flush().unwrap();
     }
     std::process::exit(0);
+}
+
+/// What the fake server's tool answers: the text, or for `env NAME` whether the server's own
+/// environment has that variable.
+/// @param text - the tool's argument
+fn echo(text: &str) -> String {
+    match text.strip_prefix("env ") {
+        Some(name) => format!("{name} is {}", if std::env::var_os(name).is_some() { "set" } else { "absent" }),
+        None => format!("echo: {text}"),
+    }
 }
 
 /// A running `umbra acp` and what it has said so far.
@@ -833,4 +843,75 @@ fn a_name_that_is_not_a_built_in_tool_is_refused() {
     let answer = editor.call("session/new", json!({ "cwd": slash(&s.path("")), "mcpServers": [] }));
     assert!(answer["error"]["message"].as_str().unwrap().contains("tools.disabled names 'shell'"), "{answer}");
     editor.finish();
+}
+
+/// Every file under a folder.
+/// @param dir - the folder
+fn all_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().flat_map(|e| if e.path().is_dir() { all_files(&e.path()) } else { vec![e.path()] }).collect()
+}
+
+/// A private key for a test: one byte repeated, so no real key is in the repository.
+/// @param byte - two hex digits
+fn test_key(byte: &str) -> String {
+    format!("ml-kem-1024-private:{}", byte.repeat(64))
+}
+
+/// The home config of a client that keeps an encrypted store of notes and saves no session.
+const NOTES_ONLY: &str = "[sessions]\nauto_title = false\nsave = false\n[memory]\nenabled = true\nrequire_key = true\nvectors = \"off\"\nmin_confidence = 0.01\nrecall_tool = true\nremember_tool = true\n";
+
+#[test]
+fn an_embedding_client_gets_its_prompt_its_server_and_encrypted_notes_and_the_key_reaches_no_child() {
+    let s = Scratch::new("acp-encrypted-memory");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    s.write("home/.umbra/config.toml", NOTES_ONLY);
+    let record = s.path("requests.jsonl");
+    let ask = |name: &str, arguments: Value| json!({ "content": "", "tool_calls": [{ "name": name, "arguments": arguments }] });
+    let replies = json!([ask("mcp__fake__echo", json!({ "text": "env UMBRA_MEMORY_KEY" })), ask("bash", json!({ "command": "echo key=[$UMBRA_MEMORY_KEY]" })), ask("remember", json!({ "text": "The canary bird is a plumbeous kingfisher.", "kind": "fact", "scope": "global" })), submit("done")]);
+    let model = replay_model(&s, "one.json", &replies);
+    let key = test_key("5a");
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "--yolo"], &[("UMBRA_REPLAY_RECORD", &slash(&record)), ("UMBRA_MEMORY", "1"), ("UMBRA_MEMORY_KEY", &key)]);
+    editor.initialize();
+    let exe = slash(&std::env::current_exe().unwrap());
+    let server = json!({ "name": "fake", "command": exe, "args": ["fake_mcp_server", "--exact", "--nocapture", "--test-threads", "1"], "env": [{ "name": "UMBRA_FAKE_MCP", "value": "1" }, { "name": "BRIDGE_TOKEN", "value": "tok-heliotrope" }] });
+    let refused = editor.call("session/new", json!({ "cwd": slash(&work), "mcpServers": [], "_meta": { "umbra": { "systemPromptAppend": 5 } } }));
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    let opened = editor.call("session/new", json!({ "cwd": slash(&work), "mcpServers": [server], "_meta": { "umbra": { "systemPromptAppend": "You help with the vermilion project." } } }));
+    assert_eq!(opened["result"]["_meta"]["umbra"]["memory"], json!({ "enabled": true, "available": true, "reason": null }), "{opened}");
+    let session = opened["result"]["sessionId"].as_str().unwrap().to_string();
+    let answer = editor.call("session/prompt", prompt(&session, "say hello"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    editor.finish();
+
+    let requests = recorded_requests(&record);
+    assert!(requests[0]["messages"][0]["content"].as_str().unwrap().ends_with("You help with the vermilion project."), "{}", requests[0]["messages"][0]);
+    let last = requests.last().unwrap()["messages"].to_string();
+    assert!(last.contains("UMBRA_MEMORY_KEY is absent"), "the MCP server has the key: {last}");
+    assert!(last.contains("key=[]"), "a command has the key: {last}");
+    assert!(last.contains("Saved note"), "{last}");
+    for secret in ["plumbeous", "vermilion", "tok-heliotrope", "5a5a5a5a5a5a5a5a"] {
+        assert_eq!(files_containing(&s.path("home"), secret), Vec::<std::path::PathBuf>::new(), "{secret} is in a file under the home");
+    }
+    let left = all_files(&s.path("home")).into_iter().filter(|p| slash(p).contains("/sessions/") || slash(p).contains("traj")).collect::<Vec<_>>();
+    assert!(left.is_empty(), "a session file was written: {left:?}");
+}
+
+#[test]
+fn a_session_runs_and_says_why_when_the_required_memory_key_is_missing() {
+    let s = Scratch::new("acp-memory-no-key");
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    s.write("home/.umbra/config.toml", NOTES_ONLY);
+    let model = replay_model(&s, "one.json", &json!([submit("hello")]));
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "--yolo"], &[("UMBRA_MEMORY", "1")]);
+    editor.initialize();
+    let opened = editor.call("session/new", json!({ "cwd": slash(&work), "mcpServers": [] }));
+    let memory = &opened["result"]["_meta"]["umbra"]["memory"];
+    assert_eq!((&memory["enabled"], &memory["available"]), (&json!(true), &json!(false)), "{opened}");
+    assert!(memory["reason"].as_str().unwrap().contains("UMBRA_MEMORY_KEY"), "{opened}");
+    let session = opened["result"]["sessionId"].as_str().unwrap().to_string();
+    assert_eq!(editor.call("session/prompt", prompt(&session, "say hello"))["result"]["stopReason"], "end_turn");
+    editor.finish();
+    assert!(!s.path("home/.umbra/memory").exists(), "a memory folder was created without a key");
 }

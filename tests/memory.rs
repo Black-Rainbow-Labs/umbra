@@ -265,7 +265,8 @@ fn a_notes_pass_whose_model_call_fails_is_logged_and_runs_again_when_the_next_se
     let failing = json!([{ "error": { "status": 400, "body": "the model server is gone" } }]);
     setup.session("one", &setup.work, failing, &["In this repository money is integer cents, always."]);
     let log = std::fs::read_to_string(setup.scratch.path("home/.umbra/logs/memory.log")).unwrap_or_default();
-    assert!(log.contains("notes pass failed for session") && log.contains("the model server is gone"), "{log}");
+    assert!(log.contains("notes pass failed for session") && log.contains("HTTP 400"), "{log}");
+    assert!(!log.contains("the model server is gone") && !log.contains("integer cents"), "the log holds the server's or the person's words: {log}");
     let stats = text(&setup.memory(&setup.work, &["stats"]));
     assert!(stats.contains("extract_failures       1") && stats.contains("extract_notes          0"), "{stats}");
     let catch_up = json!(["NONE", "convention | project | Money is kept as integer cents in this repository. | money, cents"]);

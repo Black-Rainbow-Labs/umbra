@@ -633,8 +633,12 @@ run.
 | `memory.index_tool_results` | `none, head_tail_600, whole` | `head_tail_600` | How much of a command's output is stored |
 | `memory.recall_tool` | boolean | false | Offer the `recall` tool, which searches earlier sessions |
 | `memory.remember_tool` | boolean | false | Offer the `remember` tool, which saves a note |
+| `memory.key_env` | text | `UMBRA_MEMORY_KEY` | The environment variable that holds the store's encryption key. Read once when Umbra starts. A project's config cannot change it |
+| `memory.require_key` | boolean | false | Refuse to open or create a store without a key. A project's config can turn it on and cannot turn it off |
+| `memory.embedding_dir` | text | empty | The folder that `inillucent setup-embeddings` installed into. Empty means the folder Inillucent uses for your account. A project's config cannot change it |
 
-The `/config` modal leaves out the settings below, which the memory evaluation chose between.
+The `/config` modal leaves out the last three settings above, which are read when Umbra starts or
+protect the store. It also leaves out the settings below, which the memory evaluation chose between.
 Edit them in the file only when you work on memory itself.
 
 | Setting | Default | Meaning |
@@ -781,7 +785,7 @@ Each setting holds the text of a prompt template. Empty means the built in templ
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
 | `sessions.auto_title` | boolean | true | After the first turn in a terminal, send one small request to the session's model for a title of at most 6 words and a one sentence summary. Both are saved in the session list. Until then the title is the first line of the first prompt. `false` turns the request off. See [Sessions](sessions.md) |
-| `sessions.save` | boolean | true | Write each session to disk, so it can be listed and resumed. `false` keeps the conversation in memory only: no journal, no index entry, and no [memory](memory.md) of the session. `output` and `-o` still write the trajectory file they name |
+| `sessions.save` | boolean | true | Write each session to disk, so it can be listed and resumed. `false` keeps the conversation in memory only: no journal, no index entry, and no [memory](memory.md) of the session. With `memory.enabled = true` in a config file, memory keeps [notes only](memory.md#notes-without-saved-sessions). `output` and `-o` still write the trajectory file they name |
 
 ### usage
 

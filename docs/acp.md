@@ -210,6 +210,27 @@ Umbra finds MCP servers for the session's folder with the same files a terminal 
 editor can also pass servers of its own in `session/new`. An editor server replaces a found server of
 the same name. See [MCP](mcp.md).
 
+### Adding to the system prompt
+
+A program that starts `umbra acp` can add text to the end of the system prompt. It passes
+`_meta.umbra.systemPromptAppend` in `session/new`:
+
+```json
+{"cwd": "/home/you/app", "mcpServers": [], "_meta": {"umbra": {"systemPromptAppend": "You help with the shop's orders."}}}
+```
+
+A value that is not text is refused with error `-32602`. `session/load` and `session/resume` keep the
+system prompt the session was saved with. Sub agents do not get the addition. Umbra does not write
+the text to a file when `sessions.save` is `false`. A saved session has it in its journal, as part of
+the system prompt.
+
+### Memory in a program of your own
+
+The answers to `session/new`, `session/load` and `session/resume` say in `_meta.umbra.memory` whether
+the session has memory: `enabled`, `available`, and `reason`, which says why the store did not open.
+See [Encrypting the store](memory.md#encrypting-the-store) and
+[Notes without saved sessions](memory.md#notes-without-saved-sessions).
+
 ### Running without a shell
 
 A program that starts `umbra acp` for work that needs no shell can turn off `bash` and `edit` in a
@@ -279,7 +300,7 @@ answers on stdout and writes its own log lines to stderr. Nothing else is writte
 
 | Request | What Umbra does |
 |---|---|
-| `session/new` | Starts a session in `cwd`, which must be an absolute path to a folder that exists. Instructions, skills, commands and MCP servers are found for that folder, and the editor's `mcpServers` are added. The answer lists the models twice: as `models` (`availableModels` and `currentModelId`) for `session/set_model`, and as the `model` entry of `configOptions` for `session/set_config_option`. |
+| `session/new` | Starts a session in `cwd`, which must be an absolute path to a folder that exists. Instructions, skills, commands and MCP servers are found for that folder, and the editor's `mcpServers` are added. `_meta.umbra.systemPromptAppend` [adds to the system prompt](#adding-to-the-system-prompt). The answer lists the models twice: as `models` (`availableModels` and `currentModelId`) for `session/set_model`, and as the `model` entry of `configOptions` for `session/set_config_option`. |
 | `session/prompt` | Runs one turn. See [A turn](#a-turn). |
 | `session/cancel` | A notification that cancels the running turn |
 | `session/load` | Opens a saved session and sends its history: your messages, the model's text, each action with its output, each final answer |

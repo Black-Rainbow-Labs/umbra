@@ -164,6 +164,7 @@ impl Agent {
             session: child_session(&self.parts.session),
             events: Box::new(ChildEvents { parent: parent_events.clone(), number, agent: spec.agent }),
             hooks: lend_hooks(&mut self.parts.hooks, number, spec.agent),
+            system_append: String::new(),
         };
         self.lent_events = Some(parent_events);
         let mut child = Agent::new(parts);

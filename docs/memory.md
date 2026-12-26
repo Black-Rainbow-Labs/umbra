@@ -57,6 +57,11 @@ that `inillucent setup-embeddings` installs can be turned on with `memory.vector
 `memory.rerank`. The [measurements](#measurements) found that neither found more on this eval, and
 the reranker made a search take about 15 seconds on a desktop processor.
 
+With a folder of its own in `UMBRA_HOME_OVERRIDE`, or with an environment that has no
+`LOCALAPPDATA` or `HOME`, Umbra may not find the models. Name their folder in
+`memory.embedding_dir`. When the embedding model is missing, memory searches by keywords, saves notes
+without a vector, and `umbra memory status` says so.
+
 ## What a session sees
 
 A session in the same project asks "what port is staging on". An earlier session said the staging
@@ -167,12 +172,14 @@ A short sentence of ordinary words can match more windows than you expect. Use t
 
 | Command | What it does |
 |---|---|
+| `umbra memory status` | Whether memory is on, whether the store opens and why not, whether it is encrypted, and how it is searched. Creates no store, and exits with 0 also when the store does not open |
 | `umbra memory stats` | The store's path, size, counts and counters |
 | `umbra memory list [--all]` | The active and candidate notes of this project and the global notes, newest first. `--all` lists every project and every status, including `superseded` and `retired` |
 | `umbra memory show <id>` | One note, with where it came from |
 | `umbra memory search <words> [--all] [--limit <n>] [--min-confidence <x>]` | The search a session runs, with its result printed as a memory block. `--all` searches every project. `--limit` and `--min-confidence` remove the token budget, so the whole ranking prints |
 | `umbra memory block <message>` | The whole block the first message of a session would get, pinned notes included |
-| `umbra memory remember <text> [--global] [--kind <kind>]` | Saves a note from the command line |
+| `umbra memory remember <text> [--global] [--kind <kind>]` | Saves a note from the command line. With `-` as the text, reads the note from standard input, so it is in no command line |
+| `umbra memory delete <id>` | Deletes one note and removes its words from the store's files. An id that does not exist is an error |
 | `umbra memory forget <text or id>` | Forgets a note or a fact, as `/forget` does |
 | `umbra memory forget --session <id>` | Deletes one session's windows and the notes whose only source it was |
 | `umbra memory reindex` | Indexes every saved session that has not been indexed |
@@ -181,7 +188,26 @@ A short sentence of ordinary words can match more windows than you expect. Use t
 | `umbra memory import <file>` | Reads the notes back from an exported file |
 
 Every subcommand takes `--cwd <folder>`, which decides the project, `-c <file>`, which adds a config
-file, and `--json`, which prints JSON for `list` and `search`.
+file, and `--json`, which prints JSON.
+
+`--json` also works with `status`, `stats`, `remember`, `delete` and `forget`. `remember` prints
+`{"id":1}` and `delete` prints `{"deleted":1}`.
+
+`umbra memory status` on an encrypted store:
+
+```text
+$ umbra memory status
+store      /home/you/.umbra/memory/memory.rdb
+enabled    true
+available  yes
+encrypted  yes
+search     keywords only (the embedding model is not installed or does not load)
+notes      1
+```
+
+`umbra memory status --json` prints `enabled`, `available`, `reason`, `store`, `exists`,
+`size_bytes`, `encrypted`, `require_key`, `notes_only`, `search`, `search_reason` and `notes`.
+`reason` says why the store is not available, and is `null` when it is.
 
 `umbra memory stats` on a store with one session, two windows and two notes:
 
@@ -224,10 +250,10 @@ stores each as a note of the current project, or as a global note when the line 
 
 ## Settings reference
 
-Memory has 59 settings in the `[memory]` table of a config file. [Configuration](configuration.md)
+Memory has 62 settings in the `[memory]` table of a config file. [Configuration](configuration.md)
 explains how config files merge. `umbra config set memory.<name> <value>` writes any of them. The
-first 14 are in the Behavior section of the `/config` modal, and each applies from the next session.
-The others are edited in the config file or with `umbra config set`.
+main settings are in the Behavior section of the `/config` modal, except the last three, and each
+applies from the next session. The others are edited in the config file or with `umbra config set`.
 
 `UMBRA_MEMORY_NOW` (Unix seconds) replaces the clock memory uses to date items. The tests and the
 evals use it to give history a fixed age.
@@ -250,6 +276,9 @@ evals use it to give history a fixed age.
 | `memory.index_tool_results` | `head_tail_600` | How much command output is stored: `none`, `head_tail_600` or `whole`. With `head_tail_600`, an output of 1,200 characters or less is stored whole, and a longer one as its first and last 600 characters |
 | `memory.recall_tool` | `false` | Offers the `recall` tool, which searches earlier sessions. It takes `query` and an optional `all_projects`, and answers with at most 8 items |
 | `memory.remember_tool` | `false` | Offers the `remember` tool, which saves a note. It takes `text`, `kind` and an optional `scope` of `project` or `global` |
+| `memory.key_env` | `UMBRA_MEMORY_KEY` | The environment variable that holds the store's encryption key. Umbra reads it once when it starts. A project's config cannot change it |
+| `memory.require_key` | `false` | Refuse to open or create a store without a key. A project's config can turn it on and cannot turn it off |
+| `memory.embedding_dir` | empty | The folder that `inillucent setup-embeddings` installed into, which holds `models` and `runtime`. Empty means the folder Inillucent uses for your account. A project's config cannot change it |
 
 ### Tuning settings
 
@@ -333,6 +362,48 @@ lists every other file. Deleting `~/.umbra/memory/` removes all memory, and `umb
 builds the windows again from the session journals. `umbra memory forget --session <id>` removes one
 session. Two Umbra processes can use one store at the same time.
 
+## Encrypting the store
+
+Put a key in the environment variable `UMBRA_MEMORY_KEY` and Umbra creates the store encrypted. The
+key is Inillucent key text. An ML-KEM-1024 private key is `ml-kem-1024-private:` and 128 hexadecimal
+digits. Any other text is a passphrase. The store, its write ahead log and its temporary files are
+all encrypted.
+
+```toml
+[memory]
+enabled = true
+require_key = true
+```
+
+With `memory.require_key = true`, Umbra never writes an unencrypted store. These cases are errors,
+and in each one Umbra leaves an existing store as it is and creates no file:
+
+| Case | What Umbra says |
+|---|---|
+| No key, and `memory.require_key` is on | `memory.require_key is on and the environment variable UMBRA_MEMORY_KEY held no key` |
+| No key, and the store is encrypted | `the memory store is encrypted and Umbra has no key for it` |
+| The key of another store | `this database was encrypted for a different ML-KEM-1024 key` |
+| A key, and the store is not encrypted | `this database is not encrypted` |
+| The variable is set and empty, the key text is damaged, or the key is a public key | Why the key cannot be used |
+
+A session still runs when its store does not open. It has no memory, and one line says why.
+
+Umbra reads the variable once when it starts and removes it from its own environment, so commands,
+hooks and MCP servers do not get the key. The one program that does is the new Umbra that `/update`
+starts in place of the running one. Umbra never prints the key or writes it to a file. On Linux, a
+program that runs as your account can still read the variables Umbra was started with in
+`/proc/<pid>/environ`. A program that must be kept from the key has to run as another account.
+
+Umbra does not turn an unencrypted store into an encrypted one. Write the notes to a file with
+`umbra memory export`, move the old store away, set the key, and run `umbra memory import`.
+
+## Notes without saved sessions
+
+`sessions.save = false` turns memory off, because no session is kept. Set `memory.enabled = true` in a
+config file as well and memory keeps notes only. `/remember`, the `remember` and `recall` tools and
+the memory block work. No session text is stored, no notes pass runs, and no journal or session file
+is written.
+
 ## How it works
 
 ```mermaid
@@ -369,11 +440,12 @@ once. When a notes call fails, `umbra memory extract` stops there and says which
 why.
 
 Each failed notes pass adds one line to `~/.umbra/logs/memory.log` with the time in UTC, the session
-id and the reason: the model's error, or the start of a reply that held no note and was not `NONE`.
+id and the reason: the HTTP status of the failed call, or the length of a reply that held no note and
+was not `NONE`. The log never holds the text of a session, a note, a search or a reply.
 `extract_failures` in `umbra memory stats` counts the same failures.
 
 ```text
-2026-12-07 20:07:06 notes pass failed for session 1796674026905: the model call failed: HTTP 400: the model server is gone
+2026-12-07 20:07:06 notes pass failed for session 1796674026905: the model call failed: HTTP 400
 ```
 
 ### 3. Rule check

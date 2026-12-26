@@ -54,7 +54,8 @@ pub struct ExtractOutcome {
     pub failed: bool,
     /// True when the model call itself failed, so the session gets its notes pass again later.
     pub call_failed: bool,
-    /// Why the pass failed, which is also written to the memory log.
+    /// Why the pass failed, for the terminal. It can quote the reply, so the memory log gets a
+    /// reason without that text.
     pub error: Option<String>,
     pub calls: u32,
 }
@@ -160,7 +161,7 @@ pub fn extract(provider: &mut dyn Provider, ctx: &ExtractContext, messages: &[Me
             outcome.failed = true;
             outcome.call_failed = true;
             outcome.error = Some(format!("the model call failed: {}", error.message.trim()));
-            log_failure(ctx.session_id, outcome.error.as_deref().unwrap_or(""));
+            log_failure(ctx.session_id, &call_failure_kind(&error.message));
             record(ctx.store, &outcome);
             return Ok(outcome);
         }
@@ -171,7 +172,7 @@ pub fn extract(provider: &mut dyn Provider, ctx: &ExtractContext, messages: &[Me
     if failed {
         let start: String = reply.trim().chars().take(200).collect();
         outcome.error = Some(format!("the reply had no note line and was not NONE: {start}"));
-        log_failure(ctx.session_id, outcome.error.as_deref().unwrap_or(""));
+        log_failure(ctx.session_id, &format!("the reply had no note line and was not NONE ({} characters)", reply.trim().chars().count()));
     }
     for line in lines {
         store_line(provider, ctx, &line, &mut outcome)?;
@@ -284,10 +285,21 @@ pub fn extract_pending(provider: &mut dyn Provider, store: &MemoryStore, vectors
     Ok(done)
 }
 
+/// Why a model call failed, without the server's own words: a server can repeat the request in its
+/// error, and the request holds what the person said.
+/// @param message - the provider's error message
+fn call_failure_kind(message: &str) -> String {
+    let status = message.trim().strip_prefix("HTTP ").and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next()).filter(|code| !code.is_empty());
+    match status {
+        Some(code) => format!("the model call failed: HTTP {code}"),
+        None => "the model call failed with no HTTP status".into(),
+    }
+}
+
 /// Appends one line to `~/.umbra/logs/memory.log` saying which session's notes pass failed and
 /// why. A log that cannot be written is ignored, because memory never stops a session.
 /// @param session_id - the session the pass read
-/// @param reason - why it failed
+/// @param reason - why it failed, with no text from the session, the notes or the reply
 pub fn log_failure(session_id: &str, reason: &str) {
     use std::io::Write;
     let folder = crate::utils::paths::umbra_home().join("logs");

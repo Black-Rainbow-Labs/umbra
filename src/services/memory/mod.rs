@@ -7,16 +7,18 @@ pub mod block_service;
 pub mod cli_service;
 pub mod extract_service;
 pub mod index_service;
+pub mod key_service;
 pub mod note_service;
 pub mod recall_service;
 pub mod rule_check_service;
 pub mod secret_filter;
 pub mod session;
+pub mod status_service;
 
 use std::path::{Path, PathBuf};
 
 use crate::models::memory::MemoryConfig;
-use crate::repositories::memory_repository::MemoryStore;
+use crate::repositories::memory_repository::{MemoryStore, file_is_encrypted};
 
 /// The store file a config names: `[memory] store`, or `~/.umbra/memory/memory.rdb`.
 /// @param config - the memory settings
@@ -28,11 +30,18 @@ pub fn store_path(config: &MemoryConfig) -> PathBuf {
     }
 }
 
-/// Opens the store, or returns the reason it could not be opened.
+/// Opens the store, creating it when it is missing, or returns the reason it could not be opened.
+/// The key is settled before anything on the disk is touched, so a missing or unusable key creates
+/// no folder and no file. A store that cannot be opened is left as it is.
 /// @param config - the memory settings
 pub fn open_store(config: &MemoryConfig) -> anyhow::Result<MemoryStore> {
     let table = crate::repositories::memory_repository::TableOptions { fusion: config.fusion.clone(), vector_weight: config.vector_weight, rerank_depth: config.rerank_depth, vectors: config.vectors != "off" };
-    MemoryStore::open_with(&store_path(config), &table)
+    let key = key_service::store_key(config)?;
+    let path = store_path(config);
+    if key.is_none() && file_is_encrypted(&path) {
+        anyhow::bail!("opening the memory store {}: {}", path.display(), key_service::missing_key_hint(config));
+    }
+    MemoryStore::open_with(&path, &table, key)
 }
 
 /// The project a folder belongs to: the canonical path of its git root, or of the folder itself,

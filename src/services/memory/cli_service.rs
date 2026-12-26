@@ -10,24 +10,31 @@ use super::note_service::{NewNote, Origin};
 use super::recall_service::{SearchFeatures, recall};
 use crate::cli::{MemoryAction, MemoryArgs};
 use crate::models::memory::{MemoryConfig, RecallLimits, RecallScope};
-use crate::repositories::config_repository::load_config;
+use crate::repositories::config_repository::{load_config, settle_memory};
 use crate::repositories::memory_repository::MemoryStore;
 
 /// Runs one `umbra memory` subcommand and returns the exit code.
 /// @param args - the subcommand and its options
 pub fn memory_command(args: &MemoryArgs) -> Result<i32> {
     let cwd = match &args.cwd { Some(dir) => dir.clone(), None => std::env::current_dir()? };
-    let config = load_config(&crate::utils::paths::project_root(&cwd), &args.config)?.memory;
+    let mut full = load_config(&crate::utils::paths::project_root(&cwd), &args.config)?;
+    settle_memory(&mut full);
+    let config = full.memory;
+    if matches!(args.action, MemoryAction::Status) {
+        return super::status_service::print_status(&config, args.json);
+    }
     let store = super::open_store(&config)?;
     let project = super::project_of(&cwd);
     match &args.action {
-        MemoryAction::Stats => print_stats(&store, &config),
+        MemoryAction::Status => Ok(0),
+        MemoryAction::Stats => print_stats(&store, &config, args.json),
         MemoryAction::List { all } => list_notes(&store, &project, *all, args.json),
         MemoryAction::Show { id } => show_note(&store, *id),
         MemoryAction::Search { query, all, limit, min_confidence } => search(&store, &config, &project, &query.join(" "), &SearchOptions { all: *all, as_json: args.json, limit: *limit, min_confidence: *min_confidence }),
         MemoryAction::Block { message } => first_block(&config, &cwd, &message.join(" ")),
-        MemoryAction::Remember { text, kind, global } => remember(&store, &project, &text.join(" "), kind, *global),
-        MemoryAction::Forget { what, session } => forget(&store, &what.join(" "), session.as_deref()),
+        MemoryAction::Remember { text, kind, global } => remember(&store, &project, &note_text(text)?, kind, &RememberOptions { global: *global, as_json: args.json }),
+        MemoryAction::Forget { what, session } => forget(&store, &what.join(" "), session.as_deref(), args.json),
+        MemoryAction::Delete { id } => delete(&store, *id, args.json),
         MemoryAction::Reindex => reindex(&store, &config),
         MemoryAction::Extract { mark_done: true } => mark_done(&store),
         MemoryAction::Extract { .. } => extract(&store, &cwd, &args.config),
@@ -39,7 +46,14 @@ pub fn memory_command(args: &MemoryArgs) -> Result<i32> {
 /// Prints the store's path, its counts and its counters.
 /// @param store - the memory store
 /// @param config - the memory settings
-fn print_stats(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
+/// @param as_json - print JSON
+fn print_stats(store: &MemoryStore, config: &MemoryConfig, as_json: bool) -> Result<i32> {
+    if as_json {
+        let counts: serde_json::Map<String, serde_json::Value> = store.stats()?.into_iter().map(|(name, value)| (name.replace(' ', "_"), json!(value))).collect();
+        let size = std::fs::metadata(store.path()).map(|m| m.len()).unwrap_or(0);
+        println!("{}", serde_json::to_string_pretty(&json!({ "store": store.path(), "enabled": config.enabled, "size_bytes": size, "counts": counts }))?);
+        return Ok(0);
+    }
     println!("store      {}", store.path().display());
     println!("enabled    {}", config.enabled);
     let size = std::fs::metadata(store.path()).map(|m| m.len()).unwrap_or(0);
@@ -120,17 +134,56 @@ fn search(store: &MemoryStore, config: &MemoryConfig, project: &str, query: &str
     Ok(0)
 }
 
+/// The note's text: the words of the command line, or standard input when the only word is `-`. A
+/// program that saves a private note uses `-`, because other programs can read a command line.
+/// @param words - the words after `remember`
+fn note_text(words: &[String]) -> Result<String> {
+    if words != ["-"] {
+        return Ok(words.join(" "));
+    }
+    Ok(std::io::read_to_string(std::io::stdin())?)
+}
+
+/// What `umbra memory remember` was asked for besides the text and its kind.
+struct RememberOptions {
+    /// The note applies to every project.
+    global: bool,
+    as_json: bool,
+}
+
 /// Writes a note from the command line, as `/remember` does. Run by a session's agent, the note
 /// names that session as its source, so a session forked from before it leaves the note out.
 /// @param store - the memory store
 /// @param project - the current project
 /// @param text - the note
 /// @param kind - its kind
-/// @param global - true for every project
-fn remember(store: &MemoryStore, project: &str, text: &str, kind: &str, global: bool) -> Result<i32> {
+/// @param options - the scope and the output format
+fn remember(store: &MemoryStore, project: &str, text: &str, kind: &str, options: &RememberOptions) -> Result<i32> {
     let session = crate::services::control_service::outer_session_id().unwrap_or_default();
-    let id = super::note_service::remember(store, &NewNote { text, kind, scope: if global { "global" } else { "project" }, project, session: &session, origin: Origin::UserCommand, keywords: "" }, false)?;
-    println!("Saved note {id}.");
+    let id = super::note_service::remember(store, &NewNote { text, kind, scope: if options.global { "global" } else { "project" }, project, session: &session, origin: Origin::UserCommand, keywords: "" }, false)?;
+    if options.as_json { println!("{}", json!({ "id": id })) } else { println!("Saved note {id}.") }
+    Ok(0)
+}
+
+/// Removes deleted words from the store's files. The rows are already gone, so a failure, as when
+/// another process is reading the store, is a warning.
+/// @param store - the memory store
+fn purge(store: &MemoryStore) {
+    if let Err(error) = store.purge_deleted() {
+        eprintln!("umbra: the deleted text can stay in the store's log until the next write: {error:#}");
+    }
+}
+
+/// Deletes one note and its search row.
+/// @param store - the memory store
+/// @param id - the note id
+/// @param as_json - print JSON
+fn delete(store: &MemoryStore, id: i64, as_json: bool) -> Result<i32> {
+    if !store.delete_note(id)? {
+        bail!("there is no note {id}");
+    }
+    purge(store);
+    if as_json { println!("{}", json!({ "deleted": id })) } else { println!("Deleted note {id}.") }
     Ok(0)
 }
 
@@ -139,18 +192,28 @@ fn remember(store: &MemoryStore, project: &str, text: &str, kind: &str, global: 
 /// @param store - the memory store
 /// @param what - a note id or the words to forget
 /// @param session - a session id
-fn forget(store: &MemoryStore, what: &str, session: Option<&str>) -> Result<i32> {
+/// @param as_json - print JSON
+fn forget(store: &MemoryStore, what: &str, session: Option<&str>, as_json: bool) -> Result<i32> {
     if let Some(id) = session {
         let windows = store.delete_session(id)?;
         let notes = store.notes_from_session(id)?;
         for note in &notes {
             store.delete_note(*note)?;
         }
+        purge(store);
+        if as_json {
+            println!("{}", json!({ "session": id, "notes": notes.len(), "windows": windows }));
+            return Ok(0);
+        }
         println!("Forgot session {id}: {windows} window(s) and {} note(s).", notes.len());
         return Ok(0);
     }
     let dirs = super::saved_session_dirs();
     let done = super::note_service::forget(store, what, &[], &super::note_service::SavedSessions { dirs: &dirs, skip: "" })?;
+    if as_json {
+        println!("{}", json!({ "notes": done.notes.len(), "windows": done.windows, "files": done.files }));
+        return Ok(0);
+    }
     println!("Forgot {} note(s) and {} window(s) of history.{}", done.notes.len(), done.windows, super::files_note(done.files));
     Ok(0)
 }
@@ -159,6 +222,10 @@ fn forget(store: &MemoryStore, what: &str, session: Option<&str>) -> Result<i32>
 /// @param store - the memory store
 /// @param config - the memory settings
 fn reindex(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
+    if config.notes_only {
+        println!("Indexed nothing: sessions.save is false, so memory holds notes only.");
+        return Ok(0);
+    }
     let vectors = config.vectors != "off" && store.embedding_works();
     let outcome = index_pending(store, config, vectors, "")?;
     store.compact()?;
@@ -173,7 +240,7 @@ fn reindex(store: &MemoryStore, config: &MemoryConfig) -> Result<i32> {
 /// @param message - the message
 fn first_block(config: &MemoryConfig, cwd: &Path, message: &str) -> Result<i32> {
     let config = MemoryConfig { enabled: true, ..config.clone() };
-    let Some(mut session) = super::session::MemorySession::open(&config, cwd, "memory-block") else { bail!("the memory store could not be opened") };
+    let mut session = super::session::MemorySession::open(&config, cwd, "memory-block")?;
     match session.block_for(message, &|_| false) {
         Some(block) => println!("{block}"),
         None => println!("No memory block for this message."),

@@ -142,6 +142,8 @@ pub struct AgentParts {
     pub events: Box<dyn AgentEvents>,
     /// The session's hooks. Empty when none are configured or trusted.
     pub hooks: HookRunner,
+    /// Text the front end adds to the end of the system prompt, or empty.
+    pub system_append: String,
 }
 
 /// How one turn ended: the exit status and the final output.
@@ -213,6 +215,8 @@ pub struct Agent {
     after_check: AfterCheck,
     /// Memory between sessions, when `[memory] enabled` is on and the store opened.
     memory: Option<MemorySession>,
+    /// Why memory is on in the config and has no store: it could not be opened.
+    memory_error: Option<String>,
     /// While planning with the guard on: the working directory as the last command left it, for
     /// the changed files check.
     plan_snapshot: Option<Snapshot>,
@@ -277,11 +281,15 @@ impl Agent {
         let journal = JournalWriter::new(journal_path(&parts.trajectory_path));
         let guard = GuardState::from_config(&parts.config.environment, &parts.cwd, parts.environment.is_local(), &crate::utils::paths::umbra_home());
         let dir_paths = (parts.config.environment.show_cwd && parts.environment.is_local()).then(|| WorkspaceGuard::new(&parts.cwd, &[], &crate::utils::paths::umbra_home()));
-        let mut memory = memory_for_session(&parts.config.memory, &parts.cwd, &parts.session);
+        if !parts.config.sessions.save {
+            // The id's reserved index file is not needed: nothing of this session is written.
+            crate::repositories::session_repository::release_unused_id(&parts.session.id);
+        }
+        let (mut memory, memory_error) = memory_for_session(&parts.config.memory, &parts.cwd, &parts.session);
         if let Some(memory) = memory.as_mut() {
             memory.add_parent_sessions(&parts.session.resumes.iter().map(|r| r.forked_from.clone()).collect::<Vec<_>>());
         }
-        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, pending_hook_records: Vec::new(), pending_hook_context: None, prompt_refused: None, reply_hooks: None, plan_snapshot: None, child: None, reply_progress: None, sub_agents: Vec::new(), lent_events: None };
+        let mut agent = Agent { parts, templates, tools: Vec::new(), mcp_tools, deferred, loaded: BTreeSet::new(), messages: Vec::new(), stats: ModelStats::default(), format_errors: 0, started: Instant::now(), exit: (String::new(), String::new()), compaction, baseline: (0, 0.0), mcp_version, next: None, quit_requested: false, update_after_turn: false, announced_failures: BTreeSet::new(), title_job: None, titled: false, finish_check, journal, index_written_at: None, trajectory_written: Cell::new(None), guard, dir_paths, cut_resend: false, changed_in_turn: false, after_check: AfterCheck::None, memory, memory_error, pending_hook_records: Vec::new(), pending_hook_context: None, prompt_refused: None, reply_hooks: None, plan_snapshot: None, child: None, reply_progress: None, sub_agents: Vec::new(), lent_events: None };
         agent.rebuild_tools();
         agent
     }
@@ -645,7 +653,11 @@ impl Agent {
     /// @param task - the task text
     pub fn render_prompts(&self, task: &str) -> Result<(String, String)> {
         let vars = self.template_vars(task);
-        Ok((render(&self.templates.system, &vars)?, render(&self.templates.instance, &vars)?))
+        let mut system = render(&self.templates.system, &vars)?;
+        if !self.parts.system_append.trim().is_empty() {
+            system = format!("{}\n\n{}", system.trim_end(), self.parts.system_append.trim());
+        }
+        Ok((system, render(&self.templates.instance, &vars)?))
     }
 
     /// Runs the task to the end and returns how it ended. The trajectory is saved after every step.
@@ -1023,7 +1035,7 @@ impl Agent {
                 self.notice(Tone::Info, "memory", &said);
             }
             BuiltinCommand::Forget(what) => {
-                let said = self.memory.as_ref().map(|m| m.forget(&what)).unwrap_or_else(|| MEMORY_OFF.to_string());
+                let said = self.memory.as_ref().map(|m| m.forget(&what)).unwrap_or_else(|| self.memory_off_text());
                 self.notice(Tone::Info, "memory", &said);
             }
             other => self.notice(Tone::Info, "command", &format!("{} opens in the fullscreen view", command_name(&other))),
@@ -2200,15 +2212,27 @@ impl Agent {
         let output = match (self.memory.as_mut(), tool) {
             (Some(memory), "recall") => memory.recall_tool(arguments),
             (Some(memory), _) => memory.remember_tool(arguments),
-            (None, _) => MEMORY_OFF.to_string(),
+            (None, _) => self.memory_off_text(),
         };
         Observation { output, returncode: 0, exception_info: String::new(), ..Default::default() }
+    }
+
+    /// What a memory command answers when this session has no store: that memory is off, or why
+    /// the store could not be opened.
+    fn memory_off_text(&self) -> String {
+        self.memory_error.as_ref().map(|why| format!("memory is unavailable: {why}")).unwrap_or_else(|| MEMORY_OFF.to_string())
+    }
+
+    /// Whether memory is on in the config, whether its store is open, and why it is not, for a
+    /// front end that does not show stderr.
+    pub fn memory_state(&self) -> Value {
+        json!({ "enabled": self.parts.config.memory.enabled, "available": self.memory.is_some(), "reason": self.memory_error })
     }
 
     /// Writes a note from `/remember`, and says what happened.
     /// @param text - the note
     fn memory_remember(&mut self, text: &str) -> String {
-        let Some(memory) = &self.memory else { return MEMORY_OFF.to_string() };
+        let Some(memory) = &self.memory else { return self.memory_off_text() };
         match memory.remember(text, &super::memory::note_service::note_kind_of(text), "project", Origin::UserCommand) {
             Ok(id) => format!("saved note {id}"),
             Err(error) => format!("nothing was saved: {error:#}"),
@@ -2241,7 +2265,7 @@ impl Agent {
         self.save();
         let journal = journal_path(&self.parts.trajectory_path);
         let (id, title, started) = (self.parts.session.id.clone(), self.parts.session.title.clone(), self.parts.session.started_at);
-        let extract = self.memory.as_ref().is_some_and(|m| m.config.extract == "on_close");
+        let extract = self.memory.as_ref().is_some_and(|m| m.config.extract == "on_close" && !m.config.notes_only);
         let provider = extract.then(|| self.side_provider().ok()).flatten();
         let Some(memory) = self.memory.as_mut() else { return };
         memory.index_session(&id, &journal, &title, started);
@@ -2257,21 +2281,28 @@ impl Agent {
 const MEMORY_OFF: &str = "memory is off: set [memory] enabled = true to use it";
 
 
-/// Opens memory for a session, or returns None with one line on stderr when another Umbra
-/// session's agent started this one: its messages were written by a model, so it neither reads
+/// Opens memory for a session. When the store cannot be opened, the session runs with memory off,
+/// one line on stderr says why, and the reason is returned. A session that another Umbra session's
+/// agent started has memory off too: its messages were written by a model, so it neither reads
 /// memory nor is stored in it.
 /// @param config - the memory settings
 /// @param cwd - the working folder
 /// @param session - the session
-fn memory_for_session(config: &crate::models::memory::MemoryConfig, cwd: &std::path::Path, session: &SessionInfo) -> Option<MemorySession> {
+fn memory_for_session(config: &crate::models::memory::MemoryConfig, cwd: &std::path::Path, session: &SessionInfo) -> (Option<MemorySession>, Option<String>) {
     if !config.enabled {
-        return None;
+        return (None, None);
     }
     if !session.started_inside.is_empty() {
         eprintln!("umbra: memory is off for this session: session {} started it from a command", session.started_inside);
-        return None;
+        return (None, Some(format!("session {} started this one from a command", session.started_inside)));
     }
-    MemorySession::open(config, cwd, &session.id)
+    match MemorySession::open(config, cwd, &session.id) {
+        Ok(memory) => (Some(memory), None),
+        Err(error) => {
+            eprintln!("umbra: memory is off for this session: {error:#}");
+            (None, Some(format!("{error:#}")))
+        }
+    }
 }
 
 /// The `bash` description sent to a Claude model in the reply style. It says how a call relates

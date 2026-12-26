@@ -25,7 +25,7 @@ use crate::models::config::{ActionFormat, ImagesConfig, Mode, UmbraConfig};
 use crate::models::image::ImageData;
 use crate::models::plan::PlanStart;
 use crate::models::session::{ResumeRecord, SessionInfo};
-use crate::repositories::config_repository::{load_config, merge_values};
+use crate::repositories::config_repository::{load_config, merge_values, settle_memory};
 use crate::repositories::session_repository::{find_session, new_session_id};
 use crate::repositories::journal_repository::journal_path;
 use crate::repositories::trajectory_repository::trajectory_path;
@@ -86,7 +86,8 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
         config.environment.image = image.clone();
     }
     config.mcp.enabled &= !common.no_mcp;
-    config.memory.enabled &= !common.no_memory && !memory_off_by_env() && config.sessions.save;
+    settle_memory(config);
+    config.memory.enabled &= !common.no_memory && !memory_off_by_env();
     if !common.mcp.is_empty() {
         config.mcp.only = common.mcp.clone();
     }
@@ -284,6 +285,7 @@ fn restart_into(args: &RunArgs, session: Option<&str>) -> Result<i32> {
     let argv = restart_args(args, session);
     let mut command = std::process::Command::new(&exe);
     command.args(&argv);
+    super::memory::key_service::hand_over(&mut command);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -449,7 +451,7 @@ fn run_session(args: &RunArgs, run: SessionRun, context: &RunContext, resumed: O
     live::set_session(&session.id);
     work_clock::restore(session.work_seconds);
     let events: Box<dyn AgentEvents> = Box::new(TerminalEvents::default());
-    let parts = AgentSession { session, trajectory_path, need_provider: true, events, mcp: Some(run.mcp) };
+    let parts = AgentSession { session, trajectory_path, need_provider: true, events, mcp: Some(run.mcp), system_append: String::new() };
     let mut agent = build_agent(run.config, &run.cwd, context, run.interaction, parts)?;
     let opening = match resumed {
         Some(resumed) => Opening::Resume { session: Box::new(resumed), task, typed, images },
@@ -701,7 +703,7 @@ pub fn print_prompt(args: &PromptArgs) -> Result<()> {
     let given = args.task.clone().unwrap_or_else(|| args.task_words.join(" "));
     let task = expand_slash_command(&given, &context);
     let interaction = Interaction::new(Mode::Yolo, &[], false);
-    let session = AgentSession { session: SessionInfo::default(), trajectory_path: PathBuf::new(), need_provider: false, events: Box::new(NoEvents), mcp: None };
+    let session = AgentSession { session: SessionInfo::default(), trajectory_path: PathBuf::new(), need_provider: false, events: Box::new(NoEvents), mcp: None, system_append: String::new() };
     let agent = build_agent(config, &cwd, &context, interaction, session)?;
     let (system, instance) = agent.render_prompts(&task)?;
     println!("===== system =====\n{system}\n\n===== user =====\n{instance}");
@@ -719,6 +721,8 @@ pub struct AgentSession {
     /// MCP servers already started, or None to start them here. A run with no terminal waits
     /// for them either way.
     pub mcp: Option<Arc<McpManager>>,
+    /// Text the front end adds to the end of the system prompt, or empty.
+    pub system_append: String,
 }
 
 /// Builds the agent: the model, the environment, the MCP servers and the template variables.
@@ -747,7 +751,7 @@ pub fn build_agent(mut config: UmbraConfig, cwd: &Path, context: &RunContext, in
     let trust = if config.hooks.trust_this_run { TrustMode::TrustThisRun } else if at_terminal { TrustMode::Ask } else { TrustMode::Skip };
     let hook_session = HookSession { session_id: run.session.id.clone(), project_dir: project_root(cwd), transcript_path: run.trajectory_path.clone(), run_mode: run_mode.into() };
     let hooks = session_hooks(&config, cwd, hook_session, trust);
-    Ok(Agent::new(AgentParts { config, provider, environment, mcp, interaction, context: context.clone(), vars, trajectory_path: run.trajectory_path, config_record, cwd: cwd.to_path_buf(), session: run.session, events: run.events, hooks }))
+    Ok(Agent::new(AgentParts { config, provider, environment, mcp, interaction, context: context.clone(), vars, trajectory_path: run.trajectory_path, config_record, cwd: cwd.to_path_buf(), session: run.session, events: run.events, hooks, system_append: run.system_append }))
 }
 
 /// The MCP servers for an agent: the ones already started, or new ones. A run with no terminal
@@ -874,9 +878,16 @@ fn memory_command_task(args: &RunArgs, config: &UmbraConfig, cwd: &Path) -> Opti
         return None;
     }
     let source = super::control_service::outer_session_id().unwrap_or_default();
-    let Some(memory) = super::memory::session::MemorySession::open(&config.memory, cwd, &source) else {
+    if !config.memory.enabled {
         println!("memory is off: set [memory] enabled = true to use /remember and /forget");
         return Some(0);
+    }
+    let memory = match super::memory::session::MemorySession::open(&config.memory, cwd, &source) {
+        Ok(memory) => memory,
+        Err(error) => {
+            eprintln!("umbra: memory is unavailable: {error:#}");
+            return Some(1);
+        }
     };
     let said = match command {
         BuiltinCommand::Remember(text) => match memory.remember(&text, &super::memory::note_service::note_kind_of(&text), "project", super::memory::note_service::Origin::UserCommand) {

@@ -14,6 +14,25 @@ pub struct Cli {
     pub run: RunArgs,
 }
 
+impl Cli {
+    /// The files given with `--config`, for the settings that are read before a subcommand runs.
+    pub fn config_files(&self) -> &[PathBuf] {
+        match &self.command {
+            None => &self.run.common.config,
+            Some(Command::Run(args)) => &args.common.config,
+            Some(Command::Skills(args) | Command::Instructions(args) | Command::Commands(args) | Command::Models(args)) => &args.common.config,
+            Some(Command::Mcp(args)) => &args.inspect.common.config,
+            Some(Command::Config(args)) => &args.inspect.common.config,
+            Some(Command::Prompt(args)) => &args.common.config,
+            Some(Command::Resume(args)) => &args.run.common.config,
+            Some(Command::Acp(args)) => &args.common.config,
+            Some(Command::Memory(args)) => &args.config,
+            Some(Command::Hooks(args)) => &args.config,
+            Some(Command::Session(_) | Command::Update(_) | Command::Sessions(_) | Command::Export(_) | Command::Setup(_)) => &[],
+        }
+    }
+}
+
 /// The subcommands. With none, Umbra runs a task.
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -122,6 +141,9 @@ pub struct MemoryArgs {
 pub enum MemoryAction {
     /// The store's path, size, counts and counters.
     Stats,
+    /// Whether memory is on, whether its store opens, whether it is encrypted, and how it is
+    /// searched. Never creates a store.
+    Status,
     /// The notes of this project and the global notes, newest first.
     List {
         /// Every project's notes, in every status.
@@ -154,7 +176,7 @@ pub enum MemoryAction {
     },
     /// Save a note, as /remember does in a session.
     Remember {
-        /// The note.
+        /// The note, or - to read it from standard input.
         text: Vec<String>,
         /// preference, convention, project_fact, decision or lesson.
         #[arg(long, default_value = "project_fact")]
@@ -170,6 +192,11 @@ pub enum MemoryAction {
         /// Forget one session: its history and the notes whose only source it was.
         #[arg(long)]
         session: Option<String>,
+    },
+    /// Delete one note from the store for good. Its words are not put on the forgotten list.
+    Delete {
+        /// The note id.
+        id: i64,
     },
     /// Index every saved session that has not been indexed yet.
     Reindex,

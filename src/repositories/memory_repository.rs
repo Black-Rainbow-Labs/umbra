@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use inillucent::{Database, OpenOptions, Value};
+pub use inillucent::EncryptionKey;
 
 use crate::models::memory::{Note, RecallItem, StoredSession, Window};
 
@@ -104,18 +105,25 @@ impl MemoryStore {
     /// @param path - the store file
     #[cfg(test)]
     pub fn open(path: &Path) -> Result<MemoryStore> {
-        MemoryStore::open_with(path, &TableOptions::default())
+        MemoryStore::open_with(path, &TableOptions::default(), None)
     }
 
-    /// Opens the store file, creating it with these search table options when it is new.
+    /// Opens the store file, creating it with these search table options when it is new. With a
+    /// key, a new store is created encrypted, and a file that is not encrypted or was encrypted for
+    /// another key is refused and left as it is.
     /// @param path - the store file
     /// @param table - the search table's options, used only when the table is created
-    pub fn open_with(path: &Path, table: &TableOptions) -> Result<MemoryStore> {
+    /// @param key - the encryption key, or None for an unencrypted store
+    pub fn open_with(path: &Path, table: &TableOptions, key: Option<EncryptionKey>) -> Result<MemoryStore> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        let options = OpenOptions { busy_timeout: Some(Duration::from_secs(20)), ..OpenOptions::default() };
+        let keyed = key.is_some();
+        let options = OpenOptions { key, busy_timeout: Some(Duration::from_secs(20)), ..OpenOptions::default() };
         let db = Database::open_with(path, options).map_err(|e| anyhow!("opening the memory store {}: {e}", path.display()))?;
+        if keyed && !db.is_encrypted() {
+            return Err(anyhow!("the memory store {} is not encrypted although a key was given", path.display()));
+        }
         let session = db.session().session();
         let store = MemoryStore { db, path: path.to_path_buf(), session };
         store.create_schema(table)?;
@@ -354,13 +362,25 @@ impl MemoryStore {
         Ok(chunks.len())
     }
 
-    /// Deletes a note and its search row.
+    /// Deletes a note and its search row. Returns false when there is no such note. The words stay
+    /// in the file's free space until `purge_deleted`.
     /// @param id - the note id
     pub fn delete_note(&self, id: i64) -> Result<bool> {
         let rows = self.rows("SELECT chunk_id FROM note WHERE id = ?1", &[Value::Integer(id)])?;
         let Some(row) = rows.first() else { return Ok(false) };
-        self.exec("DELETE FROM mem_chunk WHERE rowid = ?1", &[Value::Integer(i(row, 0))])?;
-        Ok(self.exec("DELETE FROM note WHERE id = ?1", &[Value::Integer(id)])? > 0)
+        let chunk = i(row, 0);
+        self.in_write(|| {
+            self.delete_chunk(chunk)?;
+            self.exec("DELETE FROM note_check WHERE note_id = ?1", &[Value::Integer(id)])?;
+            Ok(self.exec("DELETE FROM note WHERE id = ?1", &[Value::Integer(id)])? > 0)
+        })
+    }
+
+    /// Removes the words of deleted rows from the files: merges the search table, whose older
+    /// segments still hold them, and folds the write ahead log into the store.
+    pub fn purge_deleted(&self) -> Result<()> {
+        self.compact()?;
+        self.db.checkpoint().map_err(|e| anyhow!("folding the memory store's log: {e}"))
     }
 
     /// Returns the notes whose only source is a session.
@@ -599,6 +619,40 @@ impl MemoryStore {
     }
 }
 
+/// The first bytes of an encrypted Inillucent file.
+const ENCRYPTED_MAGIC: &[u8] = b"INLCRYPT";
+
+/// True when a file starts the way an encrypted Inillucent database does.
+/// @param path - the store file
+pub fn file_is_encrypted(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0u8; ENCRYPTED_MAGIC.len()];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut start)).is_ok() && start == ENCRYPTED_MAGIC
+}
+
+/// Reads an encryption key from Inillucent key text. A public key is refused: it can create a
+/// store, and nothing Umbra does with that store afterwards could open it.
+/// @param text - the key text
+pub fn parse_key(text: &str) -> std::result::Result<EncryptionKey, &'static str> {
+    if text.trim().starts_with("ml-kem-1024-public:") {
+        return Err("an ML-KEM-1024 public key cannot open a store. Use the private key");
+    }
+    let key = EncryptionKey::parse(text);
+    match key.problem() {
+        Some(why) => Err(why),
+        None if key.is_empty() => Err("the key is empty"),
+        None => Ok(key),
+    }
+}
+
+/// True when the embedding model is installed and loads, asked of an empty database in memory so
+/// the answer needs no store.
+pub fn embedding_model_works() -> bool {
+    let Ok(db) = Database::open_with(":memory:", OpenOptions::default()) else { return false };
+    let id = db.session().session();
+    db.session_as(id).query_all("SELECT length(embed('search_query: probe'))", &[]).is_ok()
+}
+
 /// Writes one row of the search table, with a vector when asked.
 /// @param conn - the connection
 /// @param id - the row id
@@ -708,7 +762,7 @@ mod tests {
     fn a_store_without_vectors_has_no_vector_column_and_still_finds_windows_after_a_merge() {
         let dir = std::env::temp_dir().join(format!("umbra-memory-novec-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let store = MemoryStore::open_with(&dir.join("memory.rdb"), &TableOptions { vectors: false, ..TableOptions::default() }).unwrap();
+        let store = MemoryStore::open_with(&dir.join("memory.rdb"), &TableOptions { vectors: false, ..TableOptions::default() }, None).unwrap();
         assert!(!store.has_vector_column());
         let session = StoredSession { id: "s1".into(), project: "/p".into(), started_at: "2026-11-20".into(), title: "retry policy".into(), indexed_through: 0 };
         store.upsert_session(&session, "j").unwrap();
