@@ -530,13 +530,15 @@ struct Streamed {
     pieces: Vec<(u64, String)>,
     /// `application/json` for a reply that is not streamed.
     content_type: &'static str,
+    /// The HTTP status line after the version, such as `200 OK`.
+    status: &'static str,
 }
 
 /// An event stream answer: each payload is sent as one `data:` line after `wait_ms`.
 /// @param wait_ms - the wait before each payload
 /// @param payloads - the payloads
 fn events(wait_ms: u64, payloads: &[Value]) -> Streamed {
-    Streamed { pieces: payloads.iter().map(|p| (wait_ms, format!("data: {p}\n\n"))).collect(), content_type: "text/event-stream" }
+    Streamed { pieces: payloads.iter().map(|p| (wait_ms, format!("data: {p}\n\n"))).collect(), content_type: "text/event-stream", status: "200 OK" }
 }
 
 /// A Chat Completions chunk with one delta.
@@ -590,7 +592,7 @@ fn streaming_server(answers: Vec<Streamed>) -> (String, Arc<Mutex<Vec<Instant>>>
             }
             let Some(answer) = answers.next() else { return };
             let _ = stream.set_nodelay(true);
-            let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nConnection: close\r\n\r\n", answer.content_type).as_bytes());
+            let _ = stream.write_all(format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nConnection: close\r\n\r\n", answer.status, answer.content_type).as_bytes());
             for (wait, piece) in answer.pieces {
                 std::thread::sleep(Duration::from_millis(wait));
                 if stream.write_all(piece.as_bytes()).is_err() {
@@ -678,13 +680,72 @@ fn an_anthropic_reply_is_sent_piece_by_piece() {
 fn a_provider_that_does_not_stream_sends_the_reply_as_one_chunk() {
     let s = Scratch::new("acp-no-stream");
     let whole = json!({ "choices": [{ "message": { "role": "assistant", "reasoning_content": "Hm.", "content": "All of it at once." }, "finish_reason": "stop" }] });
-    let (url, _) = streaming_server(vec![Streamed { pieces: vec![(0, whole.to_string())], content_type: "application/json" }]);
+    let (url, _) = streaming_server(vec![Streamed { pieces: vec![(0, whole.to_string())], content_type: "application/json", status: "200 OK" }]);
     let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nstream = false\nbase_url = \"{url}/v1\""));
     let answer = editor.call("session/prompt", prompt(&session, "hello"));
     assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
     assert_eq!(texts(&editor, "agent_message_chunk"), vec!["All of it at once."]);
     assert!(texts(&editor, "agent_thought_chunk").is_empty());
     editor.finish();
+}
+
+#[test]
+fn a_reply_answered_with_http_201_is_used_streamed_or_whole() {
+    let s = Scratch::new("acp-created");
+    let streamed = Streamed { status: "201 Created", ..events(5, &[chunk(json!({ "content": "Streamed." })), chunk_end("stop")]) };
+    let (url, _) = streaming_server(vec![streamed]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nbase_url = \"{url}/v1\""));
+    let answer = editor.call("session/prompt", prompt(&session, "hello"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    assert_eq!(texts(&editor, "agent_message_chunk"), vec!["Streamed."]);
+    editor.finish();
+
+    let s = Scratch::new("acp-created-whole");
+    let whole = json!({ "choices": [{ "message": { "role": "assistant", "content": "Whole." }, "finish_reason": "stop" }] });
+    let (url, _) = streaming_server(vec![Streamed { pieces: vec![(0, whole.to_string())], content_type: "application/json", status: "201 Created" }]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nstream = false\nbase_url = \"{url}/v1\""));
+    let answer = editor.call("session/prompt", prompt(&session, "hello"));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    assert_eq!(texts(&editor, "agent_message_chunk"), vec!["Whole."]);
+    editor.finish();
+}
+
+/// Every file under a folder whose bytes contain a text.
+/// @param dir - the folder
+/// @param text - the text to look for
+fn files_containing(dir: &std::path::Path, text: &str) -> Vec<std::path::PathBuf> {
+    let mut found = vec![];
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_containing(&path, text));
+        } else if std::fs::read(&path).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(text)) {
+            found.push(path);
+        }
+    }
+    found
+}
+
+#[test]
+fn a_session_that_is_not_saved_leaves_nothing_said_on_disk() {
+    for save in [true, false] {
+        let s = Scratch::new(if save { "acp-saved" } else { "acp-unsaved" });
+        let work = s.path("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let answers = ["First kingfisher.", "Second kingfisher."].map(|text| events(5, &[chunk(json!({ "content": text })), chunk_end("stop")])).to_vec();
+        let (url, _) = streaming_server(answers);
+        s.write("home/.umbra/config.toml", &format!("[sessions]\nauto_title = false\nsave = {save}\n[providers.scripted]\nkind = \"openai\"\nbase_url = \"{url}/v1\"\n"));
+        let mut editor = Editor::start(&s.path("home"), &["-m", "scripted/m", "--yolo"], &[]);
+        editor.initialize();
+        let session = editor.new_session(&work);
+        for _ in 0..2 {
+            assert_eq!(editor.call("session/prompt", prompt(&session, "name a kingfisher"))["result"]["stopReason"], "end_turn");
+        }
+        assert_eq!(texts(&editor, "agent_message_chunk"), vec!["First kingfisher.", "Second kingfisher."], "the session carries on in memory");
+        editor.finish();
+        let found = files_containing(&s.path("home"), "kingfisher");
+        assert_eq!(found.is_empty(), !save, "sessions.save = {save}: {found:?}");
+    }
 }
 
 #[test]

@@ -728,18 +728,21 @@ impl Default for ImagesConfig {
     }
 }
 
-/// Session listing settings.
+/// How sessions are saved and listed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionsConfig {
     /// Ask the model for a session title and summary after the first turn.
     pub auto_title: bool,
+    /// Write each session to disk, so it can be listed and resumed. Off, nothing of the
+    /// conversation is written unless `output` names a trajectory file.
+    pub save: bool,
 }
 
 impl Default for SessionsConfig {
-    /// Titles on.
+    /// Titles on, and sessions saved.
     fn default() -> Self {
-        SessionsConfig { auto_title: true }
+        SessionsConfig { auto_title: true, save: true }
     }
 }
 

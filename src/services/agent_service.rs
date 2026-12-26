@@ -861,6 +861,9 @@ impl Agent {
                 crate::repositories::session_repository::release_unused_id(&self.parts.session.id);
             }
         }
+        if !self.parts.config.sessions.save {
+            crate::repositories::session_repository::release_unused_id(&self.parts.session.id);
+        }
         self.close_memory();
         let reason = end_reason(&self.exit.0);
         self.session_end_hooks(reason);
@@ -2084,8 +2087,11 @@ impl Agent {
     /// mid turn still lists its model calls and cost, and again with the trajectory JSON by
     /// `save_trajectory_file` when a turn ends, when the run ends and after Ctrl+C. Rewriting the
     /// index on every step cost about 1 KB per step. A failure to write is reported but does not
-    /// stop the run.
+    /// stop the run. With `sessions.save` off nothing is written.
     fn save(&mut self) {
+        if !self.parts.config.sessions.save {
+            return;
+        }
         let info = self.trajectory_info();
         if let Err(error) = self.journal.write(&info, &self.messages) {
             eprintln!("umbra: could not save the session journal: {error:#}");
@@ -2100,8 +2106,12 @@ impl Agent {
     }
 
     /// Writes the session's index entry from the info block.
+    /// With `sessions.save` off nothing is written.
     /// @param info - the trajectory's info block now
     fn write_index(&self, info: TrajectoryInfo) {
+        if !self.parts.config.sessions.save {
+            return;
+        }
         let session = info.session;
         let trajectory_path = absolute_path(&self.parts.trajectory_path).to_string_lossy().replace('\\', "/");
         let journal = absolute_path(&journal_path(&self.parts.trajectory_path)).to_string_lossy().replace('\\', "/");

@@ -86,7 +86,7 @@ fn apply_common(config: &mut UmbraConfig, common: &CommonArgs) -> Result<()> {
         config.environment.image = image.clone();
     }
     config.mcp.enabled &= !common.no_mcp;
-    config.memory.enabled &= !common.no_memory && !memory_off_by_env();
+    config.memory.enabled &= !common.no_memory && !memory_off_by_env() && config.sessions.save;
     if !common.mcp.is_empty() {
         config.mcp.only = common.mcp.clone();
     }

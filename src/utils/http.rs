@@ -21,6 +21,13 @@ impl HttpReply {
     }
 }
 
+/// True for a 2xx status. Some servers answer a finished chat request with 201 (Created), which is
+/// as good as 200.
+/// @param status - the HTTP status code
+pub fn is_success(status: u16) -> bool {
+    (200..300).contains(&status)
+}
+
 /// Builds an HTTP agent that reports every status code as a normal reply.
 /// @param timeout_seconds - the whole request's time limit
 pub fn http_agent(timeout_seconds: u64) -> ureq::Agent {
@@ -177,7 +184,7 @@ fn stream_worker(agent: &ureq::Agent, url: &str, headers: &[(String, String)], b
     if sender.send(StreamEvent::Start(status, headers)).is_err() {
         return;
     }
-    if status != 200 {
+    if !is_success(status) {
         let text = response.body_mut().read_to_string().unwrap_or_default();
         let _ = sender.send(StreamEvent::ErrorBody(text));
         return;

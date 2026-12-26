@@ -287,6 +287,7 @@ compact_resume = ""
 
 [sessions]
 auto_title = true
+save = true
 
 [usage]
 enabled = true
@@ -780,6 +781,7 @@ Each setting holds the text of a prompt template. Empty means the built in templ
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
 | `sessions.auto_title` | boolean | true | After the first turn in a terminal, send one small request to the session's model for a title of at most 6 words and a one sentence summary. Both are saved in the session list. Until then the title is the first line of the first prompt. `false` turns the request off. See [Sessions](sessions.md) |
+| `sessions.save` | boolean | true | Write each session to disk, so it can be listed and resumed. `false` keeps the conversation in memory only: no journal, no index entry, and no [memory](memory.md) of the session. `output` and `-o` still write the trajectory file they name |
 
 ### usage
 

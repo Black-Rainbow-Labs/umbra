@@ -12,7 +12,7 @@ use crate::models::config::ProviderConfig;
 use crate::models::message::{Message, Role, ToolCall};
 use crate::models::model_response::{ModelResponse, ReplyDelta, Usage};
 use crate::models::image::ImageData;
-use crate::utils::http::{get_text, http_agent, post_json_interruptible, post_stream, StreamEvent};
+use crate::utils::http::{get_text, http_agent, is_success, post_json_interruptible, post_stream, StreamEvent};
 use crate::utils::tokens::known_context_window;
 
 /// A model behind an OpenAI compatible endpoint.
@@ -190,7 +190,7 @@ impl OpenAiProvider {
     /// @param body - the request body
     fn send_whole(&self, url: &str, body: &Value) -> Result<Value, ProviderError> {
         let reply = post_json_interruptible(&self.agent, url, &self.headers(), body).map_err(ProviderError::from_request)?;
-        if reply.status != 200 {
+        if !is_success(reply.status) {
             return Err(ProviderError::from_status(reply.status, &reply.body));
         }
         serde_json::from_str(&reply.body).map_err(|e| ProviderError::fatal(format!("bad JSON from {url}: {e}")))
