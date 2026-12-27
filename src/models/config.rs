@@ -719,14 +719,29 @@ pub struct ImagesConfig {
     pub max_bytes: usize,
     /// Attach image files named in a task, a follow up task or a comment.
     pub detect_paths: bool,
+    /// How long an image stays: `session` keeps it in the history and in the saved session, `turn`
+    /// never writes it to disk and replaces it with a short text when its turn ends.
+    pub keep: String,
 }
 
 impl Default for ImagesConfig {
-    /// Claude's 1568 pixel long edge and the Claude API's 10 MB limit, with path detection on.
+    /// Claude's 1568 pixel long edge and the Claude API's 10 MB limit, with path detection on, and
+    /// images kept for the whole session.
     fn default() -> Self {
-        ImagesConfig { max_long_edge: 1568, max_bytes: 10 * 1024 * 1024, detect_paths: true }
+        ImagesConfig { max_long_edge: 1568, max_bytes: 10 * 1024 * 1024, detect_paths: true, keep: "session".into() }
     }
 }
+
+impl ImagesConfig {
+    /// True when an image is kept only until its turn ends, and never saved. Any value other than
+    /// `session` counts as this, so a mistake in the setting cannot save an image.
+    pub fn only_for_turn(&self) -> bool {
+        self.keep != "session"
+    }
+}
+
+/// The values of `images.keep`.
+pub const IMAGE_KEEP_CHOICES: &[&str] = &["session", "turn"];
 
 /// How sessions are saved and listed.
 #[derive(Debug, Clone, Serialize, Deserialize)]

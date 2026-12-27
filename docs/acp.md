@@ -166,7 +166,8 @@ setting and updates the list of levels. [Thinking effort](effort.md) explains wh
 
 An editor that can attach images sends them in the prompt, and Umbra scales them the way it scales
 `-i` images. An image path written in the text of a prompt is attached too. [Images](images.md)
-explains which models accept images and the settings.
+explains which models accept images and the settings. A client that shows camera or screen pictures
+can set `images.keep = "turn"`, so no picture is saved.
 
 ### Sessions
 

@@ -569,4 +569,5 @@ summary the summary text, its cost and every message it replaced, in full.
 A message with images has an `images` list: `media_type`, `data` (base64), `width`, `height` and
 `source`, the file path or `mcp:<server>.<tool>`. The data is kept so a resumed session can send the
 same pictures. When the mask pass removes an output with images, they move to
-`extra.masked_images`, where they are kept but no longer sent.
+`extra.masked_images`, where they are kept but no longer sent. With `images.keep = "turn"` no image is
+written: the message holds the text `[picture, not kept]` for each one.

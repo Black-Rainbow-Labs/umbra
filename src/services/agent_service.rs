@@ -847,10 +847,15 @@ impl Agent {
         }
     }
 
-    /// Records how a turn ended: the exit marker in the history, then a save.
+    /// Records how a turn ended: the exit marker in the history, then a save. With
+    /// `images.keep = "turn"` the images of the turn leave the history here.
     /// @param end - how the turn ended
     pub fn end_turn(&mut self, end: &TurnEnd) {
         self.messages.push(Message::exit(&end.status, &end.submission));
+        if self.parts.config.images.only_for_turn() {
+            self.messages.iter_mut().for_each(Message::forget_images);
+            self.compaction.records.iter_mut().flat_map(|r| r.removed_messages.iter_mut()).for_each(Message::forget_images);
+        }
         self.exit = (end.status.clone(), end.submission.clone());
         self.save();
         self.save_trajectory_file();
@@ -2105,7 +2110,8 @@ impl Agent {
             return;
         }
         let info = self.trajectory_info();
-        if let Err(error) = self.journal.write(&info, &self.messages) {
+        let messages = saved_messages(&self.messages, self.parts.config.images.only_for_turn());
+        if let Err(error) = self.journal.write(&info, &messages) {
             eprintln!("umbra: could not save the session journal: {error:#}");
         }
         if self.child.is_some() {
@@ -2149,7 +2155,7 @@ impl Agent {
             self.write_index(info);
             return;
         }
-        let trajectory = Trajectory { info: info.clone(), messages: self.messages.clone(), trajectory_format: "mini-swe-agent-1.1".into() };
+        let trajectory = Trajectory { info: info.clone(), messages: saved_messages(&self.messages, self.parts.config.images.only_for_turn()).into_owned(), trajectory_format: "mini-swe-agent-1.1".into() };
         let hash = trajectory_hash(&trajectory);
         if self.trajectory_written.get() != Some(hash) {
             match save_trajectory(&self.parts.trajectory_path, &trajectory) {
@@ -2172,7 +2178,16 @@ impl Agent {
             session.work_seconds = work_clock::elapsed().as_secs_f64();
         }
         let memory = self.memory.as_ref().map(MemorySession::stats_json).unwrap_or(Value::Null);
-        TrajectoryInfo { model_stats: self.stats.clone(), config: self.parts.config_record.clone(), umbra_version: env!("CARGO_PKG_VERSION").into(), exit_status, submission, compactions: self.compaction.records.clone(), session, memory, sub_agents: self.sub_agents.clone() }
+        TrajectoryInfo { model_stats: self.stats.clone(), config: self.parts.config_record.clone(), umbra_version: env!("CARGO_PKG_VERSION").into(), exit_status, submission, compactions: self.saved_compactions(), session, memory, sub_agents: self.sub_agents.clone() }
+    }
+
+    /// The compaction records as they are saved, without images when `images.keep` is `turn`.
+    fn saved_compactions(&self) -> Vec<crate::models::compaction::CompactionRecord> {
+        let mut records = self.compaction.records.clone();
+        if self.parts.config.images.only_for_turn() {
+            records.iter_mut().flat_map(|r| r.removed_messages.iter_mut()).for_each(Message::forget_images);
+        }
+        records
     }
 
     /// The memory block for a user message, or None when memory is off or found nothing.
@@ -2463,6 +2478,19 @@ pub fn now_seconds() -> f64 {
 /// The longest a running session's index entry goes without being written again while steps are
 /// saved.
 const INDEX_REFRESH: Duration = Duration::from_secs(30);
+
+/// The history as it is written to disk: without its images when they are not to be kept.
+/// @param messages - the history
+/// @param forget - leave the images out
+fn saved_messages(messages: &[Message], forget: bool) -> std::borrow::Cow<'_, [Message]> {
+    let holds = |m: &Message| !m.images.is_empty() || m.extra.get("masked_images").is_some();
+    if !forget || !messages.iter().any(holds) {
+        return messages.into();
+    }
+    let mut saved = messages.to_vec();
+    saved.iter_mut().for_each(Message::forget_images);
+    saved.into()
+}
 
 /// A hash of a trajectory's JSON, to tell whether it changed since it was last written.
 /// @param trajectory - the trajectory

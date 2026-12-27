@@ -73,6 +73,7 @@ umbra: image /home/you/project/fake.png: not a PNG, JPEG, GIF or WebP image
 | `images.max_long_edge` | 1568 | Images whose long edge is bigger are scaled down to it. 0 never scales |
 | `images.max_bytes` | 10485760 | An image whose base64 text is bigger is refused. 0 turns the check off |
 | `images.detect_paths` | true | Attach image files whose paths are typed in a task, a follow up task or a comment |
+| `images.keep` | `session` | How long an image stays. `session` keeps it in the history and in the saved session. `turn` never saves it. See [Images in a session](#images-in-a-session) |
 
 The refusal for a file over `images.max_bytes` reads:
 
@@ -111,6 +112,8 @@ An image that cannot be used does not stop the prompt. Umbra reports `an image i
 ## Images in a session
 
 Umbra saves every attached image, as base64 text, in the session journal. A resumed session sends the same images again. The journal of a session with many images can be large. See [Sessions](sessions.md).
+
+With `images.keep = "turn"` an image lasts for one turn. The model sees it on every request of that turn. When the turn ends, the text `[picture, not kept]` takes its place in the history. The image is never written to the session journal or the trajectory file, and that includes an image an MCP tool returned. A follow up question is answered from what the model said about the image, because later requests no longer send it. Use it for pictures that should not stay on the disk, such as a camera frame.
 
 ## Which models accept images
 

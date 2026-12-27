@@ -314,6 +314,7 @@ const IMAGES_AND_TEMPLATES: &[SettingSpec] = &[
     s!("images.max_long_edge", Images, "Long edge", "Pixels. Larger images are scaled down. 0 never scales.", Integer { min: 0, max: 100_000 }, Now),
     s!("images.max_bytes", Images, "Largest image", "Bytes of base64 text. Larger images are refused.", Integer { min: 0, max: 2_000_000_000 }, Now),
     s!("images.detect_paths", Images, "Detect paths", "Attach image files named in a task or comment.", Toggle, Now),
+    s!("images.keep", Images, "Keep images", "session keeps an image in the history and in the saved session; turn never saves it and removes it from the history when its turn ends.", Choice(crate::models::config::IMAGE_KEEP_CHOICES), Now),
     s!("templates.*", Templates, "Template", "A template file or text. Empty means the built in template.", Text, Next),
 ];
 

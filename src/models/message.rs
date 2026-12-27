@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use super::image::ImageData;
 
+/// What stands in a message for an image that is not kept (`images.keep = "turn"`).
+pub const IMAGE_NOT_KEPT: &str = "[picture, not kept]";
+
 /// Who wrote a message. `Exit` is a local marker that ends the run and is never sent to a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -84,6 +87,20 @@ impl Message {
     pub fn with_images(mut self, images: Vec<ImageData>) -> Self {
         self.images = images;
         self
+    }
+
+    /// Removes the images of this message, those compaction masked included, and says so in its text
+    /// once for each image it still showed.
+    pub fn forget_images(&mut self) {
+        for _ in 0..std::mem::take(&mut self.images).len() {
+            if !self.content.is_empty() {
+                self.content.push_str("\n\n");
+            }
+            self.content.push_str(IMAGE_NOT_KEPT);
+        }
+        if let Some(extra) = self.extra.as_object_mut() {
+            extra.remove("masked_images");
+        }
     }
 
     /// Returns the reasoning text an OpenAI compatible server streamed with this assistant reply,

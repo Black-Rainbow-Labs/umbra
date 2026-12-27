@@ -758,6 +758,52 @@ fn a_session_that_is_not_saved_leaves_nothing_said_on_disk() {
     }
 }
 
+/// Runs two prompts, the first with an image, and returns the recorded requests, the image's base64
+/// text and the scratch folder, which holds the session files.
+/// @param name - the scratch folder's name
+/// @param keep - the value of `images.keep`
+fn ask_twice_about_an_image(name: &str, keep: &str) -> (Vec<Value>, String, Scratch) {
+    let s = Scratch::new(name);
+    let work = s.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let record = s.path("requests.jsonl");
+    let model = replay_model(&s, "keep.json", &json!([run("a look first", "echo step"), submit("an apple"), submit("it was red")]));
+    let config = s.write("keep.toml", &format!("[images]\nkeep = \"{keep}\"\n"));
+    let mut editor = Editor::start(&s.path("home"), &["-m", &model, "-c", &slash(&config), "-y"], &[("UMBRA_REPLAY_RECORD", &slash(&record))]);
+    editor.initialize();
+    let session = editor.new_session(&work);
+    let mut bytes = Vec::new();
+    image::DynamicImage::new_rgb8(40, 30).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).unwrap();
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let blocks = json!([{ "type": "image", "mimeType": "image/jpeg", "data": data }, { "type": "text", "text": "what is this" }]);
+    assert_eq!(editor.call("session/prompt", json!({ "sessionId": session, "prompt": blocks }))["result"]["stopReason"], "end_turn");
+    assert_eq!(editor.call("session/prompt", prompt(&session, "what color was it"))["result"]["stopReason"], "end_turn");
+    editor.call("session/close", json!({ "sessionId": session }));
+    editor.finish();
+    (recorded_requests(&record), data, s)
+}
+
+#[test]
+fn an_image_kept_for_the_turn_is_never_saved_and_is_not_sent_again() {
+    let (requests, data, s) = ask_twice_about_an_image("acp-keep-turn", "turn");
+    assert_eq!(requests.len(), 3);
+    for request in &requests[..2] {
+        assert_eq!(request["messages"][1]["images"][0]["width"], 40, "every request of the turn has it: {request}");
+    }
+    assert!(requests[2]["messages"][1]["images"].as_array().is_none_or(|i| i.is_empty()), "{}", requests[2]);
+    assert!(requests[2]["messages"][1]["content"].as_str().unwrap().ends_with("[picture, not kept]"), "{}", requests[2]);
+    assert!(files_containing(&s.path("home"), &data[..60]).is_empty(), "no file holds the image");
+    assert!(!files_containing(&s.path("home"), "[picture, not kept]").is_empty(), "the saved session says there was one");
+}
+
+#[test]
+fn an_image_is_kept_for_the_session_by_default() {
+    let (requests, data, s) = ask_twice_about_an_image("acp-keep-session", "session");
+    assert_eq!(requests[2]["messages"][1]["images"][0]["width"], 40, "{}", requests[2]);
+    assert!(!files_containing(&s.path("home"), &data[..60]).is_empty(), "the saved session holds the image");
+}
+
 #[test]
 fn a_reply_that_breaks_part_way_is_said_to_be_dropped_before_it_starts_again() {
     let s = Scratch::new("acp-stream-broken");

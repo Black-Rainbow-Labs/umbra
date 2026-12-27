@@ -275,6 +275,7 @@ umbra = true
 max_long_edge = 1568                   # 0 never scales
 max_bytes = 10485760
 detect_paths = true
+keep = "session"                       # or turn: never save an image
 
 [templates]                            # empty means the built in template; see templates.md
 system = ""
@@ -762,6 +763,7 @@ source supplies.
 | `images.max_long_edge` | integer | 1568 | An image whose long edge is bigger is scaled down to this many pixels. 0 never scales |
 | `images.max_bytes` | integer | 10485760 | An image whose base64 text is bigger is refused. 0 turns the check off |
 | `images.detect_paths` | boolean | true | Attach image files whose paths are typed in a task, a follow up task or a comment |
+| `images.keep` | string | `session` | `session` keeps an image in the history and in the saved session. `turn` never saves it, and removes it from the history when its turn ends |
 
 [Images](images.md) explains how an image reaches the model.
 
