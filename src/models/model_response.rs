@@ -18,12 +18,14 @@ pub struct Usage {
 }
 
 /// A piece of a reply, sent on while the model is still writing it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ReplyDelta {
     /// Text of the reply.
     Text(String),
     /// Text of the model's thinking.
     Thinking(String),
+    /// A tool call whose arguments are complete, while the model may go on writing the next one.
+    ToolCall(ToolCall),
     /// The request failed after pieces were sent and is being sent again: the pieces so far belong
     /// to a reply that will not be used, and the next ones start a new reply.
     Restarted,

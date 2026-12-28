@@ -16,6 +16,12 @@ pub trait AgentEvents {
     /// @param _delta - a piece of text or thinking, or the news that the request is sent again
     fn reply_delta(&mut self, _delta: &ReplyDelta) {}
 
+    /// One action of the reply is written completely, while the model may go on writing. It has not been
+    /// checked by a hook or allowed by anybody, and it does not run before the reply is complete. The same
+    /// action comes again with `reply`. Not called for a provider that does not stream its tool calls.
+    /// @param _action - the action
+    fn action_written(&mut self, _action: &Action) {}
+
     /// The reply is not used, after its pieces were sent: the model is asked again. A reply that
     /// could not be read is told with `notice` instead.
     /// @param _reason - why it is not used

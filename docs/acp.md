@@ -345,6 +345,8 @@ submit line.
 | A reply is dropped after some of its text was sent | `notice` with the title `reply dropped`, or `agent_thought_chunk` when the editor does not support notices |
 | The model asks for a command | `tool_call` with `kind: execute`, the first line of the command cut to 200 characters as `title`, and the whole command in `rawInput.command` |
 | The model asks for an MCP tool | `tool_call` with `kind: other` and `server.tool` as `title` |
+| The arguments of a tool call are complete | Its `tool_call` with `status: pending`, while the model goes on writing the rest of its reply. Nothing runs and no permission is asked before the reply is complete. Providers of the kind `openai` with `stream` on do this. With others the `tool_call` comes after the reply |
+| A reply is not used after such a `tool_call` | `tool_call_update` with `failed` and the reason, before the next reply starts |
 | Confirm mode | `session/request_permission` for each action, with the options below |
 | Refuse mode | No permission request. An action that is not allowed fails at once. |
 | The action starts | `tool_call_update` with `status: in_progress` |

@@ -637,6 +637,34 @@ fn texts(editor: &Editor, kind: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_tool_call_is_sent_when_its_arguments_are_complete() {
+    let s = Scratch::new("acp-early-call");
+    let call = |index: u64, id: &str, text: &str| json!({ "tool_calls": [{ "index": index, "id": id, "function": { "name": "bash", "arguments": format!("{{\"command\":\"echo {text}\"}}") } }] });
+    let mut first = events(5, &[chunk(call(0, "c1", "one")), chunk(call(1, "c2", "two")), chunk_end("tool_calls")]);
+    first.pieces[1].0 = 1500;
+    let second = events(5, &[chunk(json!({ "content": "Done." })), chunk_end("stop")]);
+    let (url, _) = streaming_server(vec![first, second]);
+    let (mut editor, session) = streaming_editor(&s, &format!("kind = \"openai\"\nbase_url = \"{url}/v1\""));
+    let id = editor.ask("session/prompt", prompt(&session, "say one and two"));
+    let mut seen = Vec::new();
+    while seen.len() < 2 {
+        let message = editor.read(Duration::from_secs(30));
+        let update = &message["params"]["update"];
+        if update["sessionUpdate"] == "tool_call" {
+            seen.push((update["toolCallId"].as_str().unwrap().to_string(), Instant::now()));
+        }
+        assert_ne!(update["status"], "in_progress", "nothing runs before the reply is complete");
+        editor.updates.push(message);
+    }
+    let answer = editor.answer_of(id, |_| json!({}));
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    assert_eq!((seen[0].0.as_str(), seen[1].0.as_str()), ("c1", "c2"));
+    assert!(seen[1].1 - seen[0].1 > Duration::from_millis(1000), "the first call came while the second was not written yet");
+    assert_eq!(editor.updates_of("tool_call").len(), 2, "no call is sent twice");
+    editor.finish();
+}
+
+#[test]
 fn a_streamed_reply_is_sent_piece_by_piece_and_only_once() {
     let s = Scratch::new("acp-stream");
     let call = json!({ "tool_calls": [{ "index": 0, "id": "c1", "function": { "name": "bash", "arguments": "{\"command\":\"echo hi\"}" } }] });

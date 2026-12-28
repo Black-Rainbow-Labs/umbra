@@ -20,6 +20,9 @@ use crate::services::interaction_service::Decision;
 /// What the editor is told when it refuses a command.
 pub const REJECTED: &str = "Commands not executed. The user rejected your commands.";
 
+/// Why a call that the editor was shown did not run: its reply was not used.
+const NOT_USED: &str = "Not run. The model's reply was not used.";
+
 /// The state of a session that the reader thread and the session thread both use.
 pub struct SessionShared {
     pub id: String,
@@ -101,6 +104,8 @@ pub struct AcpEvents {
     cwd: PathBuf,
     /// The tool call ids of the current reply's actions, in order.
     calls: Vec<String>,
+    /// The ids of the calls of the reply being streamed that the editor knows already.
+    written: Vec<String>,
     /// Model replies so far, for tool call ids of actions that have none.
     replies: u64,
     /// The text and the thinking of the reply being streamed.
@@ -117,7 +122,7 @@ impl AcpEvents {
     /// @param cwd - the session's working folder
     pub fn new(wire: Arc<Wire>, shared: Arc<SessionShared>, shows: ClientShows, whitelist: &[String], cwd: PathBuf) -> Self {
         let whitelist = whitelist.iter().filter_map(|p| Regex::new(&format!("^(?:{p})")).ok()).collect();
-        AcpEvents { wire, shared, shows, whitelist, cwd, calls: Vec::new(), replies: 0, text: TrimmedPieces::default(), thinking: TrimmedPieces::default() }
+        AcpEvents { wire, shared, shows, whitelist, cwd, calls: Vec::new(), written: Vec::new(), replies: 0, text: TrimmedPieces::default(), thinking: TrimmedPieces::default() }
     }
 
     /// Sends one session update.
@@ -224,10 +229,20 @@ fn program_of(command: &str) -> String {
 }
 
 impl AgentEvents for AcpEvents {
-    /// Forgets the pieces of the reply before.
+    /// Forgets the pieces of the reply before. A call of a reply that was not used is marked as failed.
     fn reply_started(&mut self) {
         self.text = TrimmedPieces::default();
         self.thinking = TrimmedPieces::default();
+        for id in std::mem::take(&mut self.written) {
+            self.send(tool_not_run(&id, NOT_USED));
+        }
+    }
+
+    /// Sends a pending tool call as soon as the model has written it.
+    fn action_written(&mut self, action: &Action) {
+        let Some(id) = action.tool_call_id().filter(|id| !id.is_empty() && !self.written.iter().any(|w| w == id)).map(str::to_string) else { return };
+        self.send(tool_call(&id, action, &self.cwd));
+        self.written.push(id);
     }
 
     /// Sends a piece of the reply as it arrives.
@@ -235,6 +250,7 @@ impl AgentEvents for AcpEvents {
         let (kind, ready) = match delta {
             ReplyDelta::Text(piece) => ("agent_message_chunk", self.text.next(piece)),
             ReplyDelta::Thinking(piece) => ("agent_thought_chunk", self.thinking.next(piece)),
+            ReplyDelta::ToolCall(_) => return,
             ReplyDelta::Restarted => return self.reply_dropped("the model call failed part way; the reply starts again"),
         };
         if let Some(text) = ready {
@@ -251,14 +267,15 @@ impl AgentEvents for AcpEvents {
     }
 
     /// Sends the reply's text, unless its pieces were sent already, and a pending tool call for
-    /// each action.
+    /// each action that was not sent while it was written.
     fn reply(&mut self, content: &str, actions: &[Action]) {
         self.replies += 1;
         if !self.text.sent && !content.trim().is_empty() {
             self.send(json!({ "sessionUpdate": "agent_message_chunk", "content": text_block(content.trim()) }));
         }
         self.calls = actions.iter().enumerate().map(|(i, a)| tool_call_id(a, self.replies, i)).collect();
-        for (index, action) in actions.iter().enumerate() {
+        let known = std::mem::take(&mut self.written);
+        for (index, action) in actions.iter().enumerate().filter(|(i, _)| !known.contains(&self.calls[*i])) {
             self.send(tool_call(&self.call_id(index), action, &self.cwd));
         }
     }

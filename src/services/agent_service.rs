@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use serde_json::{json, Value};
 
-use super::action_parser::{parse_text_reply, parse_tool_reply, Parsed};
+use super::action_parser::{parse_text_reply, parse_tool_actions, parse_tool_reply, Parsed};
 use super::agent_events::AgentEvents;
 use super::command_service::{handle_line, BuiltinCommand, LineAction};
 use super::context_service::RunContext;
@@ -45,9 +45,9 @@ use crate::models::compaction::{CompactionKind, CompactionReason, CompactionReco
 use crate::models::config::{ActionFormat, Finish, Mode, UmbraConfig};
 use crate::models::context::McpTool;
 use crate::models::image::ImageData;
-use crate::models::message::{Message, Role};
+use crate::models::message::{Message, Role, ToolCall};
 use crate::models::plan::{PlanPhase, PlanStart};
-use crate::models::model_response::ModelResponse;
+use crate::models::model_response::{ModelResponse, ReplyDelta};
 use crate::models::session::{SessionIndexEntry, SessionInfo};
 use crate::models::telemetry::Category;
 use crate::models::trajectory::{ModelStats, Trajectory, TrajectoryInfo};
@@ -1272,9 +1272,18 @@ impl Agent {
         self.parts.provider.set_reply_kind(kind);
         self.parts.provider.set_files_changed(self.changed_in_turn);
         self.finish_check.count_request();
+        let callable = if self.parts.config.action_format == ActionFormat::Tools { self.callable_tools() } else { Vec::new() };
+        let shell = self.parts.config.tools.offers("bash");
         let events = &mut self.parts.events;
         events.reply_started();
-        let response = self.parts.provider.complete_streaming(&self.messages, &self.tools, &mut |delta| events.reply_delta(&delta))?;
+        let response = self.parts.provider.complete_streaming(&self.messages, &self.tools, &mut |delta| match delta {
+            ReplyDelta::ToolCall(call) => {
+                if let Some(action) = written_action(call, &callable, shell) {
+                    events.action_written(&action);
+                }
+            }
+            piece => events.reply_delta(&piece),
+        })?;
         let usage = &response.usage;
         let tokens = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
         self.compaction.reported = (tokens > 0).then_some(ReportedSize { tokens, messages: sent });
@@ -2349,6 +2358,19 @@ pub fn tool_specs(mcp_tools: &[McpTool]) -> Vec<ToolSpec> {
 /// @param tool - the tool name
 fn mcp_name(server: &str, tool: &str) -> String {
     McpTool { server: server.into(), name: tool.into(), description: String::new(), input_schema: Value::Null }.qualified_name()
+}
+
+/// The action of a tool call that the model has written while the rest of its reply is still coming. `None` for
+/// a call that cannot run, which the check of the whole reply tells the model.
+/// @param call - the call
+/// @param tools - the MCP tools that can be called
+/// @param shell - whether the session offers `bash`
+fn written_action(call: ToolCall, tools: &[McpTool], shell: bool) -> Option<Action> {
+    if call.name == "bash" && !shell {
+        return None;
+    }
+    let reply = ModelResponse { tool_calls: vec![call], ..Default::default() };
+    parse_tool_actions(&reply, tools).ok()?.pop()
 }
 
 /// Builds the assistant message for the history. For Anthropic the raw content blocks are kept

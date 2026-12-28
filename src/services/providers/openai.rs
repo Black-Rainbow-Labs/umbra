@@ -612,6 +612,22 @@ struct PartialCall {
     id: String,
     name: String,
     arguments: String,
+    /// Sent on as `ReplyDelta::ToolCall`.
+    announced: bool,
+}
+
+impl PartialCall {
+    /// The whole call, once its arguments are a complete JSON object. Nothing can follow the brace that
+    /// closes an object, so the call does not change any more.
+    /// @param index - the call's position, used for a missing id
+    fn whole(&self, index: usize) -> Option<ToolCall> {
+        if self.name.is_empty() || !self.arguments.trim_end().ends_with('}') {
+            return None;
+        }
+        let arguments = serde_json::from_str::<Value>(&self.arguments).ok().filter(Value::is_object)?;
+        let id = if self.id.is_empty() { format!("call_{index}") } else { self.id.clone() };
+        Some(ToolCall { id, name: self.name.clone(), arguments })
+    }
 }
 
 /// Joins the chunks of a streamed Chat Completions reply into the JSON of a whole reply, so the
@@ -725,7 +741,7 @@ impl StreamAssembler {
     }
 
     /// Adds one tool call delta. Calls are matched by `index`, or by position when a server
-    /// sends none.
+    /// sends none. A call is sent on as soon as it is complete.
     /// @param call - the delta
     /// @param position - its position in this chunk
     fn push_call_delta(&mut self, call: &Value, position: usize) {
@@ -738,7 +754,14 @@ impl StreamAssembler {
             slot.id = id.to_string();
         }
         slot.name.push_str(call["function"]["name"].as_str().unwrap_or(""));
-        slot.arguments.push_str(call["function"]["arguments"].as_str().unwrap_or(""));
+        let piece = call["function"]["arguments"].as_str().unwrap_or("");
+        slot.arguments.push_str(piece);
+        if !slot.announced && piece.contains('}') {
+            if let Some(whole) = slot.whole(index) {
+                slot.announced = true;
+                self.deltas.push(ReplyDelta::ToolCall(whole));
+            }
+        }
     }
 
     /// Returns the reply as whole reply JSON.
@@ -784,7 +807,8 @@ mod tests {
         ];
         let mut assembler = StreamAssembler::default();
         lines.iter().for_each(|l| assembler.push_line(l));
-        assert_eq!(assembler.take_deltas(), vec![ReplyDelta::Thinking("think".into()), ReplyDelta::Text("Listing.".into())]);
+        let written = |id: &str, command: &str| ReplyDelta::ToolCall(ToolCall { id: id.into(), name: "bash".into(), arguments: json!({ "command": command }) });
+        assert_eq!(assembler.take_deltas(), vec![ReplyDelta::Thinking("think".into()), ReplyDelta::Text("Listing.".into()), written("call_a", "ls"), written("call_b", "pwd")]);
         let parsed = parse_response(&assembler.finish().unwrap());
         assert_eq!(parsed.content, "Listing.");
         assert_eq!(parsed.tool_calls.len(), 2);
@@ -794,6 +818,19 @@ mod tests {
         assert_eq!(parsed.finish_reason, "tool_calls");
         assert_eq!((parsed.usage.input_tokens, parsed.usage.cache_read_tokens, parsed.usage.output_tokens), (8, 3, 4));
         assert_eq!(parsed.raw["choices"][0]["message"]["reasoning_content"], "think");
+    }
+
+    #[test]
+    fn a_call_is_sent_on_once_and_only_when_its_arguments_are_complete() {
+        let mut assembler = StreamAssembler::default();
+        let mut found = Vec::new();
+        for piece in ["{\"a\":{", "\"b\":\"}\"}", ",\"c\":1", "}", " "] {
+            assembler.push_chunk(&json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "function": { "name": if found.is_empty() { "x" } else { "" }, "arguments": piece } }] } }] }));
+            found.push(assembler.take_deltas());
+        }
+        // The name comes with the first piece only, as servers send it.
+        assert!(found[0].is_empty() && found[1].is_empty() && found[2].is_empty() && found[4].is_empty());
+        assert_eq!(found[3], vec![ReplyDelta::ToolCall(ToolCall { id: "call_0".into(), name: "x".into(), arguments: json!({ "a": { "b": "}" }, "c": 1 }) })]);
     }
 
     #[test]
